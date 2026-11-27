@@ -1,0 +1,40 @@
+<resources>
+    <style name="KongyeRoseTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#13151C</item>
+        <item name="android:colorPrimary">#DF6E5B</item>
+        <item name="android:colorPrimaryDark">#13151C</item>
+        <item name="android:colorAccent">#DF6E5B</item>
+        <item name="android:statusBarColor">#00000000</item>
+        <item name="android:navigationBarColor">#13151C</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowSplashScreenBackground">#0B0E1A</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_no_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
+    </style>
+
+    <style name="KongyeSplashDark" parent="KongyeRoseTheme">
+        <item name="android:windowBackground">#0B0E1A</item>
+        <item name="android:navigationBarColor">#0B0E1A</item>
+        <item name="android:windowSplashScreenBackground">#0B0E1A</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_no_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
+    </style>
+
+    <style name="KongyeSplashLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:colorPrimary">#DF6E5B</item>
+        <item name="android:colorPrimaryDark">#FFFFFF</item>
+        <item name="android:colorAccent">#DF6E5B</item>
+        <item name="android:statusBarColor">#00000000</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowSplashScreenBackground">#FFFFFF</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_no_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
+    </style>
+
+    <style name="KongyeSplashSystem" parent="KongyeSplashLight" />
+</resources>

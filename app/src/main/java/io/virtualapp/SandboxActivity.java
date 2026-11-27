@@ -1,0 +1,1086 @@
+package io.virtualapp;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Space;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.lody.virtual.client.core.VirtualCore;
+import com.lody.virtual.client.stub.DaemonService;
+import com.lody.virtual.os.VUserInfo;
+import com.lody.virtual.os.VUserManager;
+import com.lody.virtual.remote.InstalledAppInfo;
+
+import java.text.Collator;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+import io.virtualapp.home.LoadingActivity;
+import io.virtualapp.home.repo.PackageAppDataStorage;
+import io.virtualapp.location.AppLocationStore;
+import io.virtualapp.location.GeoPoint;
+import io.virtualapp.location.LocationPickerActivity;
+import io.virtualapp.settings.KongyeSettingsActivity;
+import io.virtualapp.ui.BrandSplashView;
+import io.virtualapp.ui.KIconView;
+import io.virtualapp.ui.KSheet;
+import io.virtualapp.ui.KongyeWordmarkView;
+import io.virtualapp.ui.SquircleAppIconView;
+import io.virtualapp.ui.UiKit;
+import io.virtualapp.ui.UnreadBadgeHelper;
+import io.virtualapp.ui.UsageGuideSheet;
+import io.virtualapp.ui.WildBannerView;
+import io.virtualapp.widgets.KongyeLogoView;
+
+/**
+ * KongyeLocation (空叶定位) Wild Journey Atmospheric Twilight Home (v0.6.0):
+ * - Full-bleed sunset mountain & pine forest hero header melting into deep twilight-slate workspace
+ * - Matte twilight app cards with squircle icons, warm terracotta-rose location pills, and unread badges
+ * - Zero permanent daemon notifications: alerts & dual red dots appear ONLY on real guest messages
+ */
+public class SandboxActivity extends Activity {
+
+    private static final String PROBE_PKG = "com.kongye.sandboxprobe";
+
+    private static final int REQ_IMPORT_APPS = 101;
+    private static final int REQ_PICK_LOCATION = 102;
+    private static final int REQ_LOCATION_PERM = 103;
+    private static final int REQ_NOTIFY_PERM = 104;
+    private static final int REQ_SETTINGS = 105;
+
+    private static boolean sNotifyPermRequested = false;
+    private static volatile List<DesktopEntry> sLastLoadedEntries = Collections.emptyList();
+    private static volatile boolean sHasLoadedOnce = false;
+
+    private static final class DesktopEntry {
+        final String packageName;
+        final int userId;
+        final String label;
+        final String spaceBadge;
+        final Drawable icon;
+        final AppLocationStore.LocationConfig locConfig;
+        final int unreadCount;
+
+        DesktopEntry(String packageName, int userId, String label, String spaceBadge,
+                     Drawable icon, AppLocationStore.LocationConfig locConfig, int unreadCount) {
+            this.packageName = packageName;
+            this.userId = userId;
+            this.label = label;
+            this.spaceBadge = spaceBadge;
+            this.icon = icon;
+            this.locConfig = locConfig;
+            this.unreadCount = unreadCount;
+        }
+    }
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final java.util.concurrent.ExecutorService desktopExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.atomic.AtomicInteger refreshSeq =
+            new java.util.concurrent.atomic.AtomicInteger(0);
+    private final List<DesktopEntry> desktopEntries = new ArrayList<>();
+    private Map<String, Integer> unreadCounts = new HashMap<>();
+
+    private FrameLayout rootScreen;
+    private TextView brandSubtitleView;
+    private KIconView favHeaderIcon;
+    private TextView favHeaderText;
+    private LinearLayout permissionBanner;
+    private LinearLayout desktopContainer;
+    private LinearLayout emptyStateView;
+    private BrandSplashView activeSplashView;
+    private DesktopEntry pendingLaunchEntry;
+    private boolean badgeReceiverRegistered;
+    private boolean createdDarkState;
+    private boolean skipFirstOnResumeRefresh;
+    private boolean initialBackgroundTasksQueued;
+
+    private final BroadcastReceiver badgeReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            mainHandler.postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    refreshDesktop();
+                }
+            }, 160);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        UiKit.syncTheme(this);
+        createdDarkState = UiKit.isDark();
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(UiKit.BG));
+        UiKit.applySystemBars(this, true);
+
+        handleExternalCoordinateIntent();
+        registerBadgeUpdates();
+
+        rootScreen = new FrameLayout(this);
+        rootScreen.setBackgroundColor(UiKit.BG);
+
+        final FrameLayout contentFrame = new FrameLayout(this);
+        rootScreen.addView(contentFrame, new FrameLayout.LayoutParams(-1, -1));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        contentFrame.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout mainCol = new LinearLayout(this);
+        mainCol.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(mainCol, new ViewGroup.LayoutParams(-1, -2));
+
+        // 1. Anywhere Door Hero Header (Adapts seamlessly between Twilight Dark & Pure White Light)
+        final FrameLayout heroFrame = new FrameLayout(this);
+        mainCol.addView(heroFrame, new LinearLayout.LayoutParams(-1, dp(256)));
+
+        final WildBannerView scenicBg = new WildBannerView(this, WildBannerView.SCENE_HOME_HERO);
+        heroFrame.addView(scenicBg, new FrameLayout.LayoutParams(-1, -1));
+
+        final LinearLayout heroOverlay = new LinearLayout(this);
+        heroOverlay.setOrientation(LinearLayout.VERTICAL);
+        heroOverlay.setPadding(dp(22), dp(36), dp(20), dp(14));
+        heroFrame.addView(heroOverlay, new FrameLayout.LayoutParams(-1, -1));
+
+        int heroPillBg = createdDarkState ? 0x5212131B : 0xEBFFFFFF;
+        int heroPillBorder = createdDarkState ? 0x28FFF2E4 : 0xFFE5E8F0;
+        int heroPillInk = createdDarkState ? 0xFFFAF4EC : UiKit.INK;
+
+        // Top Action Row (Favorites + Day/Night Quick Toggle + Settings)
+        LinearLayout topActionRow = new LinearLayout(this);
+        topActionRow.setOrientation(LinearLayout.HORIZONTAL);
+        topActionRow.setGravity(Gravity.CENTER_VERTICAL);
+        heroOverlay.addView(topActionRow, new LinearLayout.LayoutParams(-1, -2));
+
+        View topSpacer = new View(this);
+        topActionRow.addView(topSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        LinearLayout favChip = new LinearLayout(this);
+        favChip.setOrientation(LinearLayout.HORIZONTAL);
+        favChip.setGravity(Gravity.CENTER_VERTICAL);
+        favChip.setPadding(dp(12), 0, dp(12), 0);
+        favChip.setBackground(UiKit.squircleBorder(heroPillBg, heroPillBorder, 1f, dp(14)));
+
+        favHeaderIcon = new KIconView(this, KIconView.Type.HEART_FILLED, UiKit.ROSE_DARK);
+        LinearLayout.LayoutParams fhIcoLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        fhIcoLp.rightMargin = dp(5);
+        favChip.addView(favHeaderIcon, fhIcoLp);
+
+        favHeaderText = new TextView(this);
+        favHeaderText.setText("收藏");
+        favHeaderText.setTextSize(12.5f);
+        favHeaderText.setTypeface(null, Typeface.BOLD);
+        favHeaderText.setTextColor(heroPillInk);
+        favChip.addView(favHeaderText);
+
+        UiKit.bindPressScale(favChip, 0.94f, this::showDesktopFavoritesSheet, null);
+        topActionRow.addView(favChip, new LinearLayout.LayoutParams(-2, dp(34)));
+
+        FrameLayout themeBtn = new FrameLayout(this);
+        themeBtn.setContentDescription(createdDarkState ? "切换为亮色模式" : "切换为暗色模式");
+        themeBtn.setBackground(UiKit.squircleBorder(heroPillBg, heroPillBorder, 1f, dp(14)));
+        KIconView themeIcon = new KIconView(
+                this,
+                createdDarkState ? KIconView.Type.MOON : KIconView.Type.SUN,
+                createdDarkState ? 0xFFFFDF9E : 0xFFE68A2E);
+        themeBtn.addView(themeIcon, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+        UiKit.bindPressScale(themeBtn, 0.92f, this::toggleDayNightOnHome, null);
+        LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(35), dp(34));
+        thLp.leftMargin = dp(8);
+        topActionRow.addView(themeBtn, thLp);
+
+        FrameLayout settingsBtn = new FrameLayout(this);
+        settingsBtn.setContentDescription("设置");
+        settingsBtn.setBackground(UiKit.squircleBorder(heroPillBg, heroPillBorder, 1f, dp(14)));
+        KIconView settingsIcon = new KIconView(this, KIconView.Type.SETTINGS, heroPillInk);
+        settingsIcon.setStrokeWidthDp(2.05f);
+        settingsBtn.addView(settingsIcon, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+        UiKit.bindPressScale(settingsBtn, 0.92f, this::openSettingsPage, null);
+        LinearLayout.LayoutParams setLp = new LinearLayout.LayoutParams(dp(35), dp(34));
+        setLp.leftMargin = dp(8);
+        topActionRow.addView(settingsBtn, setLp);
+
+        View heroMidSpacer = new View(this);
+        heroOverlay.addView(heroMidSpacer, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        // Lower-Left Header: "空叶定位" Wordmark ABOVE "共 X 个应用 · Y 个已修改定位" Subtitle!
+        KongyeWordmarkView wordmarkView = new KongyeWordmarkView(this);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-2, dp(31));
+        heroOverlay.addView(wordmarkView, titleLp);
+
+        brandSubtitleView = new TextView(this);
+        brandSubtitleView.setText("正在加载应用空间…");
+        brandSubtitleView.setTextSize(12f);
+        brandSubtitleView.setLetterSpacing(0.04f);
+        brandSubtitleView.setTextColor(createdDarkState ? 0xFFE6C9B4 : UiKit.TEXT_2);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-2, -2);
+        subLp.topMargin = dp(6);
+        heroOverlay.addView(brandSubtitleView, subLp);
+
+        // 2. Deep Twilight-Slate Workspace Body
+        final LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(20), dp(6), dp(20), dp(104));
+        mainCol.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        // Subtle Location Permission Pill (hidden once granted)
+        permissionBanner = new LinearLayout(this);
+        permissionBanner.setOrientation(LinearLayout.HORIZONTAL);
+        permissionBanner.setGravity(Gravity.CENTER_VERTICAL);
+        permissionBanner.setPadding(dp(14), dp(10), dp(12), dp(10));
+        permissionBanner.setBackground(UiKit.squircleBorder(UiKit.ROSE_SOFT, 0x38F4A386, 1f, dp(15)));
+        permissionBanner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(-1, -2);
+        pbLp.bottomMargin = dp(14);
+        body.addView(permissionBanner, pbLp);
+
+        KIconView permPin = new KIconView(this, KIconView.Type.PIN_FILLED, UiKit.ROSE_DARK);
+        LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(dp(16), dp(16));
+        ppLp.rightMargin = dp(8);
+        permissionBanner.addView(permPin, ppLp);
+
+        TextView permMsg = new TextView(this);
+        permMsg.setText("开启定位权限以启用虚拟位置");
+        permMsg.setTextSize(12.5f);
+        permMsg.setTypeface(null, Typeface.BOLD);
+        permMsg.setTextColor(UiKit.ROSE_DARK);
+        permissionBanner.addView(permMsg, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView grantBtn = new TextView(this);
+        grantBtn.setText("开启");
+        grantBtn.setTextSize(12);
+        grantBtn.setTypeface(null, Typeface.BOLD);
+        grantBtn.setTextColor(0xFFFAF4EC);
+        grantBtn.setPadding(dp(12), dp(5), dp(12), dp(5));
+        grantBtn.setBackground(UiKit.squircle(UiKit.ROSE, dp(10)));
+        UiKit.bindPressScale(grantBtn, 0.95f, () -> requestLocationPermissions(null), null);
+        permissionBanner.addView(grantBtn);
+
+        // Minimalist Empty State (keep GONE until first load finishes so it never flashes "未添加应用")
+        emptyStateView = buildEmptyStateView();
+        emptyStateView.setVisibility(View.GONE);
+        body.addView(emptyStateView, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        // 2-Column App Grid
+        desktopContainer = new LinearLayout(this);
+        desktopContainer.setId(R.id.sandbox_desktop_grid);
+        desktopContainer.setOrientation(LinearLayout.VERTICAL);
+        body.addView(desktopContainer, new LinearLayout.LayoutParams(-1, -2));
+
+        // On theme recreate / warm reopen, pre-populate cached cards immediately so home never flickers empty
+        if (sHasLoadedOnce && !sLastLoadedEntries.isEmpty()) {
+            AppLocationStore.LocationConfig cachedGlobal = AppLocationStore.getGlobalConfig(this);
+            desktopEntries.clear();
+            desktopEntries.addAll(sLastLoadedEntries);
+            int virtualActive = 0;
+            for (DesktopEntry e : desktopEntries) {
+                if (e.locConfig.isVirtualActive(cachedGlobal)) virtualActive++;
+            }
+            brandSubtitleView.setText(virtualActive > 0
+                    ? ("共 " + desktopEntries.size() + " 个应用 · " + virtualActive + " 个已修改定位")
+                    : ("共 " + desktopEntries.size() + " 个应用 · 全部使用真实位置"));
+            renderDesktopGrid(cachedGlobal);
+        }
+
+        // 3. Floating Sunset Terracotta Action Capsule ("＋ 添加应用")
+        final LinearLayout addFab = new LinearLayout(this);
+        addFab.setId(R.id.sandbox_import);
+        addFab.setOrientation(LinearLayout.HORIZONTAL);
+        addFab.setGravity(Gravity.CENTER);
+        addFab.setPadding(dp(26), 0, dp(28), 0);
+        addFab.setBackground(UiKit.squircle(UiKit.ROSE, dp(25)));
+        UiKit.applySoftShadow(addFab, dp(25), dp(10));
+
+        KIconView plusIcon = new KIconView(this, KIconView.Type.PLUS, 0xFFFAF4EC);
+        plusIcon.setStrokeWidthDp(2.3f);
+        LinearLayout.LayoutParams plusLp = new LinearLayout.LayoutParams(dp(17), dp(17));
+        plusLp.rightMargin = dp(7);
+        addFab.addView(plusIcon, plusLp);
+
+        TextView addFabLabel = new TextView(this);
+        addFabLabel.setText("添加应用");
+        addFabLabel.setTextSize(15);
+        addFabLabel.setTypeface(null, Typeface.BOLD);
+        addFabLabel.setTextColor(0xFFFAF4EC);
+        addFab.addView(addFabLabel);
+
+        UiKit.bindPressScale(addFab, 0.95f, this::openAppImporter, null);
+        final FrameLayout.LayoutParams fabLp = new FrameLayout.LayoutParams(
+                -2, dp(50), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        fabLp.bottomMargin = dp(22);
+        contentFrame.addView(addFab, fabLp);
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            rootScreen.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                ViewGroup.LayoutParams hLp = heroFrame.getLayoutParams();
+                hLp.height = bars.top + dp(236);
+                heroFrame.setLayoutParams(hLp);
+                scenicBg.setTopSafeInsetPx(bars.top + dp(50));
+                heroOverlay.setPadding(dp(22), bars.top + dp(10), dp(20), dp(14));
+                fabLp.bottomMargin = bars.bottom + dp(18);
+                addFab.setLayoutParams(fabLp);
+                body.setPadding(dp(20), dp(6), dp(20), bars.bottom + dp(96));
+                return insets;
+            });
+        } else {
+            int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+            int sbH = resId > 0 ? getResources().getDimensionPixelSize(resId) : dp(24);
+            heroFrame.getLayoutParams().height = sbH + dp(236);
+            scenicBg.setTopSafeInsetPx(sbH + dp(50));
+            heroOverlay.setPadding(dp(22), sbH + dp(10), dp(20), dp(14));
+        }
+
+        // 4. Full-Bleed Opening Splash Animation + First-Install Home Usage Guide Reminder
+        boolean forceSplash = getIntent() != null && getIntent().getBooleanExtra("play_splash", false);
+        boolean skipSplash = getIntent() != null && getIntent().getBooleanExtra("skip_splash", false);
+        if (skipSplash && getIntent() != null) {
+            getIntent().removeExtra("skip_splash");
+        }
+        boolean playingSplash = (savedInstanceState == null && !skipSplash) || forceSplash;
+        if (playingSplash) {
+            skipFirstOnResumeRefresh = true;
+            playOpeningSplash(this::afterHomeReady);
+        }
+
+        setContentView(rootScreen);
+
+        // Kick off heavy VirtualCore/IPC desktop loading strictly AFTER Frame #1 is drawn so
+        // BrandSplashView starts animating immediately upon launch with zero cold-start freeze!
+        rootScreen.post(this::refreshDesktop);
+        if (!playingSplash) {
+            mainHandler.postDelayed(this::afterHomeReady, 180);
+        }
+    }
+
+    private void toggleDayNightOnHome() {
+        UiKit.toggleDayNightQuick(this);
+        if (getIntent() != null) {
+            getIntent().putExtra("skip_splash", true);
+        }
+        recreate();
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+    }
+
+    private void afterHomeReady() {
+        if (isFinishing() || isDestroyed()) return;
+        SharedPreferences uiPrefs = getSharedPreferences(UiKit.UI_PREFS, MODE_PRIVATE);
+        if (!uiPrefs.getBoolean(UiKit.KEY_FIRST_GUIDE_SHOWN, false)) {
+            uiPrefs.edit().putBoolean(UiKit.KEY_FIRST_GUIDE_SHOWN, true).apply();
+            UsageGuideSheet.show(this, true, this::maybeRequestNotificationPermissionNow);
+        } else {
+            maybeRequestNotificationPermissionNow();
+        }
+    }
+
+    private void playOpeningSplash(final Runnable afterSplash) {
+        if (rootScreen == null) return;
+        if (activeSplashView != null) {
+            rootScreen.removeView(activeSplashView);
+            activeSplashView = null;
+        }
+        final BrandSplashView[] holder = new BrandSplashView[1];
+        BrandSplashView splash = new BrandSplashView(this, BuildConfig.VERSION_NAME, () -> {
+            if (rootScreen != null && holder[0] != null) {
+                rootScreen.removeView(holder[0]);
+            }
+            if (activeSplashView == holder[0]) {
+                activeSplashView = null;
+            }
+            if (afterSplash != null) {
+                afterSplash.run();
+            }
+        });
+        holder[0] = splash;
+        activeSplashView = splash;
+        rootScreen.addView(splash, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void registerBadgeUpdates() {
+        if (badgeReceiverRegistered) return;
+        try {
+            IntentFilter filter = new IntentFilter(UnreadBadgeHelper.ACTION_BADGE_CHANGED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(badgeReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(badgeReceiver, filter);
+            }
+            badgeReceiverRegistered = true;
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void maybeRequestNotificationPermissionNow() {
+        if (sNotifyPermRequested || Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            sNotifyPermRequested = true;
+            mainHandler.postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY_PERM);
+                }
+            }, 350);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        UiKit.syncTheme(this);
+        if (UiKit.isDark() != createdDarkState) {
+            if (getIntent() != null) {
+                getIntent().putExtra("skip_splash", true);
+            }
+            recreate();
+            return;
+        }
+        updatePermissionBanner();
+        if (skipFirstOnResumeRefresh) {
+            skipFirstOnResumeRefresh = false;
+            return;
+        }
+        refreshDesktop();
+    }
+
+    private void handleExternalCoordinateIntent() {
+        Intent in = getIntent();
+        if (in != null && in.hasExtra("latitude") && in.hasExtra("longitude")) {
+            try {
+                GeoPoint pt = GeoPoint.parse(
+                        in.getStringExtra("latitude"),
+                        in.getStringExtra("longitude"));
+                String targetPkg = in.getStringExtra("pkg");
+                if (!TextUtils.isEmpty(targetPkg)) {
+                    AppLocationStore.setAppCustomLocation(this, targetPkg, 0, pt, "指定坐标", pt.formatExact());
+                } else {
+                    AppLocationStore.setGlobalLocation(this, pt, "指定坐标", pt.formatExact());
+                }
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
+    private LinearLayout buildEmptyStateView() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(28), dp(42), dp(28), dp(42));
+
+        KongyeLogoView logo = new KongyeLogoView(this);
+        box.addView(logo, new LinearLayout.LayoutParams(dp(76), dp(76)));
+
+        TextView title = new TextView(this);
+        title.setText("还没有添加应用");
+        title.setTextSize(17);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setTextColor(UiKit.INK);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(-2, -2);
+        tLp.topMargin = dp(16);
+        box.addView(title, tLp);
+
+        TextView desc = new TextView(this);
+        desc.setText("点击下方「添加应用」，即可为每个应用单独设置虚拟定位");
+        desc.setTextSize(13);
+        desc.setTextColor(UiKit.TEXT_2);
+        desc.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(-1, -2);
+        dLp.topMargin = dp(6);
+        box.addView(desc, dLp);
+
+        return box;
+    }
+
+    private void updatePermissionBanner() {
+        boolean granted = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
+        permissionBanner.setVisibility(granted ? View.GONE : View.VISIBLE);
+    }
+
+    private void refreshDesktop() {
+        int favCount = AppLocationStore.getFavorites(this).size();
+        favHeaderIcon.setIcon(
+                favCount > 0 ? KIconView.Type.HEART_FILLED : KIconView.Type.HEART,
+                UiKit.ROSE_DARK);
+        favHeaderText.setText(favCount > 0 ? ("收藏 " + favCount) : "收藏");
+
+        if (!VirtualCore.get().isStartup()) {
+            brandSubtitleView.setText("引擎未就绪");
+            emptyStateView.setVisibility(View.VISIBLE);
+            desktopContainer.removeAllViews();
+            if (activeSplashView != null) {
+                activeSplashView.markContentReady();
+            }
+            return;
+        }
+
+        final int seq = refreshSeq.incrementAndGet();
+        final boolean showProbe = getIntent() != null && getIntent().getBooleanExtra("show_probe", false);
+        final boolean runInitialHousekeeping = !initialBackgroundTasksQueued;
+        initialBackgroundTasksQueued = true;
+        final Context appCtx = getApplicationContext();
+
+        desktopExecutor.execute(() -> {
+            if (runInitialHousekeeping) {
+                try {
+                    DaemonService.purgeLegacyDaemonNotification(appCtx);
+                } catch (Throwable ignored) {
+                }
+            }
+
+            final Map<String, Integer> counts = UnreadBadgeHelper.queryActiveCounts(appCtx);
+            UnreadBadgeHelper.syncLauncherBadge(appCtx, counts);
+
+            final AppLocationStore.LocationConfig globalCfg = AppLocationStore.getGlobalConfig(appCtx);
+            final List<DesktopEntry> loaded = new ArrayList<>();
+            PackageManager pm = appCtx.getPackageManager();
+            List<InstalledAppInfo> installedList;
+            try {
+                installedList = VirtualCore.get().getInstalledApps(0);
+            } catch (Throwable e) {
+                installedList = Collections.emptyList();
+            }
+
+            if (installedList != null) {
+                for (InstalledAppInfo info : installedList) {
+                    if (info == null || TextUtils.isEmpty(info.packageName)) continue;
+                    if (PROBE_PKG.equals(info.packageName) && !showProbe) continue;
+
+                    int[] users = info.getInstalledUsers();
+                    if (users == null || users.length == 0) continue;
+
+                    for (int uid : users) {
+                        ApplicationInfo ai = null;
+                        try {
+                            ai = pm.getApplicationInfo(info.packageName, 0);
+                        } catch (Throwable ignored) {
+                        }
+                        if (ai == null) {
+                            try {
+                                ai = info.getApplicationInfo(uid);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        String baseLabel = info.packageName;
+                        Drawable icon = null;
+                        if (ai != null) {
+                            try {
+                                CharSequence cs = ai.loadLabel(pm);
+                                if (cs != null && cs.length() > 0) baseLabel = cs.toString().trim();
+                                icon = ai.loadIcon(pm);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        if (PROBE_PKG.equals(info.packageName)) {
+                            baseLabel = "定位探针";
+                        }
+                        String spaceBadge = "";
+                        if (uid > 0) {
+                            spaceBadge = "分身" + uid;
+                            VUserInfo uInfo = VUserManager.get().getUserInfo(uid);
+                            if (uInfo != null && !spaceBadge.equals(uInfo.name)) {
+                                VUserManager.get().setUserName(uid, spaceBadge);
+                            }
+                        }
+                        AppLocationStore.LocationConfig appLoc =
+                                AppLocationStore.getAppConfig(appCtx, info.packageName, uid);
+                        AppLocationStore.syncToEngine(appCtx, info.packageName, uid);
+
+                        Integer unreadObj = counts.get(UnreadBadgeHelper.appKey(info.packageName, uid));
+                        int unread = unreadObj != null ? unreadObj : 0;
+
+                        loaded.add(new DesktopEntry(
+                                info.packageName, uid, baseLabel, spaceBadge, icon, appLoc, unread));
+                    }
+                }
+            }
+
+            Collator collator = Collator.getInstance(Locale.CHINA);
+            Collections.sort(loaded, (a, b) -> {
+                int cmp = collator.compare(a.label, b.label);
+                if (cmp != 0) return cmp;
+                return Integer.compare(a.userId, b.userId);
+            });
+
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed() || seq != refreshSeq.get()) return;
+                unreadCounts = counts;
+                desktopEntries.clear();
+                desktopEntries.addAll(loaded);
+                sLastLoadedEntries = new ArrayList<>(loaded);
+                sHasLoadedOnce = true;
+
+                if (desktopEntries.isEmpty()) {
+                    brandSubtitleView.setText("每个应用都可独立修改定位");
+                } else {
+                    int virtualActive = 0;
+                    for (DesktopEntry e : desktopEntries) {
+                        if (e.locConfig.isVirtualActive(globalCfg)) virtualActive++;
+                    }
+                    brandSubtitleView.setText(virtualActive > 0
+                            ? ("共 " + desktopEntries.size() + " 个应用 · " + virtualActive + " 个已修改定位")
+                            : ("共 " + desktopEntries.size() + " 个应用 · 全部使用真实位置"));
+                }
+
+                emptyStateView.setVisibility(desktopEntries.isEmpty() ? View.VISIBLE : View.GONE);
+                renderDesktopGrid(globalCfg);
+                if (activeSplashView != null) {
+                    activeSplashView.markContentReady();
+                }
+            });
+
+            if (runInitialHousekeeping) {
+                try {
+                    AppLocationStore.syncAll(appCtx);
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    private void renderDesktopGrid(AppLocationStore.LocationConfig globalCfg) {
+        desktopContainer.removeAllViews();
+        if (desktopEntries.isEmpty()) return;
+
+        for (int i = 0; i < desktopEntries.size(); i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setClipChildren(false);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+            if (i > 0) rowLp.topMargin = dp(12);
+
+            View leftCard = buildDesktopAppCard(desktopEntries.get(i), globalCfg);
+            LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, -2, 1f);
+            leftLp.rightMargin = dp(6);
+            row.addView(leftCard, leftLp);
+
+            if (i + 1 < desktopEntries.size()) {
+                View rightCard = buildDesktopAppCard(desktopEntries.get(i + 1), globalCfg);
+                LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, -2, 1f);
+                rightLp.leftMargin = dp(6);
+                row.addView(rightCard, rightLp);
+            } else {
+                Space placeholder = new Space(this);
+                LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, -2, 1f);
+                rightLp.leftMargin = dp(6);
+                row.addView(placeholder, rightLp);
+            }
+            desktopContainer.addView(row, rowLp);
+        }
+    }
+
+    private View buildDesktopAppCard(final DesktopEntry entry, AppLocationStore.LocationConfig globalCfg) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setClipChildren(false);
+        card.setPadding(dp(15), dp(15), dp(15), dp(14));
+        card.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(22)));
+
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setGravity(Gravity.TOP);
+        topRow.setClipChildren(false);
+
+        FrameLayout iconWrap = new FrameLayout(this);
+        iconWrap.setClipChildren(false);
+
+        SquircleAppIconView iconView = new SquircleAppIconView(this);
+        iconView.setCornerRadiusDp(13.5f);
+        iconView.setAppIcon(entry.icon);
+        FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(
+                dp(50), dp(50), Gravity.BOTTOM | Gravity.START);
+        iconWrap.addView(iconView, iconLp);
+
+        if (entry.unreadCount > 0) {
+            TextView redBadge = new TextView(this);
+            String badgeText = entry.unreadCount > 99 ? "99+" : String.valueOf(entry.unreadCount);
+            redBadge.setText(badgeText);
+            redBadge.setTextSize(10f);
+            redBadge.setTypeface(null, Typeface.BOLD);
+            redBadge.setTextColor(Color.WHITE);
+            redBadge.setGravity(Gravity.CENTER);
+            redBadge.setIncludeFontPadding(false);
+            int padH = entry.unreadCount > 9 ? dp(5) : 0;
+            redBadge.setPadding(padH, 0, padH, 0);
+            redBadge.setMinWidth(dp(18));
+            redBadge.setBackground(UiKit.squircleBorder(
+                    0xFFE25B64, UiKit.CARD_GRAY, Math.max(2f, dp(1.8f)), dp(9)));
+            FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
+                    -2, dp(18), Gravity.TOP | Gravity.END);
+            iconWrap.addView(redBadge, badgeLp);
+        }
+
+        topRow.addView(iconWrap, new LinearLayout.LayoutParams(dp(55), dp(54)));
+
+        View spacer = new View(this);
+        topRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        if (!entry.spaceBadge.isEmpty()) {
+            TextView spacePill = new TextView(this);
+            spacePill.setText(entry.spaceBadge);
+            spacePill.setTextSize(10.5f);
+            spacePill.setTypeface(null, Typeface.BOLD);
+            spacePill.setTextColor(UiKit.ROSE_DARK);
+            spacePill.setPadding(dp(7), dp(2.5f), dp(7), dp(2.5f));
+            spacePill.setBackground(UiKit.squircle(UiKit.CHIP, dp(7)));
+            LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(-2, -2);
+            spLp.rightMargin = dp(4);
+            spLp.topMargin = dp(2);
+            topRow.addView(spacePill, spLp);
+        }
+
+        FrameLayout moreBtn = new FrameLayout(this);
+        KIconView moreIcon = new KIconView(this, KIconView.Type.MORE, UiKit.TEXT_2);
+        moreBtn.addView(moreIcon, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+        UiKit.bindPressScale(moreBtn, 0.90f, () -> showAppActionSheet(entry, globalCfg), null);
+        topRow.addView(moreBtn, new LinearLayout.LayoutParams(dp(28), dp(26)));
+
+        card.addView(topRow, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView nameView = new TextView(this);
+        nameView.setText(entry.label);
+        nameView.setTextSize(15.5f);
+        nameView.setTypeface(null, Typeface.BOLD);
+        nameView.setTextColor(UiKit.INK);
+        nameView.setMaxLines(1);
+        nameView.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(-1, -2);
+        nameLp.topMargin = dp(11);
+        card.addView(nameView, nameLp);
+
+        boolean isVirtual = entry.locConfig.isVirtualActive(globalCfg);
+        String locLabel = entry.locConfig.displayLabel(globalCfg);
+
+        LinearLayout locPill = new LinearLayout(this);
+        locPill.setOrientation(LinearLayout.HORIZONTAL);
+        locPill.setGravity(Gravity.CENTER_VERTICAL);
+        locPill.setPadding(dp(9), dp(6.5f), dp(8), dp(6.5f));
+        locPill.setBackground(UiKit.squircle(
+                isVirtual ? UiKit.ROSE_SOFT : UiKit.CHIP,
+                dp(11)));
+
+        KIconView pinIco = new KIconView(
+                this,
+                isVirtual ? KIconView.Type.PORTAL : KIconView.Type.PIN,
+                isVirtual ? UiKit.ROSE_DARK : UiKit.TEXT_2);
+        LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(dp(13), dp(13));
+        pinLp.rightMargin = dp(4);
+        locPill.addView(pinIco, pinLp);
+
+        TextView locText = new TextView(this);
+        locText.setText(isVirtual ? locLabel : "真实位置");
+        locText.setTextSize(12);
+        locText.setTypeface(null, isVirtual ? Typeface.BOLD : Typeface.NORMAL);
+        locText.setTextColor(isVirtual ? UiKit.ROSE_DARK : UiKit.TEXT_2);
+        locText.setMaxLines(1);
+        locText.setEllipsize(TextUtils.TruncateAt.END);
+        locPill.addView(locText, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        if (!isVirtual) {
+            KIconView chev = new KIconView(this, KIconView.Type.CHEVRON_RIGHT, UiKit.TEXT_3);
+            locPill.addView(chev, new LinearLayout.LayoutParams(dp(12), dp(12)));
+        }
+
+        UiKit.bindPressScale(locPill, 0.96f, () -> openLocationPicker(
+                entry.packageName,
+                entry.userId,
+                entry.spaceBadge.isEmpty() ? entry.label : (entry.label + " · " + entry.spaceBadge),
+                false), null);
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(-1, -2);
+        pillLp.topMargin = dp(8);
+        card.addView(locPill, pillLp);
+
+        UiKit.bindPressScale(
+                card,
+                0.96f,
+                () -> launchDesktopApp(entry),
+                () -> showAppActionSheet(entry, globalCfg));
+        return card;
+    }
+
+    private void showAppActionSheet(final DesktopEntry entry, AppLocationStore.LocationConfig globalCfg) {
+        final String fullName = entry.spaceBadge.isEmpty()
+                ? entry.label
+                : (entry.label + " · " + entry.spaceBadge);
+        boolean isVirtual = entry.locConfig.isVirtualActive(globalCfg);
+        String sub = isVirtual
+                ? ("当前虚拟位置：" + entry.locConfig.displayLabel(globalCfg))
+                : "当前使用手机真实位置";
+
+        KSheet sheet = new KSheet(this, fullName, sub);
+
+        sheet.addOption(KIconView.Type.PIN_FILLED, "设置虚拟位置", "高德地图检索或双指缩放选点", false,
+                () -> openLocationPicker(entry.packageName, entry.userId, fullName, false));
+
+        final List<AppLocationStore.SavedPlace> favs = AppLocationStore.getFavorites(this);
+        if (!favs.isEmpty()) {
+            sheet.addOption(KIconView.Type.HEART_FILLED, "使用收藏地址", "共 " + favs.size() + " 个常去地点", false,
+                    () -> showQuickPickFavoriteSheet(entry, fullName, favs));
+        }
+
+        if (isVirtual) {
+            sheet.addOption(KIconView.Type.TARGET, "恢复真实位置", "关闭该应用的虚拟定位", false, () -> {
+                AppLocationStore.setAppRealLocation(this, entry.packageName, entry.userId);
+                refreshDesktop();
+                Toast.makeText(this, "已恢复真实位置", Toast.LENGTH_SHORT).show();
+            });
+        }
+
+        if (entry.userId == 0) {
+            sheet.addOption(KIconView.Type.COPY, "新建应用分身", "同一软件双开并设置不同位置", false,
+                    () -> createExtraCloneSpace(entry));
+        }
+
+        sheet.addOption(KIconView.Type.REFRESH, "重启应用", "结束后台进程并重新加载配置", false, () -> {
+            VirtualCore.get().killApp(entry.packageName, entry.userId);
+            Toast.makeText(this, "已重启「" + fullName + "」", Toast.LENGTH_SHORT).show();
+        });
+
+        sheet.addOption(KIconView.Type.TRASH, "从桌面移除", "不影响手机原本安装的应用", true,
+                () -> confirmRemoveAppSheet(entry, fullName));
+
+        sheet.show();
+    }
+
+    private void showQuickPickFavoriteSheet(final DesktopEntry entry, final String fullName,
+                                            final List<AppLocationStore.SavedPlace> favs) {
+        KSheet sheet = new KSheet(this, "选择收藏地址", "将应用到「" + fullName + "」");
+        for (final AppLocationStore.SavedPlace sp : favs) {
+            sheet.addOption(KIconView.Type.PIN_FILLED, sp.name, sp.address, false, () -> {
+                AppLocationStore.setAppCustomLocation(
+                        this, entry.packageName, entry.userId, sp.point, sp.name, sp.address);
+                refreshDesktop();
+                Toast.makeText(this, "已定位至：" + sp.name, Toast.LENGTH_SHORT).show();
+            });
+        }
+        sheet.show();
+    }
+
+    private void showDesktopFavoritesSheet() {
+        final List<AppLocationStore.SavedPlace> favs = AppLocationStore.getFavorites(this);
+        KSheet sheet = new KSheet(
+                this,
+                "收藏地址",
+                favs.isEmpty() ? "进入任意应用的地图选点即可添加常去地址" : ("共收藏 " + favs.size() + " 个常用地点"));
+
+        for (int i = 0; i < favs.size(); i++) {
+            final int idx = i;
+            final AppLocationStore.SavedPlace sp = favs.get(i);
+            sheet.addOption(KIconView.Type.HEART_FILLED, sp.name, sp.address, false,
+                    () -> showFavoriteItemActionSheet(idx, sp));
+        }
+
+        sheet.addPrimaryButton("在地图中新增收藏", () -> openLocationPicker(null, 0, "收藏选点", true));
+        sheet.show();
+    }
+
+    private void showFavoriteItemActionSheet(final int idx, final AppLocationStore.SavedPlace sp) {
+        KSheet sheet = new KSheet(this, sp.name, sp.address);
+        for (final DesktopEntry entry : desktopEntries) {
+            final String appTitle = entry.spaceBadge.isEmpty()
+                    ? entry.label
+                    : (entry.label + " · " + entry.spaceBadge);
+            sheet.addOption(KIconView.Type.PIN_FILLED, "应用到「" + appTitle + "」", null, false, () -> {
+                AppLocationStore.setAppCustomLocation(
+                        this, entry.packageName, entry.userId, sp.point, sp.name, sp.address);
+                refreshDesktop();
+                Toast.makeText(this, "「" + appTitle + "」已设为：" + sp.name, Toast.LENGTH_SHORT).show();
+            });
+        }
+
+        sheet.addOption(KIconView.Type.EDIT, "修改备注名称", null, false, () -> showRenameFavoriteSheet(idx, sp));
+        sheet.addOption(KIconView.Type.TRASH, "删除此收藏", null, true, () -> {
+            AppLocationStore.removeFavorite(this, idx);
+            refreshDesktop();
+        });
+        sheet.show();
+    }
+
+    private void showRenameFavoriteSheet(final int idx, final AppLocationStore.SavedPlace sp) {
+        final KSheet sheet = new KSheet(this, "修改收藏名称", sp.address);
+        final EditText edit = new EditText(this);
+        edit.setSingleLine(true);
+        edit.setText(sp.name);
+        edit.setSelection(edit.getText().length());
+        edit.setTextSize(15);
+        edit.setTextColor(UiKit.INK);
+        edit.setHintTextColor(UiKit.TEXT_2);
+        edit.setPadding(dp(14), dp(12), dp(14), dp(12));
+        edit.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(14)));
+        sheet.getBody().addView(edit, new LinearLayout.LayoutParams(-1, -2));
+
+        sheet.addPrimaryButton("保存名称", () -> {
+            String n = edit.getText().toString().trim();
+            if (!n.isEmpty()) {
+                AppLocationStore.renameFavorite(this, idx, n);
+                refreshDesktop();
+            }
+        });
+        sheet.show();
+    }
+
+    private void confirmRemoveAppSheet(final DesktopEntry entry, final String fullName) {
+        KSheet sheet = new KSheet(this, "移除「" + fullName + "」？", "仅从空叶定位桌面移除，不影响手机原本安装的应用");
+        sheet.addOption(KIconView.Type.TRASH, "确认移除", null, true, () -> {
+            if (VirtualCore.get().uninstallPackageAsUser(entry.packageName, entry.userId)) {
+                AppLocationStore.setAppRealLocation(this, entry.packageName, entry.userId);
+                UnreadBadgeHelper.clearNotificationsForApp(this, entry.packageName, entry.userId);
+                refreshDesktop();
+            }
+        });
+        sheet.show();
+    }
+
+    private void createExtraCloneSpace(DesktopEntry entry) {
+        List<VUserInfo> users = VUserManager.get().getUsers();
+        int targetUser = -1;
+        if (users != null) {
+            for (VUserInfo u : users) {
+                if (u.id != 0
+                        && !VirtualCore.get().isAppInstalledAsUser(u.id, entry.packageName)) {
+                    targetUser = u.id;
+                    String desiredName = "分身" + u.id;
+                    if (!desiredName.equals(u.name)) {
+                        VUserManager.get().setUserName(u.id, desiredName);
+                    }
+                    break;
+                }
+            }
+        }
+        if (targetUser < 0) {
+            int nextNum = (users != null && !users.isEmpty()) ? users.size() : 1;
+            VUserInfo created = VUserManager.get().createUser("分身" + nextNum, 0);
+            if (created == null) return;
+            targetUser = created.id;
+            String desiredName = "分身" + targetUser;
+            if (!desiredName.equals(created.name)) {
+                VUserManager.get().setUserName(targetUser, desiredName);
+            }
+        }
+        if (VirtualCore.get().installPackageAsUser(targetUser, entry.packageName)) {
+            refreshDesktop();
+            Toast.makeText(this, "已创建「分身" + targetUser + "」", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void launchDesktopApp(DesktopEntry entry) {
+        if (!VirtualCore.get().isStartup()) return;
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestLocationPermissions(entry);
+            return;
+        }
+        UnreadBadgeHelper.clearNotificationsForApp(this, entry.packageName, entry.userId);
+        AppLocationStore.syncToEngine(this, entry.packageName, entry.userId);
+        PackageAppDataStorage.get().acquire(entry.packageName);
+        if (!LoadingActivity.launch(this, entry.packageName, entry.userId)) {
+            Toast.makeText(this, "无法启动「" + entry.label + "」", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void requestLocationPermissions(DesktopEntry afterGrantLaunch) {
+        pendingLaunchEntry = afterGrantLaunch;
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.POST_NOTIFICATIONS
+            }, REQ_LOCATION_PERM);
+        } else {
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+            }, REQ_LOCATION_PERM);
+        }
+    }
+
+    private void openAppImporter() {
+        if (!VirtualCore.get().isStartup()) return;
+        startActivityForResult(new Intent(this, AppImportActivity.class), REQ_IMPORT_APPS);
+    }
+
+    private void openSettingsPage() {
+        startActivityForResult(new Intent(this, KongyeSettingsActivity.class), REQ_SETTINGS);
+    }
+
+    private void openLocationPicker(String pkg, int userId, String label, boolean isGlobal) {
+        Intent intent = new Intent(this, LocationPickerActivity.class);
+        intent.putExtra(LocationPickerActivity.EXTRA_IS_GLOBAL, isGlobal);
+        if (!isGlobal && pkg != null) {
+            intent.putExtra(LocationPickerActivity.EXTRA_PACKAGE, pkg);
+            intent.putExtra(LocationPickerActivity.EXTRA_USER_ID, userId);
+            intent.putExtra(LocationPickerActivity.EXTRA_APP_LABEL, label);
+        }
+        startActivityForResult(intent, REQ_PICK_LOCATION);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if ((requestCode == REQ_IMPORT_APPS || requestCode == REQ_PICK_LOCATION || requestCode == REQ_SETTINGS)
+                && resultCode == RESULT_OK) {
+            refreshDesktop();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        updatePermissionBanner();
+        if (requestCode == REQ_LOCATION_PERM) {
+            DesktopEntry entry = pendingLaunchEntry;
+            pendingLaunchEntry = null;
+            if (entry != null) {
+                UnreadBadgeHelper.clearNotificationsForApp(this, entry.packageName, entry.userId);
+                AppLocationStore.syncToEngine(this, entry.packageName, entry.userId);
+                LoadingActivity.launch(this, entry.packageName, entry.userId);
+            }
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (badgeReceiverRegistered) {
+            try {
+                unregisterReceiver(badgeReceiver);
+            } catch (Throwable ignored) {
+            }
+            badgeReceiverRegistered = false;
+        }
+        desktopExecutor.shutdownNow();
+        mainHandler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    private int dp(float v) {
+        return UiKit.dp(this, v);
+    }
+}

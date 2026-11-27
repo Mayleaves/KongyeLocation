@@ -1,0 +1,18 @@
+plugins { id 'com.android.application' }
+def labBuild = providers.gradleProperty('kongye.labBuild').map { it.toBoolean() }.orElse(false).get()
+android {
+    namespace 'com.kongye.sandboxprobe'
+    compileSdk 37
+    defaultConfig { applicationId 'com.kongye.sandboxprobe'; minSdk 26; targetSdk 31; versionCode 1; versionName '0.1.0' }
+    def localKeystore = rootProject.file(labBuild ? 'signing/lab-signing.p12' : 'signing/kongye-original.p12')
+    signingConfigs {
+        if (localKeystore.exists()) {
+            local {
+                storeFile localKeystore
+                storePassword 'android'; keyAlias labBuild ? 'kongye-lab' : 'kongye-location'; keyPassword 'android'
+            }
+        }
+    }
+    buildTypes { debug { if (localKeystore.exists()) signingConfig signingConfigs.local } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+}

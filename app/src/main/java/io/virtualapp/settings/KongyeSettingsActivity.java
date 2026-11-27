@@ -1,0 +1,782 @@
+package io.virtualapp.settings;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.lody.virtual.client.core.VirtualCore;
+
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import io.virtualapp.BuildConfig;
+import io.virtualapp.backup.BackupManager;
+import io.virtualapp.location.AppLocationStore;
+import io.virtualapp.location.LocationPickerActivity;
+import io.virtualapp.ui.KIconView;
+import io.virtualapp.ui.KSheet;
+import io.virtualapp.ui.UiKit;
+import io.virtualapp.ui.UsageGuideSheet;
+
+/**
+ * Clean Unified Horizontal-Card Settings Screen (v0.9.0):
+ * - Day / Night / System Appearance Mode (with dynamic Option D Dark #151827 / Pure White #FFFFFF launcher icon)
+ * - Local SAF File Backup & Restore + WebDAV Cloud Backup & Restore
+ * - Default Virtual Location, Saved Places, Notification Red Dots, Keep-Alive, Cleanup & Concise Guide
+ */
+public final class KongyeSettingsActivity extends Activity {
+
+    private static final int REQ_PICK_GLOBAL_LOC = 301;
+    private static final int REQ_LOCAL_BACKUP_EXPORT = 302;
+    private static final int REQ_LOCAL_BACKUP_IMPORT = 303;
+
+    private final ExecutorService bgWorker = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private TextView themeModeBadgeView;
+    private TextView defaultLocBadgeView;
+    private TextView defaultLocDescView;
+    private TextView favCountBadgeView;
+    private TextView localBackupBadgeView;
+    private TextView webdavBadgeView;
+    private TextView webdavDescView;
+    private TextView notifyBadgeView;
+    private TextView batteryBadgeView;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        UiKit.syncTheme(this);
+        UiKit.applySystemBars(this, false);
+        boolean dark = UiKit.isDark();
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(UiKit.BG);
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return insets;
+            });
+        }
+
+        // 1. Minimalist Top Bar
+        FrameLayout navBar = new FrameLayout(this);
+        navBar.setPadding(dp(20), dp(10), dp(20), dp(10));
+        root.addView(navBar, new LinearLayout.LayoutParams(-1, dp(56)));
+
+        FrameLayout backBtn = new FrameLayout(this);
+        backBtn.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(13)));
+        KIconView backIco = new KIconView(this, KIconView.Type.BACK, UiKit.INK);
+        backBtn.addView(backIco, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+        UiKit.bindPressScale(backBtn, 0.92f, this::finish, null);
+        navBar.addView(backBtn, new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.START | Gravity.CENTER_VERTICAL));
+
+        TextView navTitle = new TextView(this);
+        navTitle.setText("设置");
+        navTitle.setTextSize(18.5f);
+        navTitle.setTypeface(null, Typeface.BOLD);
+        navTitle.setLetterSpacing(0.05f);
+        navTitle.setTextColor(UiKit.INK);
+        navBar.addView(navTitle, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+        TextView verTag = new TextView(this);
+        verTag.setText("v" + BuildConfig.VERSION_NAME);
+        verTag.setTextSize(12f);
+        verTag.setTextColor(UiKit.TEXT_2);
+        navBar.addView(verTag, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
+
+        // 2. Scrollable Feature Cards
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(20), dp(8), dp(20), dp(36));
+        scroll.addView(body, new ViewGroup.LayoutParams(-1, -2));
+
+        // Section 1: 外观与位置
+        addSectionHeader(body, "外观与位置", false);
+
+        themeModeBadgeView = addFeatureCard(
+                body,
+                dark ? KIconView.Type.MOON : KIconView.Type.SUN,
+                dark ? 0xFF25283B : 0xFFEEF2FF,
+                dark ? 0xFFC5CEFF : 0xFF4F5FD8,
+                "日夜外观模式",
+                "切换暗色、纯白亮色或跟随系统，桌面图标同步切换",
+                UiKit.getThemeModeLabel(this),
+                this::showThemeModeSheet);
+
+        TextView[] defaultRefs = addFeatureCardWithDescRef(
+                body,
+                KIconView.Type.PORTAL,
+                dark ? 0xFF33242B : 0xFFFFEFEA,
+                UiKit.ROSE_DARK,
+                "默认虚拟位置",
+                "新添加的应用默认使用此位置",
+                "去设置",
+                this::openGlobalLocationPicker);
+        defaultLocDescView = defaultRefs[0];
+        defaultLocBadgeView = defaultRefs[1];
+
+        favCountBadgeView = addFeatureCard(
+                body,
+                KIconView.Type.HEART_FILLED,
+                dark ? 0xFF2B2435 : 0xFFFFF0ED,
+                dark ? 0xFFF4A386 : UiKit.ROSE,
+                "常用地址收藏",
+                "管理常去的常用地点与收藏坐标",
+                "去添加",
+                this::showFavoritesSheet);
+
+        // Section 2: 数据备份与同步
+        addSectionHeader(body, "数据备份与同步", true);
+
+        localBackupBadgeView = addFeatureCard(
+                body,
+                KIconView.Type.FOLDER,
+                dark ? 0xFF2A2721 : 0xFFFFF5E6,
+                UiKit.AMBER_GLOW,
+                "本地备份与恢复",
+                "导出各应用定位配置与收藏地址到本地 JSON 文件",
+                "导入 / 导出",
+                this::showLocalBackupSheet);
+
+        TextView[] davRefs = addFeatureCardWithDescRef(
+                body,
+                KIconView.Type.CLOUD,
+                dark ? 0xFF1F2B34 : 0xFFEAF4FF,
+                dark ? 0xFF8CC7F7 : 0xFF2E7AD1,
+                "WebDAV 云备份",
+                "支持坚果云、Alist、群晖 NAS 一键云端同步",
+                "去配置",
+                this::showWebDavSheet);
+        webdavDescView = davRefs[0];
+        webdavBadgeView = davRefs[1];
+
+        // Section 3: 消息与运行守护
+        addSectionHeader(body, "消息与运行守护", true);
+
+        notifyBadgeView = addFeatureCard(
+                body,
+                KIconView.Type.BELL,
+                dark ? 0xFF33252C : 0xFFFFEFEA,
+                UiKit.ROSE_DARK,
+                "消息通知与红点",
+                "仅在空间内软件收到新消息时弹出提醒并亮红点",
+                "已开启",
+                this::openNotificationSettings);
+
+        batteryBadgeView = addFeatureCard(
+                body,
+                KIconView.Type.SHIELD,
+                dark ? 0xFF1F2B2D : 0xFFE9F8F4,
+                dark ? 0xFF8CD4C4 : 0xFF1F9A7E,
+                "后台常驻防掉线",
+                "忽略系统电池限制，稳定接收空间内消息",
+                "检查中",
+                this::requestBatteryWhitelist);
+
+        addFeatureCard(
+                body,
+                KIconView.Type.REFRESH,
+                dark ? 0xFF242636 : 0xFFF0F2FA,
+                dark ? 0xFFB5B9E2 : 0xFF5A6294,
+                "清理空间后台",
+                "一键结束所有后台运行中的分身进程",
+                "释放内存",
+                () -> {
+                    if (VirtualCore.get().isStartup()) {
+                        VirtualCore.get().killAllApps();
+                        Toast.makeText(this, "已清理空间内后台进程", Toast.LENGTH_SHORT).show();
+                    }
+                });
+
+        // Section 4: 使用说明
+        addSectionHeader(body, "使用说明", true);
+
+        addFeatureCard(
+                body,
+                KIconView.Type.INFO,
+                dark ? 0xFF2B2624 : 0xFFFFF4E8,
+                UiKit.AMBER_GLOW,
+                "使用说明",
+                "首次登录、防互踢与消息红点要点",
+                "查看",
+                () -> UsageGuideSheet.show(this, false, null));
+
+        setContentView(root);
+        refreshValues();
+    }
+
+    private void addSectionHeader(LinearLayout parent, String text, boolean topMargin) {
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextSize(12.5f);
+        label.setTypeface(null, Typeface.BOLD);
+        label.setLetterSpacing(0.08f);
+        label.setTextColor(UiKit.TEXT_2);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        if (topMargin) lp.topMargin = dp(18);
+        lp.bottomMargin = dp(10);
+        lp.leftMargin = dp(4);
+        parent.addView(label, lp);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshValues();
+    }
+
+    private TextView addFeatureCard(LinearLayout parent, KIconView.Type icon, int iconBg, int iconTint,
+                                    String title, String desc, String pillLabel, Runnable onClick) {
+        return addFeatureCardWithDescRef(parent, icon, iconBg, iconTint, title, desc, pillLabel, onClick)[1];
+    }
+
+    private TextView[] addFeatureCardWithDescRef(LinearLayout parent, KIconView.Type icon, int iconBg, int iconTint,
+                                                 String title, String desc, String pillLabel, Runnable onClick) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(15), dp(14), dp(14), dp(14));
+        card.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(18)));
+
+        FrameLayout icoBox = new FrameLayout(this);
+        icoBox.setBackground(UiKit.squircle(iconBg, dp(12)));
+        KIconView ico = new KIconView(this, icon, iconTint);
+        icoBox.addView(ico, new FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER));
+        LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        ibLp.rightMargin = dp(13);
+        card.addView(icoBox, ibLp);
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextSize(15f);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setTextColor(UiKit.INK);
+        textCol.addView(tv);
+
+        TextView dv = new TextView(this);
+        dv.setText(desc);
+        dv.setTextSize(11.5f);
+        dv.setTextColor(UiKit.TEXT_2);
+        dv.setMaxLines(1);
+        dv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(-1, -2);
+        dLp.topMargin = dp(2);
+        textCol.addView(dv, dLp);
+
+        card.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView badge = new TextView(this);
+        badge.setText(pillLabel);
+        badge.setTextSize(11.5f);
+        badge.setTypeface(null, Typeface.BOLD);
+        badge.setTextColor(UiKit.TEXT_2);
+        badge.setMaxWidth(dp(116));
+        badge.setSingleLine(true);
+        badge.setEllipsize(TextUtils.TruncateAt.END);
+        badge.setPadding(dp(9), dp(4.5f), dp(9), dp(4.5f));
+        badge.setBackground(UiKit.squircle(UiKit.CHIP, dp(9)));
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(-2, -2);
+        bLp.leftMargin = dp(8);
+        card.addView(badge, bLp);
+
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(-1, -2);
+        cLp.bottomMargin = dp(10);
+        parent.addView(card, cLp);
+
+        UiKit.bindPressScale(card, 0.97f, onClick, null);
+        return new TextView[]{dv, badge};
+    }
+
+    private void refreshValues() {
+        themeModeBadgeView.setText(UiKit.getThemeModeLabel(this));
+        themeModeBadgeView.setTextColor(UiKit.ROSE_DARK);
+
+        AppLocationStore.LocationConfig globalCfg = AppLocationStore.getGlobalConfig(this);
+        if (globalCfg.mode == AppLocationStore.MODE_GLOBAL && globalCfg.point != null) {
+            String label = !globalCfg.name.isEmpty() ? globalCfg.name : globalCfg.point.formatShort();
+            defaultLocDescView.setText("当前：" + label);
+            defaultLocBadgeView.setText("修改");
+            defaultLocBadgeView.setTextColor(UiKit.ROSE_DARK);
+        } else {
+            defaultLocDescView.setText("新添加的应用默认使用此位置");
+            defaultLocBadgeView.setText("去设置");
+            defaultLocBadgeView.setTextColor(UiKit.TEXT_2);
+        }
+
+        int favCount = AppLocationStore.getFavorites(this).size();
+        favCountBadgeView.setText(favCount > 0 ? ("已存 " + favCount + " 处") : "去添加");
+        favCountBadgeView.setTextColor(favCount > 0 ? UiKit.ROSE_DARK : UiKit.TEXT_2);
+
+        String lastLocal = BackupManager.getLastLocalBackupStatus(this);
+        localBackupBadgeView.setText(lastLocal.isEmpty() ? "导入 / 导出" : lastLocal);
+        localBackupBadgeView.setTextColor(lastLocal.isEmpty() ? UiKit.TEXT_2 : UiKit.ROSE_DARK);
+
+        BackupManager.WebDavConfig dav = BackupManager.getWebDavConfig(this);
+        String lastDav = BackupManager.getLastWebDavSyncStatus(this);
+        if (dav.isConfigured()) {
+            webdavDescView.setText("服务器：" + dav.serverUrl);
+            webdavBadgeView.setText(lastDav.isEmpty() ? "已配置" : lastDav);
+            webdavBadgeView.setTextColor(UiKit.ROSE_DARK);
+        } else {
+            webdavDescView.setText("支持坚果云、Alist、群晖 NAS 一键云端同步");
+            webdavBadgeView.setText("去配置");
+            webdavBadgeView.setTextColor(UiKit.TEXT_2);
+        }
+
+        boolean notifyOk = areNotificationsAllowed();
+        notifyBadgeView.setText(notifyOk ? "仅新消息" : "去开启");
+        notifyBadgeView.setTextColor(notifyOk ? UiKit.TEXT_2 : UiKit.ROSE_DARK);
+
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        batteryBadgeView.setText(ignoring ? "已保活" : "去开启");
+        batteryBadgeView.setTextColor(ignoring ? (UiKit.isDark() ? 0xFF8CD4C4 : 0xFF1F9A7E) : UiKit.ROSE_DARK);
+    }
+
+    private void showThemeModeSheet() {
+        int cur = UiKit.getThemeMode(this);
+        KSheet sheet = new KSheet(this, "日夜外观模式", "应用界面与桌面图标底色将同步切换");
+        sheet.addOption(
+                KIconView.Type.MOON,
+                cur == UiKit.MODE_DARK ? "暗色模式（当前）" : "暗色模式",
+                "深暮石板底界面 + 深色星芒折角针图标",
+                false,
+                () -> applyThemeChoice(UiKit.MODE_DARK));
+        sheet.addOption(
+                KIconView.Type.SUN,
+                cur == UiKit.MODE_LIGHT ? "亮色模式（当前）" : "亮色模式",
+                "纯白背景界面 (#FFFFFF) + 纯白底星芒折角针图标",
+                false,
+                () -> applyThemeChoice(UiKit.MODE_LIGHT));
+        sheet.addOption(
+                KIconView.Type.SPARK,
+                cur == UiKit.MODE_SYSTEM ? "跟随系统（当前）" : "跟随系统",
+                "随手机系统日夜设置自动切换界面与图标",
+                false,
+                () -> applyThemeChoice(UiKit.MODE_SYSTEM));
+        sheet.show();
+    }
+
+    private void applyThemeChoice(int mode) {
+        UiKit.setThemeMode(this, mode);
+        setResult(RESULT_OK);
+        recreate();
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+    }
+
+    private void showLocalBackupSheet() {
+        KSheet sheet = new KSheet(
+                this,
+                "本地备份与恢复",
+                "包含全部应用的独立定位配置、默认位置与收藏地址");
+        sheet.addOption(
+                KIconView.Type.FOLDER,
+                "导出备份到本地文件",
+                "生成 JSON 备份文件，可保存到手机下载或文档目录",
+                false,
+                () -> {
+                    try {
+                        startActivityForResult(BackupManager.createLocalExportIntent(), REQ_LOCAL_BACKUP_EXPORT);
+                    } catch (Throwable e) {
+                        Toast.makeText(this, "无法打开系统文件保存器", Toast.LENGTH_SHORT).show();
+                    }
+                });
+        sheet.addOption(
+                KIconView.Type.REFRESH,
+                "从本地文件导入恢复",
+                "选择之前导出的空叶定位 JSON 备份文件立即还原",
+                false,
+                () -> {
+                    try {
+                        startActivityForResult(BackupManager.createLocalImportIntent(), REQ_LOCAL_BACKUP_IMPORT);
+                    } catch (Throwable e) {
+                        Toast.makeText(this, "无法打开系统文件选择器", Toast.LENGTH_SHORT).show();
+                    }
+                });
+        sheet.show();
+    }
+
+    private void showWebDavSheet() {
+        final BackupManager.WebDavConfig cur = BackupManager.getWebDavConfig(this);
+        final KSheet sheet = new KSheet(
+                this,
+                "WebDAV 云备份",
+                "如使用坚果云，请填入 https://dav.jianguoyun.com/dav/ 与应用密码");
+        LinearLayout body = sheet.getBody();
+
+        final EditText urlEdit = buildStyledInput(
+                "服务器地址 (如 https://dav.jianguoyun.com/dav/)",
+                cur.serverUrl,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        body.addView(urlEdit, new LinearLayout.LayoutParams(-1, -2));
+
+        final EditText userEdit = buildStyledInput(
+                "账号 / 用户名",
+                cur.username,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(-1, -2);
+        uLp.topMargin = dp(8);
+        body.addView(userEdit, uLp);
+
+        final EditText passEdit = buildStyledInput(
+                "应用密码 / 授权码",
+                cur.password,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(-1, -2);
+        pLp.topMargin = dp(8);
+        body.addView(passEdit, pLp);
+
+        final EditText dirEdit = buildStyledInput(
+                "远程目录 (默认 /KongyeLocation/)",
+                cur.remoteDir,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(-1, -2);
+        dLp.topMargin = dp(8);
+        body.addView(dirEdit, dLp);
+
+        final TextView statusView = new TextView(this);
+        String lastSync = BackupManager.getLastWebDavSyncStatus(this);
+        statusView.setText(lastSync.isEmpty() ? "提示：保存后可一键上传或从云端恢复" : ("上次同步：" + lastSync));
+        statusView.setTextSize(12f);
+        statusView.setTextColor(UiKit.TEXT_2);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(-1, -2);
+        stLp.topMargin = dp(8);
+        stLp.leftMargin = dp(4);
+        body.addView(statusView, stLp);
+
+        // Action Row: Test Connection & Restore from Cloud
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams arLp = new LinearLayout.LayoutParams(-1, dp(44));
+        arLp.topMargin = dp(12);
+        body.addView(actionRow, arLp);
+
+        final TextView testBtn = buildSecondaryActionBtn("测试连接并保存");
+        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(0, -1, 1f);
+        tbLp.rightMargin = dp(6);
+        actionRow.addView(testBtn, tbLp);
+
+        final TextView restoreBtn = buildSecondaryActionBtn("从云端恢复");
+        LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(0, -1, 1f);
+        rbLp.leftMargin = dp(6);
+        actionRow.addView(restoreBtn, rbLp);
+
+        final TextView uploadBtn = new TextView(this);
+        uploadBtn.setText("立即上传备份到 WebDAV");
+        uploadBtn.setTextSize(15f);
+        uploadBtn.setTypeface(null, Typeface.BOLD);
+        uploadBtn.setTextColor(Color.WHITE);
+        uploadBtn.setGravity(Gravity.CENTER);
+        uploadBtn.setBackground(UiKit.squircle(UiKit.ROSE, dp(15)));
+        LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(-1, dp(48));
+        upLp.topMargin = dp(10);
+        body.addView(uploadBtn, upLp);
+
+        UiKit.bindPressScale(testBtn, 0.96f, () -> {
+            final BackupManager.WebDavConfig cfg = readWebDavInputs(urlEdit, userEdit, passEdit, dirEdit);
+            BackupManager.saveWebDavConfig(this, cfg);
+            refreshValues();
+            statusView.setText("正在连接验证 WebDAV 服务器…");
+            statusView.setTextColor(UiKit.TEXT_2);
+            bgWorker.execute(() -> {
+                try {
+                    final String ok = BackupManager.testWebDavConnection(cfg);
+                    mainHandler.post(() -> {
+                        statusView.setText(ok);
+                        statusView.setTextColor(UiKit.isDark() ? 0xFF8CD4C4 : 0xFF1F9A7E);
+                        Toast.makeText(this, ok, Toast.LENGTH_SHORT).show();
+                    });
+                } catch (Throwable e) {
+                    final String err = e.getMessage() != null ? e.getMessage() : "连接失败";
+                    mainHandler.post(() -> {
+                        statusView.setText(err);
+                        statusView.setTextColor(0xFFD94850);
+                    });
+                }
+            });
+        }, null);
+
+        UiKit.bindPressScale(uploadBtn, 0.97f, () -> {
+            final BackupManager.WebDavConfig cfg = readWebDavInputs(urlEdit, userEdit, passEdit, dirEdit);
+            BackupManager.saveWebDavConfig(this, cfg);
+            statusView.setText("正在上传备份至 WebDAV…");
+            statusView.setTextColor(UiKit.TEXT_2);
+            bgWorker.execute(() -> {
+                try {
+                    final String msg = BackupManager.uploadToWebDav(getApplicationContext(), cfg);
+                    mainHandler.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        statusView.setText(msg);
+                        statusView.setTextColor(UiKit.isDark() ? 0xFF8CD4C4 : 0xFF1F9A7E);
+                        refreshValues();
+                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                    });
+                } catch (Throwable e) {
+                    final String err = e.getMessage() != null ? e.getMessage() : "上传失败";
+                    mainHandler.post(() -> {
+                        statusView.setText(err);
+                        statusView.setTextColor(0xFFD94850);
+                    });
+                }
+            });
+        }, null);
+
+        UiKit.bindPressScale(restoreBtn, 0.96f, () -> {
+            final BackupManager.WebDavConfig cfg = readWebDavInputs(urlEdit, userEdit, passEdit, dirEdit);
+            BackupManager.saveWebDavConfig(this, cfg);
+            statusView.setText("正在从 WebDAV 下载备份并恢复…");
+            statusView.setTextColor(UiKit.TEXT_2);
+            final boolean wasDark = UiKit.isDark();
+            bgWorker.execute(() -> {
+                try {
+                    final BackupManager.RestoreSummary sum =
+                            BackupManager.restoreFromWebDav(getApplicationContext(), cfg);
+                    mainHandler.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        setResult(RESULT_OK);
+                        Toast.makeText(this, sum.toDisplayMessage(), Toast.LENGTH_LONG).show();
+                        statusView.setText(sum.toDisplayMessage());
+                        statusView.setTextColor(UiKit.isDark() ? 0xFF8CD4C4 : 0xFF1F9A7E);
+                        refreshValues();
+                        if (UiKit.isDark() != wasDark) {
+                            recreate();
+                        }
+                    });
+                } catch (Throwable e) {
+                    final String err = e.getMessage() != null ? e.getMessage() : "恢复失败";
+                    mainHandler.post(() -> {
+                        statusView.setText(err);
+                        statusView.setTextColor(0xFFD94850);
+                    });
+                }
+            });
+        }, null);
+
+        sheet.show();
+    }
+
+    private BackupManager.WebDavConfig readWebDavInputs(EditText url, EditText user, EditText pass, EditText dir) {
+        return new BackupManager.WebDavConfig(
+                url.getText().toString(),
+                user.getText().toString(),
+                pass.getText().toString(),
+                dir.getText().toString());
+    }
+
+    private EditText buildStyledInput(String hint, String initialText, int inputType) {
+        EditText edit = new EditText(this);
+        edit.setSingleLine(true);
+        edit.setInputType(inputType);
+        edit.setHint(hint);
+        edit.setText(initialText != null ? initialText : "");
+        edit.setTextSize(14f);
+        edit.setTextColor(UiKit.INK);
+        edit.setHintTextColor(UiKit.TEXT_3);
+        edit.setPadding(dp(14), dp(11), dp(14), dp(11));
+        edit.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(13)));
+        return edit;
+    }
+
+    private TextView buildSecondaryActionBtn(String text) {
+        TextView btn = new TextView(this);
+        btn.setText(text);
+        btn.setTextSize(13.5f);
+        btn.setTypeface(null, Typeface.BOLD);
+        btn.setTextColor(UiKit.INK);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(13)));
+        return btn;
+    }
+
+    private boolean areNotificationsAllowed() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        return nm == null || nm.areNotificationsEnabled();
+    }
+
+    private void openGlobalLocationPicker() {
+        Intent intent = new Intent(this, LocationPickerActivity.class);
+        intent.putExtra(LocationPickerActivity.EXTRA_IS_GLOBAL, true);
+        intent.putExtra(LocationPickerActivity.EXTRA_APP_LABEL, "默认位置");
+        startActivityForResult(intent, REQ_PICK_GLOBAL_LOC);
+    }
+
+    private void openNotificationSettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+            startActivity(intent);
+        } catch (Throwable e) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                fallback.setData(Uri.fromParts("package", getPackageName(), null));
+                startActivity(fallback);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void requestBatteryWhitelist() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                intent.setData(Uri.parse("package:" + getPackageName()));
+                startActivity(intent);
+            } else {
+                Toast.makeText(this, "当前已允许后台无限制运行", Toast.LENGTH_SHORT).show();
+            }
+        } catch (Throwable e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void showFavoritesSheet() {
+        final List<AppLocationStore.SavedPlace> favs = AppLocationStore.getFavorites(this);
+        KSheet sheet = new KSheet(
+                this,
+                "常去地址收藏夹",
+                favs.isEmpty() ? "暂无收藏地点，可在地图选点时收藏" : ("共收藏 " + favs.size() + " 个地点，点击可编辑或删除"));
+        for (int i = 0; i < favs.size(); i++) {
+            final int idx = i;
+            final AppLocationStore.SavedPlace sp = favs.get(i);
+            sheet.addOption(KIconView.Type.HEART_FILLED, sp.name, sp.address, false, () -> {
+                KSheet sub = new KSheet(this, sp.name, sp.address);
+                sub.addOption(KIconView.Type.PIN_FILLED, "设为默认虚拟位置", null, false, () -> {
+                    AppLocationStore.setGlobalLocation(this, sp.point, sp.name, sp.address);
+                    AppLocationStore.syncAll(this);
+                    refreshValues();
+                    setResult(RESULT_OK);
+                    Toast.makeText(this, "默认位置已设为：" + sp.name, Toast.LENGTH_SHORT).show();
+                });
+                sub.addOption(KIconView.Type.EDIT, "修改备注名称", null, false, () -> {
+                    KSheet editSheet = new KSheet(this, "修改名称", sp.address);
+                    final EditText edit = buildStyledInput("备注名称", sp.name, InputType.TYPE_CLASS_TEXT);
+                    edit.setSelection(edit.getText().length());
+                    editSheet.getBody().addView(edit, new LinearLayout.LayoutParams(-1, -2));
+                    editSheet.addPrimaryButton("保存", () -> {
+                        String n = edit.getText().toString().trim();
+                        if (!n.isEmpty()) {
+                            AppLocationStore.renameFavorite(this, idx, n);
+                            refreshValues();
+                            setResult(RESULT_OK);
+                        }
+                    });
+                    editSheet.show();
+                });
+                sub.addOption(KIconView.Type.TRASH, "删除此收藏", null, true, () -> {
+                    AppLocationStore.removeFavorite(this, idx);
+                    refreshValues();
+                    setResult(RESULT_OK);
+                });
+                sub.show();
+            });
+        }
+        sheet.addPrimaryButton("在地图中新增收藏", () -> {
+            Intent intent = new Intent(this, LocationPickerActivity.class);
+            intent.putExtra(LocationPickerActivity.EXTRA_IS_GLOBAL, true);
+            intent.putExtra(LocationPickerActivity.EXTRA_APP_LABEL, "收藏选点");
+            startActivityForResult(intent, REQ_PICK_GLOBAL_LOC);
+        });
+        sheet.show();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_GLOBAL_LOC && resultCode == RESULT_OK) {
+            refreshValues();
+            setResult(RESULT_OK);
+        } else if (requestCode == REQ_LOCAL_BACKUP_EXPORT && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri targetUri = data.getData();
+            bgWorker.execute(() -> {
+                try {
+                    BackupManager.writeBackupToUri(getApplicationContext(), targetUri);
+                    mainHandler.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        refreshValues();
+                        Toast.makeText(this, "本地备份已导出保存", Toast.LENGTH_SHORT).show();
+                    });
+                } catch (Throwable e) {
+                    mainHandler.post(() -> Toast.makeText(
+                            this, "导出失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            });
+        } else if (requestCode == REQ_LOCAL_BACKUP_IMPORT && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri srcUri = data.getData();
+            final boolean wasDark = UiKit.isDark();
+            bgWorker.execute(() -> {
+                try {
+                    final BackupManager.RestoreSummary sum =
+                            BackupManager.restoreBackupFromUri(getApplicationContext(), srcUri);
+                    mainHandler.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        setResult(RESULT_OK);
+                        refreshValues();
+                        Toast.makeText(this, sum.toDisplayMessage(), Toast.LENGTH_LONG).show();
+                        if (UiKit.isDark() != wasDark) {
+                            recreate();
+                        }
+                    });
+                } catch (Throwable e) {
+                    mainHandler.post(() -> Toast.makeText(
+                            this, "导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            });
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        bgWorker.shutdownNow();
+        mainHandler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    private int dp(float v) {
+        return UiKit.dp(this, v);
+    }
+}

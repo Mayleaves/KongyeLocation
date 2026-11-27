@@ -1,0 +1,21 @@
+<resources>
+    <item name="sandbox_latitude" type="id" />
+    <item name="sandbox_longitude" type="id" />
+    <item name="sandbox_import" type="id" />
+    <item name="sandbox_save" type="id" />
+    <item name="sandbox_launch" type="id" />
+    <item name="sandbox_probe" type="id" />
+    <item name="sandbox_phone" type="id" />
+    <item name="sandbox_tablet" type="id" />
+    <item name="sandbox_global_loc" type="id" />
+    <item name="sandbox_desktop_grid" type="id" />
+    <item name="import_search_input" type="id" />
+    <item name="import_app_list" type="id" />
+    <item name="import_confirm_btn" type="id" />
+    <item name="map_search_input" type="id" />
+    <item name="map_search_btn" type="id" />
+    <item name="map_view" type="id" />
+    <item name="map_results_list" type="id" />
+    <item name="map_confirm_btn" type="id" />
+    <item name="map_disable_btn" type="id" />
+</resources>

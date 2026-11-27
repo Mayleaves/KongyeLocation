@@ -1,0 +1,424 @@
+package io.virtualapp.dev;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.os.Bundle;
+import android.text.TextUtils;
+import android.util.Log;
+import android.widget.Toast;
+
+import com.lody.virtual.client.core.InstallStrategy;
+import com.lody.virtual.client.core.VirtualCore;
+import com.lody.virtual.remote.InstallResult;
+import com.lody.virtual.remote.InstalledAppInfo;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import io.virtualapp.BuildConfig;
+import io.virtualapp.home.LoadingActivity;
+
+/**
+ * ADB broadcast receiver for controlling VirtualApp via shell commands.
+ *
+ * Usage:
+ *   adb shell am broadcast -a io.va.exposed64.CMD --es cmd <command> [--es pkg <package>] [--es uid <userId>]
+ *
+ * Commands:
+ *   clone   <pkg>  — Clone an app from host into VirtualApp
+ *   launch  <pkg>  — Launch an already-cloned app (optional --es uid <userId>)
+ *   run     <pkg>  — Clone (if needed) then launch
+ *   update  <pkg>  — Re-install/update a cloned app from host
+ *   list           — List all cloned packages
+ *   kill    <pkg>  — Force-stop a cloned app
+ *   killall        — Force-stop all cloned apps
+ *   reboot         — Kill all virtual apps (same as killall)
+ *   uninstall <pkg>— Remove a cloned app and its data
+ *   check   <pkg>  — Check if a package is cloned
+ *   clear   <pkg>  — Clear data for a cloned app
+ *   gms            — Install Google Mobile Services from host device
+ *
+ * NOTE: On Android 14+ implicit broadcasts don't work. You MUST use explicit
+ * component targeting with -n flag:
+ *   adb shell am broadcast -n io.va.exposed64/io.virtualapp.dev.CmdReceiver -a io.va.exposed64.CMD --es cmd <command>
+ *
+ * Examples:
+ *   adb shell am broadcast -n io.va.exposed64/io.virtualapp.dev.CmdReceiver -a io.va.exposed64.CMD --es cmd clone --es pkg com.instagram.android
+ *   adb shell am broadcast -n io.va.exposed64/io.virtualapp.dev.CmdReceiver -a io.va.exposed64.CMD --es cmd run --es pkg com.twitter.android
+ *   adb shell am broadcast -n io.va.exposed64/io.virtualapp.dev.CmdReceiver -a io.va.exposed64.CMD --es cmd list
+ *   adb shell am broadcast -n io.va.exposed64/io.virtualapp.dev.CmdReceiver -a io.va.exposed64.CMD --es cmd kill --es pkg com.facebook.katana
+ *   adb shell am broadcast -n io.va.exposed64/io.virtualapp.dev.CmdReceiver -a io.va.exposed64.CMD --es cmd gms
+ */
+public class CmdReceiver extends BroadcastReceiver {
+
+    private static final String TAG = "VA.CmdReceiver";
+    private static final String ACTION = BuildConfig.APPLICATION_ID + ".CMD";
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (!ACTION.equalsIgnoreCase(action)) return;
+
+        String cmd = intent.getStringExtra("cmd");
+        if (TextUtils.isEmpty(cmd)) {
+            report(context, "ERROR: No 'cmd' specified. Available: clone|launch|run|update|list|kill|killall|reboot|uninstall|check|clear");
+            return;
+        }
+        cmd = cmd.trim().toLowerCase();
+
+        String pkg = intent.getStringExtra("pkg");
+        if (pkg != null) pkg = pkg.trim();
+
+        int userId = 0;
+        String uid = intent.getStringExtra("uid");
+        if (!TextUtils.isEmpty(uid)) {
+            try { userId = Integer.parseInt(uid); } catch (NumberFormatException ignored) {}
+        }
+
+        Log.i(TAG, "CMD=" + cmd + " PKG=" + pkg + " UID=" + userId);
+
+        switch (cmd) {
+            case "location":
+                try {
+                    double latitude = Double.parseDouble(intent.getStringExtra("lat"));
+                    double longitude = Double.parseDouble(intent.getStringExtra("lon"));
+                    if (TextUtils.isEmpty(pkg) || !Double.isFinite(latitude) || !Double.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180)
+                        throw new IllegalArgumentException("Invalid coordinate or package");
+                    com.lody.virtual.remote.vloc.VLocation location = new com.lody.virtual.remote.vloc.VLocation();
+                    location.latitude = latitude; location.longitude = longitude;
+                    com.lody.virtual.client.ipc.VirtualLocationManager.get().setLocation(userId, pkg, location);
+                    com.lody.virtual.client.ipc.VirtualLocationManager.get().setMode(userId, pkg, com.lody.virtual.client.ipc.VirtualLocationManager.MODE_USE_SELF);
+                    report(context, "LOCATION_CONFIGURED: " + pkg);
+                } catch (RuntimeException e) { report(context, "LOCATION_FAILED: " + e.getMessage()); }
+                break;
+            case "clone":
+                cmdClone(context, pkg);
+                break;
+            case "launch":
+                cmdLaunch(context, pkg, userId);
+                break;
+            case "run":
+                cmdRun(context, pkg, userId);
+                break;
+            case "update":
+                cmdUpdate(context, pkg);
+                break;
+            case "list":
+                cmdList(context);
+                break;
+            case "kill":
+                cmdKill(context, pkg);
+                break;
+            case "killall":
+            case "reboot":
+                cmdReboot(context);
+                break;
+            case "uninstall":
+                cmdUninstall(context, pkg);
+                break;
+            case "check":
+                cmdCheck(context, pkg);
+                break;
+            case "clear":
+                cmdClear(context, pkg);
+                break;
+            case "gms":
+                cmdGms(context);
+                break;
+            case "notify":
+                cmdTestNotify(context, pkg, userId);
+                break;
+            case "probe_notify":
+                cmdProbeGuestNotify(context);
+                break;
+            default:
+                report(context, "ERROR: Unknown command '" + cmd + "'");
+                break;
+        }
+    }
+
+    // ── clone ──────────────────────────────────────────────────
+    private void cmdClone(Context context, String pkg) {
+        if (TextUtils.isEmpty(pkg)) {
+            report(context, "ERROR: clone requires --es pkg <package>");
+            return;
+        }
+        if (VirtualCore.get().isAppInstalled(pkg)) {
+            report(context, "ALREADY_CLONED: " + pkg);
+            return;
+        }
+        try {
+            ApplicationInfo hostInfo = context.getPackageManager().getApplicationInfo(pkg, 0);
+            // Use the APK's parent directory when split APKs exist, so PackageParser
+            // discovers and parses all splits (base + split_config.*.apk) together.
+            String installPath = hostInfo.sourceDir;
+            if (hostInfo.splitSourceDirs != null && hostInfo.splitSourceDirs.length > 0) {
+                installPath = new java.io.File(hostInfo.sourceDir).getParent();
+                Log.i(TAG, "App has " + hostInfo.splitSourceDirs.length + " split APKs, installing from directory: " + installPath);
+            }
+            InstallResult result = VirtualCore.get().installPackage(
+                    installPath,
+                    InstallStrategy.COMPARE_VERSION | InstallStrategy.SKIP_DEX_OPT);
+            if (result.isSuccess) {
+                report(context, "CLONED: " + pkg);
+            } else {
+                report(context, "CLONE_FAILED: " + pkg + " error=" + result.error);
+            }
+        } catch (PackageManager.NameNotFoundException e) {
+            report(context, "NOT_FOUND: " + pkg + " is not installed on host");
+        }
+    }
+
+    // ── launch ─────────────────────────────────────────────────
+    private void cmdLaunch(Context context, String pkg, int userId) {
+        if (TextUtils.isEmpty(pkg)) {
+            report(context, "ERROR: launch requires --es pkg <package>");
+            return;
+        }
+        if (!VirtualCore.get().isAppInstalled(pkg)) {
+            report(context, "NOT_CLONED: " + pkg);
+            return;
+        }
+        LoadingActivity.launch(context, pkg, userId);
+        report(context, "LAUNCHING: " + pkg + " (user=" + userId + ")");
+    }
+
+    // ── run (clone if needed + launch) ─────────────────────────
+    private void cmdRun(Context context, String pkg, int userId) {
+        if (TextUtils.isEmpty(pkg)) {
+            report(context, "ERROR: run requires --es pkg <package>");
+            return;
+        }
+        if (!VirtualCore.get().isAppInstalled(pkg)) {
+            cmdClone(context, pkg);
+            if (!VirtualCore.get().isAppInstalled(pkg)) {
+                return; // clone already reported the error
+            }
+        }
+        cmdLaunch(context, pkg, userId);
+    }
+
+    // ── update ─────────────────────────────────────────────────
+    private void cmdUpdate(Context context, String pkg) {
+        if (TextUtils.isEmpty(pkg)) {
+            report(context, "ERROR: update requires --es pkg <package>");
+            return;
+        }
+        try {
+            ApplicationInfo hostInfo = context.getPackageManager().getApplicationInfo(pkg, 0);
+            InstallResult result = VirtualCore.get().installPackage(
+                    hostInfo.sourceDir,
+                    InstallStrategy.UPDATE_IF_EXIST | InstallStrategy.SKIP_DEX_OPT);
+            if (result.isSuccess) {
+                installSplitApks(context, pkg);
+                report(context, "UPDATED: " + pkg);
+            } else {
+                report(context, "UPDATE_FAILED: " + pkg + " error=" + result.error);
+            }
+        } catch (PackageManager.NameNotFoundException e) {
+            report(context, "NOT_FOUND: " + pkg + " is not installed on host");
+        }
+    }
+
+    // ── list ───────────────────────────────────────────────────
+    private void cmdList(Context context) {
+        List<InstalledAppInfo> apps = VirtualCore.get().getInstalledApps(0);
+        if (apps == null || apps.isEmpty()) {
+            report(context, "EMPTY: No cloned apps");
+            return;
+        }
+        PackageManager pm = context.getPackageManager();
+        List<String> entries = new ArrayList<>();
+        for (InstalledAppInfo app : apps) {
+            String label = app.packageName;
+            try {
+                ApplicationInfo ai = pm.getApplicationInfo(app.packageName, 0);
+                CharSequence cs = pm.getApplicationLabel(ai);
+                if (cs != null) label = cs + " (" + app.packageName + ")";
+            } catch (Exception ignored) {}
+            entries.add(label);
+        }
+        report(context, "APPS[" + apps.size() + "]: " + TextUtils.join(", ", entries));
+    }
+
+    // ── kill ───────────────────────────────────────────────────
+    private void cmdKill(Context context, String pkg) {
+        if (TextUtils.isEmpty(pkg)) {
+            report(context, "ERROR: kill requires --es pkg <package>");
+            return;
+        }
+        if (!VirtualCore.get().isAppInstalled(pkg)) {
+            report(context, "NOT_CLONED: " + pkg);
+            return;
+        }
+        VirtualCore.get().killApp(pkg, 0);
+        report(context, "KILLED: " + pkg);
+    }
+
+    // ── reboot / killall ───────────────────────────────────────
+    private void cmdReboot(Context context) {
+        VirtualCore.get().killAllApps();
+        report(context, "REBOOTED: All virtual apps killed");
+    }
+
+    // ── uninstall ──────────────────────────────────────────────
+    private void cmdUninstall(Context context, String pkg) {
+        if (TextUtils.isEmpty(pkg)) {
+            report(context, "ERROR: uninstall requires --es pkg <package>");
+            return;
+        }
+        if (!VirtualCore.get().isAppInstalled(pkg)) {
+            report(context, "NOT_CLONED: " + pkg);
+            return;
+        }
+        boolean ok = VirtualCore.get().uninstallPackage(pkg);
+        report(context, ok ? "UNINSTALLED: " + pkg : "UNINSTALL_FAILED: " + pkg);
+    }
+
+    // ── check ──────────────────────────────────────────────────
+    private void cmdCheck(Context context, String pkg) {
+        if (TextUtils.isEmpty(pkg)) {
+            report(context, "ERROR: check requires --es pkg <package>");
+            return;
+        }
+        boolean installed = VirtualCore.get().isAppInstalled(pkg);
+        report(context, installed ? "INSTALLED: " + pkg : "NOT_INSTALLED: " + pkg);
+    }
+
+    // ── clear ──────────────────────────────────────────────────
+    private void cmdClear(Context context, String pkg) {
+        if (TextUtils.isEmpty(pkg)) {
+            report(context, "ERROR: clear requires --es pkg <package>");
+            return;
+        }
+        if (!VirtualCore.get().isAppInstalled(pkg)) {
+            report(context, "NOT_CLONED: " + pkg);
+            return;
+        }
+        boolean ok = VirtualCore.get().clearPackage(pkg);
+        report(context, ok ? "CLEARED: " + pkg : "CLEAR_FAILED: " + pkg);
+    }
+
+    // ── gms ─────────────────────────────────────────────────────
+    private void cmdGms(Context context) {
+        try {
+            com.lody.virtual.GmsSupport.installGApps(0);
+            report(context, "GMS_INSTALLING: Google services are being installed from host device");
+        } catch (Exception e) {
+            report(context, "GMS_ERROR: " + e.getMessage());
+        }
+    }
+
+    private void cmdTestNotify(Context context, String pkg, int userId) {
+        if (TextUtils.isEmpty(pkg)) {
+            report(context, "ERROR: notify requires --es pkg <package>");
+            return;
+        }
+        try {
+            android.app.NotificationManager nm =
+                    (android.app.NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) {
+                report(context, "NOTIFY_ERROR: no NotificationManager");
+                return;
+            }
+            String chId = "kongye_guest_msg";
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                        chId, "空间应用通知", android.app.NotificationManager.IMPORTANCE_HIGH);
+                ch.setShowBadge(true);
+                nm.createNotificationChannel(ch);
+            }
+            String appLabel = pkg;
+            try {
+                ApplicationInfo ai = context.getPackageManager().getApplicationInfo(pkg, 0);
+                CharSequence cs = context.getPackageManager().getApplicationLabel(ai);
+                if (cs != null) appLabel = cs.toString();
+            } catch (Throwable ignored) {
+            }
+            android.app.Notification.Builder b = android.os.Build.VERSION.SDK_INT >= 26
+                    ? new android.app.Notification.Builder(context, chId)
+                    : new android.app.Notification.Builder(context);
+            Bundle extras = new Bundle();
+            extras.putString("kongye.guest.pkg", pkg);
+            b.setSmallIcon(io.virtualapp.R.mipmap.ic_launcher)
+                    .setSubText(appLabel)
+                    .setContentTitle(appLabel + " · 新消息提醒")
+                    .setContentText("你收到一条来自空间应用的新通知")
+                    .setNumber(1)
+                    .setExtras(extras)
+                    .setAutoCancel(true);
+            String tag = pkg + "@" + userId;
+            nm.notify(tag, 2026, b.build());
+            Intent badgeBroadcast = new Intent(io.virtualapp.ui.UnreadBadgeHelper.ACTION_BADGE_CHANGED);
+            badgeBroadcast.setPackage(context.getPackageName());
+            context.sendBroadcast(badgeBroadcast);
+            Log.i(TAG, "NOTIFIED: " + tag);
+            setResultCode(0);
+            setResultData("NOTIFIED: " + tag);
+        } catch (Throwable t) {
+            report(context, "NOTIFY_FAILED: " + t.getMessage());
+        }
+    }
+
+    private void cmdProbeGuestNotify(Context context) {
+        try {
+            java.io.File apk = new java.io.File(context.getCacheDir(), "probe_latest.apk");
+            try (java.io.InputStream in = context.getAssets().open("probe.apk");
+                 java.io.OutputStream out = new java.io.FileOutputStream(apk)) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            }
+            InstallResult res = VirtualCore.get().installPackage(
+                    apk.getAbsolutePath(),
+                    InstallStrategy.UPDATE_IF_EXIST | InstallStrategy.SKIP_DEX_OPT);
+            apk.delete();
+            if (res == null || !res.isSuccess) {
+                report(context, "PROBE_INSTALL_FAILED: " + (res != null ? res.error : "null"));
+                return;
+            }
+            Intent launch = VirtualCore.get().getLaunchIntent("com.kongye.sandboxprobe", 0);
+            if (launch != null) {
+                launch.putExtra("post_test_notification", true);
+                com.lody.virtual.client.ipc.VActivityManager.get().startActivity(launch, 0);
+                Log.i(TAG, "PROBE_GUEST_LAUNCHED");
+                setResultCode(0);
+                setResultData("PROBE_GUEST_LAUNCHED");
+            }
+        } catch (Throwable t) {
+            report(context, "PROBE_NOTIFY_ERR: " + t.getMessage());
+        }
+    }
+
+    // ── Helpers ────────────────────────────────────────────────
+
+    private void installSplitApks(Context context, String pkg) {
+        try {
+            PackageInfo pi = context.getPackageManager().getPackageInfo(pkg, 0);
+            ApplicationInfo ai = pi.applicationInfo;
+            if (ai.splitSourceDirs != null) {
+                for (String splitPath : ai.splitSourceDirs) {
+                    VirtualCore.get().installPackage(splitPath,
+                            InstallStrategy.COMPARE_VERSION | InstallStrategy.SKIP_DEX_OPT);
+                }
+                Log.i(TAG, "Installed " + ai.splitSourceDirs.length + " split APKs for " + pkg);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to install splits for " + pkg, e);
+        }
+    }
+
+    private void report(Context context, String message) {
+        Log.i(TAG, message);
+        try {
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show();
+        } catch (Exception ignored) {}
+        setResultCode(0);
+        setResultData(message);
+    }
+}
