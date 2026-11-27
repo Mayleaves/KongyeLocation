@@ -58,6 +58,8 @@ import io.virtualapp.ui.UiKit;
 import io.virtualapp.ui.UnreadBadgeHelper;
 import io.virtualapp.ui.UsageGuideSheet;
 import io.virtualapp.ui.WildBannerView;
+import io.virtualapp.update.AppUpdateManager;
+import io.virtualapp.update.UpdateDialogHelper;
 import io.virtualapp.widgets.KongyeLogoView;
 
 /**
@@ -113,6 +115,7 @@ public class SandboxActivity extends Activity {
     private TextView brandSubtitleView;
     private KIconView favHeaderIcon;
     private TextView favHeaderText;
+    private View settingsUpdateDot;
     private LinearLayout permissionBanner;
     private LinearLayout desktopContainer;
     private LinearLayout emptyStateView;
@@ -221,10 +224,18 @@ public class SandboxActivity extends Activity {
 
         FrameLayout settingsBtn = new FrameLayout(this);
         settingsBtn.setContentDescription("设置");
+        settingsBtn.setClipChildren(false);
         settingsBtn.setBackground(UiKit.squircleBorder(heroPillBg, heroPillBorder, 1f, dp(14)));
         KIconView settingsIcon = new KIconView(this, KIconView.Type.SETTINGS, heroPillInk);
         settingsIcon.setStrokeWidthDp(2.05f);
         settingsBtn.addView(settingsIcon, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+        settingsUpdateDot = new View(this);
+        settingsUpdateDot.setBackground(UiKit.squircle(UiKit.ROSE, dp(4)));
+        settingsUpdateDot.setVisibility(AppUpdateManager.hasAvailableUpdate(this) ? View.VISIBLE : View.GONE);
+        FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(7), dp(7), Gravity.TOP | Gravity.END);
+        dotLp.topMargin = dp(5);
+        dotLp.rightMargin = dp(5);
+        settingsBtn.addView(settingsUpdateDot, dotLp);
         UiKit.bindPressScale(settingsBtn, 0.92f, this::openSettingsPage, null);
         LinearLayout.LayoutParams setLp = new LinearLayout.LayoutParams(dp(35), dp(34));
         setLp.leftMargin = dp(8);
@@ -401,7 +412,21 @@ public class SandboxActivity extends Activity {
             UsageGuideSheet.show(this, true, this::maybeRequestNotificationPermissionNow);
         } else {
             maybeRequestNotificationPermissionNow();
+            checkAppUpdateSilently();
         }
+    }
+
+    private void checkAppUpdateSilently() {
+        AppUpdateManager.checkSilentlyIfDue(this, false, (latest, err) -> {
+            if (isFinishing() || isDestroyed()) return;
+            boolean hasNew = latest != null && latest.isNewerThanCurrent();
+            if (settingsUpdateDot != null) {
+                settingsUpdateDot.setVisibility(hasNew ? View.VISIBLE : View.GONE);
+            }
+            if (hasNew && AppUpdateManager.shouldAutoPrompt(this, latest)) {
+                UpdateDialogHelper.showCheckUpdateDialog(this, latest);
+            }
+        });
     }
 
     private void playOpeningSplash(final Runnable afterSplash) {
@@ -465,6 +490,9 @@ public class SandboxActivity extends Activity {
             return;
         }
         updatePermissionBanner();
+        if (settingsUpdateDot != null) {
+            settingsUpdateDot.setVisibility(AppUpdateManager.hasAvailableUpdate(this) ? View.VISIBLE : View.GONE);
+        }
         if (skipFirstOnResumeRefresh) {
             skipFirstOnResumeRefresh = false;
             return;

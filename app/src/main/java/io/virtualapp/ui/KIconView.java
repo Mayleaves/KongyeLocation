@@ -44,7 +44,10 @@ public final class KIconView extends View {
         SUN,
         MOON,
         CLOUD,
-        FOLDER
+        FOLDER,
+        DOWNLOAD,
+        HISTORY,
+        EXTERNAL_LINK
     }
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -440,6 +443,54 @@ public final class KIconView extends View {
                 path.lineTo(5.5f, 5.5f);
                 path.quadTo(3.8f, 5.5f, 3.8f, 7.5f);
                 path.close();
+                canvas.drawPath(path, paint);
+                break;
+            }
+            case DOWNLOAD: {
+                canvas.drawLine(12f, 4.2f, 12f, 15.2f, paint);
+                path.moveTo(7.8f, 11.2f);
+                path.lineTo(12f, 15.4f);
+                path.lineTo(16.2f, 11.2f);
+                canvas.drawPath(path, paint);
+                path.reset();
+                path.moveTo(4.6f, 16.5f);
+                path.lineTo(4.6f, 18.2f);
+                path.quadTo(4.6f, 19.6f, 6.2f, 19.6f);
+                path.lineTo(17.8f, 19.6f);
+                path.quadTo(19.4f, 19.6f, 19.4f, 18.2f);
+                path.lineTo(19.4f, 16.5f);
+                canvas.drawPath(path, paint);
+                break;
+            }
+            case HISTORY: {
+                oval.set(4.4f, 4.4f, 19.6f, 19.6f);
+                canvas.drawArc(oval, -140f, 305f, false, paint);
+                path.moveTo(4.2f, 6.2f);
+                path.lineTo(4.6f, 10.0f);
+                path.lineTo(8.3f, 9.2f);
+                canvas.drawPath(path, paint);
+                path.reset();
+                path.moveTo(12f, 8.2f);
+                path.lineTo(12f, 12.2f);
+                path.lineTo(15.2f, 14.0f);
+                canvas.drawPath(path, paint);
+                break;
+            }
+            case EXTERNAL_LINK: {
+                path.moveTo(13.8f, 4.6f);
+                path.lineTo(19.4f, 4.6f);
+                path.lineTo(19.4f, 10.2f);
+                canvas.drawPath(path, paint);
+                canvas.drawLine(11.4f, 12.6f, 19.2f, 4.8f, paint);
+                path.reset();
+                path.moveTo(17.4f, 13.6f);
+                path.lineTo(17.4f, 17.8f);
+                path.quadTo(17.4f, 19.4f, 15.8f, 19.4f);
+                path.lineTo(6.2f, 19.4f);
+                path.quadTo(4.6f, 19.4f, 4.6f, 17.8f);
+                path.lineTo(4.6f, 8.2f);
+                path.quadTo(4.6f, 6.6f, 6.2f, 6.6f);
+                path.lineTo(10.4f, 6.6f);
                 canvas.drawPath(path, paint);
                 break;
             }

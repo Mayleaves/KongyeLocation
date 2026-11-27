@@ -42,6 +42,8 @@ import io.virtualapp.ui.KIconView;
 import io.virtualapp.ui.KSheet;
 import io.virtualapp.ui.UiKit;
 import io.virtualapp.ui.UsageGuideSheet;
+import io.virtualapp.update.AppUpdateManager;
+import io.virtualapp.update.UpdateDialogHelper;
 
 /**
  * Clean Unified Horizontal-Card Settings Screen (v0.9.0):
@@ -67,6 +69,8 @@ public final class KongyeSettingsActivity extends Activity {
     private TextView webdavDescView;
     private TextView notifyBadgeView;
     private TextView batteryBadgeView;
+    private TextView updateDescView;
+    private TextView updateBadgeView;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -222,8 +226,30 @@ public final class KongyeSettingsActivity extends Activity {
                     }
                 });
 
-        // Section 4: 使用说明
-        addSectionHeader(body, "使用说明", true);
+        // Section 4: 关于与更新
+        addSectionHeader(body, "关于与更新", true);
+
+        TextView[] updateRefs = addFeatureCardWithDescRef(
+                body,
+                KIconView.Type.DOWNLOAD,
+                dark ? 0xFF33242B : 0xFFFFEFEA,
+                UiKit.ROSE_DARK,
+                "检查更新",
+                "当前版本 v" + BuildConfig.VERSION_NAME + "，弹窗检查并本地下载",
+                "检查更新",
+                () -> UpdateDialogHelper.showCheckUpdateDialog(this, null));
+        updateDescView = updateRefs[0];
+        updateBadgeView = updateRefs[1];
+
+        addFeatureCard(
+                body,
+                KIconView.Type.HISTORY,
+                dark ? 0xFF252A3D : 0xFFEAEEF9,
+                dark ? 0xFFB8C6FF : 0xFF3E56C4,
+                "更新历史",
+                "查看版本更新日志与 GitHub 开源仓库",
+                "GitHub",
+                () -> UpdateDialogHelper.showUpdateHistorySheet(this));
 
         addFeatureCard(
                 body,
@@ -237,6 +263,11 @@ public final class KongyeSettingsActivity extends Activity {
 
         setContentView(root);
         refreshValues();
+        AppUpdateManager.checkSilentlyIfDue(this, false, (latest, err) -> {
+            if (!isFinishing() && !isDestroyed()) {
+                refreshUpdateCard();
+            }
+        });
     }
 
     private void addSectionHeader(LinearLayout parent, String text, boolean topMargin) {
@@ -368,6 +399,24 @@ public final class KongyeSettingsActivity extends Activity {
         boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
         batteryBadgeView.setText(ignoring ? "已保活" : "去开启");
         batteryBadgeView.setTextColor(ignoring ? (UiKit.isDark() ? 0xFF8CD4C4 : 0xFF1F9A7E) : UiKit.ROSE_DARK);
+
+        refreshUpdateCard();
+    }
+
+    private void refreshUpdateCard() {
+        if (updateBadgeView == null || updateDescView == null) return;
+        AppUpdateManager.ReleaseInfo cached = AppUpdateManager.getCachedLatest(this);
+        if (cached != null && cached.isNewerThanCurrent()) {
+            updateDescView.setText("发现新版本 v" + cached.versionName + "，点击弹窗本地下载");
+            updateBadgeView.setText("有新版 v" + cached.versionName);
+            updateBadgeView.setTextColor(0xFFFAF4EC);
+            updateBadgeView.setBackground(UiKit.squircle(UiKit.ROSE, dp(9)));
+        } else {
+            updateDescView.setText("当前版本 v" + BuildConfig.VERSION_NAME + "，支持本地进度条下载");
+            updateBadgeView.setText("检查更新");
+            updateBadgeView.setTextColor(UiKit.TEXT_2);
+            updateBadgeView.setBackground(UiKit.squircle(UiKit.CHIP, dp(9)));
+        }
     }
 
     private void showThemeModeSheet() {
