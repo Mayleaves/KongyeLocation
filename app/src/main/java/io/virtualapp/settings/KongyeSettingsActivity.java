@@ -44,6 +44,7 @@ import io.virtualapp.ui.UiKit;
 import io.virtualapp.ui.UsageGuideSheet;
 import io.virtualapp.update.AppUpdateManager;
 import io.virtualapp.update.UpdateDialogHelper;
+import io.virtualapp.update.UpdateHistoryActivity;
 
 /**
  * Clean Unified Horizontal-Card Settings Screen (v0.9.0):
@@ -250,7 +251,7 @@ public final class KongyeSettingsActivity extends Activity {
                 "更新历史",
                 "查看版本更新日志与 GitHub 开源仓库",
                 "GitHub",
-                () -> UpdateDialogHelper.showUpdateHistorySheet(this));
+                () -> startActivity(new Intent(this, UpdateHistoryActivity.class)));
 
         addFeatureCard(
                 body,

@@ -406,6 +406,11 @@ public final class AppUpdateManager {
     public static List<ReleaseInfo> getBuiltInHistory() {
         List<ReleaseInfo> list = new ArrayList<>();
         list.add(new ReleaseInfo(
+                "v0.9.10", "0.9.10", "空叶定位 0.9.10",
+                "• 「更新历史」升级为独立全屏页面，顶部固定搜索栏与 GitHub 入口，底部固定分页翻页条\n"
+                        + "• 本地备份与 WebDAV 云备份支持删除备份文件与清除云端配置",
+                "2026-11-28", REPO_URL + "/releases/tag/v0.9.10", "", "", 0L, false));
+        list.add(new ReleaseInfo(
                 "v0.9.9", "0.9.9", "空叶定位 0.9.9",
                 "• 本地备份新增已导出记录管理与删除按钮（支持直接删除记录文件或选文件删除）\n"
                         + "• WebDAV 云备份新增「删除云端备份」与「清除云端配置」按钮（带二次确认）\n"
