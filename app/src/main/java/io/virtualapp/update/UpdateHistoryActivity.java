@@ -137,7 +137,7 @@ public final class UpdateHistoryActivity extends Activity {
         topArea.addView(searchBox, sbLp);
 
         syncHint = new TextView(this);
-        syncHint.setText("正在同步 GitHub Releases…");
+        syncHint.setText("共 " + AppUpdateManager.getBuiltInHistory().size() + " 条版本记录");
         syncHint.setTextSize(11.5f);
         syncHint.setTextColor(UiKit.TEXT_2);
         LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(-1, -2);
@@ -223,12 +223,8 @@ public final class UpdateHistoryActivity extends Activity {
             if (isFinishing() || isDestroyed()) return;
             allItems.clear();
             if (releases != null) allItems.addAll(releases);
-            if (syncedFromGitHub) {
-                syncHint.setText("已同步 GitHub Releases（共 " + allItems.size() + " 条版本记录）");
-                syncHint.setTextColor(dark ? 0xFF8CD4C4 : 0xFF1F9A7E);
-            } else {
-                syncHint.setText("当前显示内置更新记录（" + (errorMessage != null ? errorMessage : "离线模式") + "）");
-            }
+            syncHint.setText("共 " + allItems.size() + " 条版本记录");
+            syncHint.setTextColor(UiKit.TEXT_2);
             renderPage();
         });
     }

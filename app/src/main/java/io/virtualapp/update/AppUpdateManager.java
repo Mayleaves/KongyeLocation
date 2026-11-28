@@ -23,6 +23,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -62,8 +63,11 @@ public final class AppUpdateManager {
     private static final String KEY_LATEST_APK_URL = "latest_apk_url";
     private static final String KEY_LATEST_APK_SIZE = "latest_apk_size";
     private static final String KEY_PROMPTED_VERSION = "prompted_version";
+    private static final String KEY_HISTORY_CACHE_JSON = "history_cache_json";
+    private static final String KEY_HISTORY_CACHE_MS = "history_cache_ms";
 
     private static final long SILENT_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L; // 6 hours
+    private static final long HISTORY_CACHE_TTL_MS = 30L * 60L * 1000L; // 30 minutes
     private static final String SHARED_FILES_DIR = "kongye_shared_files";
 
     private static final ExecutorService IO_POOL = Executors.newCachedThreadPool();
@@ -294,18 +298,53 @@ public final class AppUpdateManager {
     }
 
     public static void loadReleaseHistory(Context context, HistoryCallback callback) {
+        final Context appCtx = context != null ? context.getApplicationContext() : null;
         IO_POOL.execute(() -> {
             List<ReleaseInfo> builtIn = getBuiltInHistory();
+            if (appCtx != null) {
+                SharedPreferences sp = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                long cachedAt = sp.getLong(KEY_HISTORY_CACHE_MS, 0L);
+                String cachedRaw = sp.getString(KEY_HISTORY_CACHE_JSON, "");
+                if (!TextUtils.isEmpty(cachedRaw) && System.currentTimeMillis() - cachedAt < HISTORY_CACHE_TTL_MS) {
+                    List<ReleaseInfo> cachedRemote = parseReleasesArray(cachedRaw);
+                    if (!cachedRemote.isEmpty()) {
+                        List<ReleaseInfo> merged = mergeReleaseLists(cachedRemote, builtIn);
+                        if (callback != null) {
+                            MAIN.post(() -> callback.onResult(merged, true, null));
+                        }
+                        return;
+                    }
+                }
+            }
             try {
-                List<ReleaseInfo> remote = fetchAllReleasesSync();
+                String rawJson = fetchAllReleasesRawJson();
+                List<ReleaseInfo> remote = parseReleasesArray(rawJson);
+                if (appCtx != null && !remote.isEmpty()) {
+                    appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                            .edit()
+                            .putString(KEY_HISTORY_CACHE_JSON, rawJson)
+                            .putLong(KEY_HISTORY_CACHE_MS, System.currentTimeMillis())
+                            .apply();
+                }
                 List<ReleaseInfo> merged = mergeReleaseLists(remote, builtIn);
                 if (callback != null) {
                     MAIN.post(() -> callback.onResult(merged, true, null));
                 }
             } catch (Throwable e) {
-                String msg = friendlyNetworkError(e);
+                // Fallback to cached remote releases if available, merged with built-in history
+                List<ReleaseInfo> cachedRemote = Collections.emptyList();
+                if (appCtx != null) {
+                    String stale = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                            .getString(KEY_HISTORY_CACHE_JSON, "");
+                    if (!TextUtils.isEmpty(stale)) {
+                        cachedRemote = parseReleasesArray(stale);
+                    }
+                }
+                final List<ReleaseInfo> merged = mergeReleaseLists(cachedRemote, builtIn);
+                final boolean hasCached = !cachedRemote.isEmpty();
+                final String msg = friendlyNetworkError(e);
                 if (callback != null) {
-                    MAIN.post(() -> callback.onResult(builtIn, false, msg));
+                    MAIN.post(() -> callback.onResult(merged, hasCached, msg));
                 }
             }
         });
@@ -318,8 +357,13 @@ public final class AppUpdateManager {
                 .header("User-Agent", "KongyeLocation/" + BuildConfig.VERSION_NAME)
                 .build();
         try (Response resp = API_CLIENT.newCall(req).execute()) {
+            if (resp.code() == 403 || resp.code() == 429) {
+                // GitHub REST API anonymous rate limit hit -> seamlessly fallback to web redirect (no API quota!)
+                ReleaseInfo webFallback = fetchLatestViaWebRedirect();
+                if (webFallback != null) return webFallback;
+            }
             if (resp.code() == 404) {
-                List<ReleaseInfo> list = fetchAllReleasesSync();
+                List<ReleaseInfo> list = parseReleasesArray(fetchAllReleasesRawJson());
                 return list.isEmpty() ? null : list.get(0);
             }
             if (!resp.isSuccessful() || resp.body() == null) {
@@ -330,24 +374,60 @@ public final class AppUpdateManager {
         }
     }
 
-    private static List<ReleaseInfo> fetchAllReleasesSync() throws Exception {
+    private static ReleaseInfo fetchLatestViaWebRedirect() {
+        try {
+            Request req = new Request.Builder()
+                    .url(RELEASES_PAGE_URL + "/latest")
+                    .header("User-Agent", "Mozilla/5.0 (Android) KongyeLocation/" + BuildConfig.VERSION_NAME)
+                    .build();
+            try (Response resp = API_CLIENT.newCall(req).execute()) {
+                String finalUrl = resp.request().url().toString();
+                int tagIdx = finalUrl.indexOf("/releases/tag/");
+                if (tagIdx < 0) return null;
+                String tag = finalUrl.substring(tagIdx + "/releases/tag/".length());
+                int q = tag.indexOf('?');
+                if (q > 0) tag = tag.substring(0, q);
+                tag = tag.trim();
+                if (tag.isEmpty()) return null;
+                String ver = normalizeVersion(tag);
+                String apkName = "KongyeLocation-" + ver + ".apk";
+                String apkUrl = REPO_URL + "/releases/download/" + tag + "/" + apkName;
+                return new ReleaseInfo(
+                        tag, ver, "空叶定位 " + ver,
+                        "检测到新版本 " + tag + "，点击下方按钮即可直接下载安装。",
+                        "", finalUrl, apkName, apkUrl, 0L, true);
+            }
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static String fetchAllReleasesRawJson() throws Exception {
         Request req = new Request.Builder()
                 .url(API_RELEASES_URL)
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "KongyeLocation/" + BuildConfig.VERSION_NAME)
                 .build();
-        List<ReleaseInfo> out = new ArrayList<>();
         try (Response resp = API_CLIENT.newCall(req).execute()) {
             if (!resp.isSuccessful() || resp.body() == null) {
                 throw new IOException("HTTP " + resp.code());
             }
-            JSONArray arr = new JSONArray(resp.body().string());
+            return resp.body().string();
+        }
+    }
+
+    private static List<ReleaseInfo> parseReleasesArray(String rawJson) {
+        List<ReleaseInfo> out = new ArrayList<>();
+        if (TextUtils.isEmpty(rawJson)) return out;
+        try {
+            JSONArray arr = new JSONArray(rawJson);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject obj = arr.optJSONObject(i);
                 if (obj == null || obj.optBoolean("draft", false)) continue;
                 ReleaseInfo info = parseReleaseJson(obj);
                 if (info != null) out.add(info);
             }
+        } catch (Throwable ignored) {
         }
         return out;
     }
@@ -405,6 +485,11 @@ public final class AppUpdateManager {
 
     public static List<ReleaseInfo> getBuiltInHistory() {
         List<ReleaseInfo> list = new ArrayList<>();
+        list.add(new ReleaseInfo(
+                "v0.9.13", "0.9.13", "空叶定位 0.9.13",
+                "• 优化地图搜索按钮加载态：搜索中展示白色圆形转圈加载动画，替代易混淆的「…」\n"
+                        + "• 检查更新与更新历史新增 30 分钟本地缓存与网页重定向兜底，避免 GitHub API 匿名限流提示",
+                "2026-11-28", REPO_URL + "/releases/tag/v0.9.13", "", "", 0L, false));
         list.add(new ReleaseInfo(
                 "v0.9.12", "0.9.12", "空叶定位 0.9.12",
                 "• 优化中文地点检索与排序：接入实时中文联想补全，完整匹配优先于局部词匹配\n"

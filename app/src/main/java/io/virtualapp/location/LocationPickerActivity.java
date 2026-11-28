@@ -71,7 +71,9 @@ public final class LocationPickerActivity extends Activity {
     private boolean isAddFavoriteMode;
 
     private EditText searchInput;
-    private Button searchBtn;
+    private FrameLayout searchBtn;
+    private TextView searchBtnLabel;
+    private android.widget.ProgressBar searchBtnSpinner;
     private GaodeMapView mapView;
     private TextView mapBadge;
     private LinearLayout favoritesRow;
@@ -234,17 +236,28 @@ public final class LocationPickerActivity extends Activity {
             }
         });
 
-        searchBtn = new Button(this);
+        searchBtn = new FrameLayout(this);
         searchBtn.setId(R.id.map_search_btn);
-        searchBtn.setText("搜索");
-        searchBtn.setAllCaps(false);
-        searchBtn.setStateListAnimator(null);
-        searchBtn.setTextSize(13);
-        searchBtn.setTypeface(null, Typeface.BOLD);
-        searchBtn.setTextColor(Color.WHITE);
-        searchBtn.setPadding(dp(13), 0, dp(13), 0);
+        searchBtn.setContentDescription("搜索");
+        searchBtn.setMinimumWidth(dp(58));
+        searchBtn.setPadding(dp(14), 0, dp(14), 0);
         searchBtn.setBackground(UiKit.squircle(UiKit.ROSE, dp(12)));
-        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(-2, dp(36));
+
+        searchBtnLabel = new TextView(this);
+        searchBtnLabel.setText("搜索");
+        searchBtnLabel.setTextSize(13f);
+        searchBtnLabel.setTypeface(null, Typeface.BOLD);
+        searchBtnLabel.setTextColor(Color.WHITE);
+        searchBtnLabel.setGravity(Gravity.CENTER);
+        searchBtn.addView(searchBtnLabel, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+        searchBtnSpinner = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
+        searchBtnSpinner.setIndeterminate(true);
+        searchBtnSpinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        searchBtnSpinner.setVisibility(View.GONE);
+        searchBtn.addView(searchBtnSpinner, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(-2, dp(38));
         sbLp.leftMargin = dp(4);
         searchCapsule.addView(searchBtn, sbLp);
 
@@ -678,8 +691,7 @@ public final class LocationPickerActivity extends Activity {
         if (activeSearchTask != null) {
             activeSearchTask.cancel(true);
         }
-        searchBtn.setEnabled(false);
-        searchBtn.setText("…");
+        setSearchLoading(true);
         mapBadge.setText("正在搜索「" + q + "」…");
 
         final int token = ++searchSeq;
@@ -696,8 +708,7 @@ public final class LocationPickerActivity extends Activity {
             final String finalErr = err;
             mainHandler.post(() -> {
                 if (isFinishing() || isDestroyed() || token != searchSeq) return;
-                searchBtn.setEnabled(true);
-                searchBtn.setText("搜索");
+                setSearchLoading(false);
                 searchResults.clear();
                 searchResults.addAll(finalItems);
 
@@ -718,6 +729,17 @@ public final class LocationPickerActivity extends Activity {
                 selectSearchResult(0);
             });
         });
+    }
+
+    private void setSearchLoading(boolean loading) {
+        if (searchBtn == null) return;
+        searchBtn.setEnabled(!loading);
+        if (searchBtnLabel != null) {
+            searchBtnLabel.setVisibility(loading ? View.GONE : View.VISIBLE);
+        }
+        if (searchBtnSpinner != null) {
+            searchBtnSpinner.setVisibility(loading ? View.VISIBLE : View.GONE);
+        }
     }
 
     private void selectSearchResult(int index) {
