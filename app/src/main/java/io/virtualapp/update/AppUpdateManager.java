@@ -406,6 +406,13 @@ public final class AppUpdateManager {
     public static List<ReleaseInfo> getBuiltInHistory() {
         List<ReleaseInfo> list = new ArrayList<>();
         list.add(new ReleaseInfo(
+                "v0.9.12", "0.9.12", "空叶定位 0.9.12",
+                "• 优化中文地点检索与排序：接入实时中文联想补全，完整匹配优先于局部词匹配\n"
+                        + "• 修复地图搜索框中文字符底部轻微裁切问题\n"
+                        + "• 统一设置页右侧状态文字配色、精简更新历史顶栏与无底色 GitHub 图标\n"
+                        + "• 清理旧版残留默认收藏地址",
+                "2026-11-28", REPO_URL + "/releases/tag/v0.9.12", "", "", 0L, false));
+        list.add(new ReleaseInfo(
                 "v0.9.11", "0.9.11", "空叶定位 0.9.11",
                 "• 极简重构设置界面：分组圆角卡片 + 顶部三段式日夜切换器 + 极简线性图标，视觉更清爽统一\n"
                         + "• 全站 GitHub 入口升级为矢量 Octocat 图标标识",

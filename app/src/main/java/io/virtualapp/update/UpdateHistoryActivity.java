@@ -90,67 +90,17 @@ public final class UpdateHistoryActivity extends Activity {
 
         FrameLayout ghBtn = new FrameLayout(this);
         ghBtn.setContentDescription("打开 GitHub 仓库");
-        ghBtn.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(13)));
         KIconView ghBtnIco = new KIconView(this, KIconView.Type.GITHUB, UiKit.INK);
-        ghBtn.addView(ghBtnIco, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
-        UiKit.bindPressScale(ghBtn, 0.92f, () ->
+        ghBtn.addView(ghBtnIco, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        UiKit.bindPressScale(ghBtn, 0.90f, () ->
                 AppUpdateManager.openUrl(this, AppUpdateManager.REPO_URL), null);
         navBar.addView(ghBtn, new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.END | Gravity.CENTER_VERTICAL));
 
-        // 2. Pinned Top Controls (GitHub Card + Search Bar + Sync Hint)
+        // 2. Pinned Top Controls (Search Bar + Sync Hint)
         LinearLayout topArea = new LinearLayout(this);
         topArea.setOrientation(LinearLayout.VERTICAL);
         topArea.setPadding(dp(20), dp(4), dp(20), dp(6));
         root.addView(topArea, new LinearLayout.LayoutParams(-1, -2));
-
-        // GitHub Repository Banner Card
-        LinearLayout repoCard = new LinearLayout(this);
-        repoCard.setOrientation(LinearLayout.HORIZONTAL);
-        repoCard.setGravity(Gravity.CENTER_VERTICAL);
-        repoCard.setPadding(dp(14), dp(12), dp(14), dp(12));
-        repoCard.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(16)));
-
-        FrameLayout ghIcoBox = new FrameLayout(this);
-        ghIcoBox.setBackground(UiKit.squircle(dark ? 0xFF242838 : 0xFFECEEF5, dp(11)));
-        KIconView ghIco = new KIconView(this, KIconView.Type.GITHUB, UiKit.INK);
-        ghIcoBox.addView(ghIco, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
-        LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(dp(36), dp(36));
-        gLp.rightMargin = dp(11);
-        repoCard.addView(ghIcoBox, gLp);
-
-        LinearLayout ghTextCol = new LinearLayout(this);
-        ghTextCol.setOrientation(LinearLayout.VERTICAL);
-
-        TextView ghTitle = new TextView(this);
-        ghTitle.setText("Mayleaves / KongyeLocation");
-        ghTitle.setTextSize(14f);
-        ghTitle.setTypeface(null, Typeface.BOLD);
-        ghTitle.setTextColor(UiKit.INK);
-        ghTextCol.addView(ghTitle);
-
-        TextView ghSub = new TextView(this);
-        ghSub.setText("当前版本 v" + BuildConfig.VERSION_NAME + " · 查看开源仓库与全部发行版");
-        ghSub.setTextSize(11.5f);
-        ghSub.setTextColor(UiKit.TEXT_2);
-        LinearLayout.LayoutParams gsLp = new LinearLayout.LayoutParams(-2, -2);
-        gsLp.topMargin = dp(2);
-        ghTextCol.addView(ghSub, gsLp);
-        repoCard.addView(ghTextCol, new LinearLayout.LayoutParams(0, -2, 1f));
-
-        TextView relPill = new TextView(this);
-        relPill.setText("Releases");
-        relPill.setTextSize(11.5f);
-        relPill.setTypeface(null, Typeface.BOLD);
-        relPill.setTextColor(UiKit.ROSE_DARK);
-        relPill.setPadding(dp(10), dp(5.5f), dp(10), dp(5.5f));
-        relPill.setBackground(UiKit.squircle(UiKit.ROSE_SOFT, dp(9)));
-        repoCard.addView(relPill);
-
-        UiKit.bindPressScale(repoCard, 0.97f, () ->
-                AppUpdateManager.openUrl(this, AppUpdateManager.RELEASES_PAGE_URL), null);
-        LinearLayout.LayoutParams rcLp = new LinearLayout.LayoutParams(-1, -2);
-        rcLp.bottomMargin = dp(10);
-        topArea.addView(repoCard, rcLp);
 
         // Search Bar
         LinearLayout searchBox = new LinearLayout(this);

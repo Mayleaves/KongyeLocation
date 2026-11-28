@@ -38,9 +38,9 @@ import okhttp3.ResponseBody;
  */
 public final class PlaceSearchService {
 
-    public static final String USER_AGENT = "KongyeLocation/0.6.0 (Android; KongyeLocation)";
-    private static final String CACHE_PREF = "kongye_place_search_cache_v6";
-    private static final ExecutorService SEARCH_POOL = Executors.newFixedThreadPool(4);
+    public static final String USER_AGENT = "KongyeLocation/0.9.12 (Android; KongyeLocation)";
+    private static final String CACHE_PREF = "kongye_place_search_cache_v7";
+    private static final ExecutorService SEARCH_POOL = Executors.newFixedThreadPool(6);
 
     private static final OkHttpClient SEARCH_HTTP = new OkHttpClient.Builder()
             .connectTimeout(3600, TimeUnit.MILLISECONDS)
@@ -107,7 +107,16 @@ public final class PlaceSearchService {
 
         final String aliasQuery = expandChineseAlias(query);
 
-        // 4. Parallel Chinese-localized search: System Geocoder + Nominatim (zh-CN + namedetails) + ArcGIS (ZH)
+        // 4. Parallel Chinese-localized search:
+        //    (a) Baidu Map public suggestion expansion -> exact Geocoder coordinate resolution
+        //    (b) System Geocoder
+        //    (c) Nominatim (zh-CN + namedetails)
+        //    (d) ArcGIS (ZH)
+        CompletableFuture<List<PlaceItem>> suggestTask = CompletableFuture.supplyAsync(() -> {
+            if (!chineseQuery) return Collections.emptyList();
+            return searchViaBaiduSuggestAndResolve(context, query);
+        }, SEARCH_POOL);
+
         CompletableFuture<List<PlaceItem>> sysTask = CompletableFuture.supplyAsync(() -> {
             List<PlaceItem> list = new ArrayList<>(searchSystemGeocoder(context, query));
             if (aliasQuery != null && list.size() < 2) {
@@ -143,19 +152,189 @@ public final class PlaceSearchService {
             return list;
         }, SEARCH_POOL);
 
+        appendUnique(merged, awaitSafe(suggestTask, 4500), chineseQuery);
         appendUnique(merged, awaitSafe(sysTask, 3800), chineseQuery);
-        appendUnique(merged, awaitSafe(nomTask, 4300), chineseQuery);
-        appendUnique(merged, awaitSafe(arcTask, 4300), chineseQuery);
+        appendUnique(merged, awaitSafe(nomTask, 4200), chineseQuery);
+        appendUnique(merged, awaitSafe(arcTask, 4200), chineseQuery);
         checkInterrupted();
 
         if (!merged.isEmpty()) {
             Collections.sort(merged, (a, b) -> Integer.compare(
                     relevanceScore(query, b.name, b.address),
                     relevanceScore(query, a.name, a.address)));
+            if (merged.size() > 15) {
+                merged = new ArrayList<>(merged.subList(0, 15));
+            }
             writeCache(context, query, merged);
             return merged;
         }
         return Collections.emptyList();
+    }
+
+    private static final class SuggestCandidate {
+        final String city;
+        final String district;
+        final String poiName;
+
+        SuggestCandidate(String city, String district, String poiName) {
+            this.city = city;
+            this.district = district;
+            this.poiName = poiName;
+        }
+
+        String fullQuery() {
+            StringBuilder sb = new StringBuilder();
+            if (!city.isEmpty()) sb.append(city);
+            if (!district.isEmpty() && !district.equals(city)) sb.append(district);
+            sb.append(poiName);
+            return sb.toString();
+        }
+
+        String areaLabel() {
+            if (!city.isEmpty() && !district.isEmpty() && !district.equals(city)) {
+                return city + district;
+            }
+            return !city.isEmpty() ? city : district;
+        }
+    }
+
+    private static List<PlaceItem> searchViaBaiduSuggestAndResolve(Context context, String query) {
+        List<SuggestCandidate> suggestions = fetchBaiduSuggestions(query);
+        if (suggestions.isEmpty()) return Collections.emptyList();
+
+        // Sort suggestions so exact matches and full-substring matches come first
+        Collections.sort(suggestions, (a, b) -> Integer.compare(
+                relevanceScore(query, b.poiName, b.areaLabel()),
+                relevanceScore(query, a.poiName, a.areaLabel())));
+
+        // Pick up to 6 distinct base POI candidates (skip redundant sub-gates like "-南门" / "-1栋")
+        List<SuggestCandidate> picked = new ArrayList<>();
+        LinkedHashSet<String> seenKeys = new LinkedHashSet<>();
+        for (SuggestCandidate s : suggestions) {
+            if (picked.size() >= 6) break;
+            String baseName = s.poiName;
+            int dash = baseName.indexOf('-');
+            if (dash > 1) {
+                String parent = baseName.substring(0, dash);
+                if (seenKeys.contains(s.city + "|" + parent)) {
+                    continue;
+                }
+            }
+            String key = s.city + "|" + s.poiName;
+            if (seenKeys.add(key)) {
+                picked.add(s);
+            }
+        }
+
+        List<CompletableFuture<PlaceItem>> resolvers = new ArrayList<>();
+        for (final SuggestCandidate cand : picked) {
+            resolvers.add(CompletableFuture.supplyAsync(() -> resolveSuggestion(context, cand), SEARCH_POOL));
+        }
+
+        List<PlaceItem> resolved = new ArrayList<>();
+        for (CompletableFuture<PlaceItem> f : resolvers) {
+            try {
+                PlaceItem item = f.get(3200, TimeUnit.MILLISECONDS);
+                if (item != null) {
+                    resolved.add(item);
+                }
+            } catch (Throwable ignored) {
+                f.cancel(true);
+            }
+        }
+        return resolved;
+    }
+
+    private static List<SuggestCandidate> fetchBaiduSuggestions(String query) {
+        List<SuggestCandidate> out = new ArrayList<>();
+        try {
+            String url = "https://map.baidu.com/su?wd=" + URLEncoder.encode(query, "UTF-8")
+                    + "&cid=1&type=0&newmap=1&from=webmap";
+            String body = httpGet(url);
+            JSONObject obj = new JSONObject(body);
+            JSONArray arr = obj.optJSONArray("s");
+            if (arr == null) return out;
+            for (int i = 0; i < arr.length(); i++) {
+                String raw = arr.optString(i, "");
+                if (raw.isEmpty()) continue;
+                String[] parts = raw.split("\\$", -1);
+                if (parts.length < 4) continue;
+                String city = parts[0].trim();
+                String district = parts[1].trim();
+                String poi = parts[3].trim();
+                if (poi.isEmpty() || !containsChineseChars(poi)) continue;
+                out.add(new SuggestCandidate(city, district, poi));
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    private static PlaceItem resolveSuggestion(Context context, SuggestCandidate cand) {
+        String fullQ = cand.fullQuery();
+        String area = cand.areaLabel();
+
+        // 1. Try System Geocoder with full "city + district + poiName"
+        List<PlaceItem> sysFull = searchSystemGeocoder(context, fullQ);
+        PlaceItem best = pickClosestMatch(sysFull, cand.poiName, area);
+        if (best != null) {
+            String addr = !best.address.isEmpty() ? best.address : area;
+            return new PlaceItem(cand.poiName, addr, best.point);
+        }
+
+        // 2. Try System Geocoder with plain poiName (if more specific than short query)
+        if (cand.poiName.length() >= 4) {
+            List<PlaceItem> sysPlain = searchSystemGeocoder(context, cand.poiName);
+            PlaceItem plainBest = pickClosestMatch(sysPlain, cand.poiName, area);
+            if (plainBest != null) {
+                String addr = !plainBest.address.isEmpty() ? plainBest.address : area;
+                return new PlaceItem(cand.poiName, addr, plainBest.point);
+            }
+        }
+
+        // 3. Fallback to Nominatim with full qualified name
+        try {
+            List<PlaceItem> nom = searchNominatimZh(fullQ);
+            if (!nom.isEmpty()) {
+                PlaceItem first = nom.get(0);
+                String addr = !first.address.isEmpty() ? first.address : area;
+                return new PlaceItem(cand.poiName, addr, first.point);
+            }
+        } catch (IOException ignored) {
+        }
+
+        // 4. Last-resort fallback to ArcGIS ZH when device Geocoder & Nominatim both miss
+        try {
+            List<PlaceItem> arc = searchArcGisZh(fullQ);
+            if (!arc.isEmpty()) {
+                PlaceItem first = arc.get(0);
+                String addr = !first.address.isEmpty() ? first.address : area;
+                return new PlaceItem(cand.poiName, addr, first.point);
+            }
+        } catch (IOException ignored) {
+        }
+        return null;
+    }
+
+    private static PlaceItem pickClosestMatch(List<PlaceItem> list, String targetPoi, String targetArea) {
+        if (list == null || list.isEmpty()) return null;
+        PlaceItem best = null;
+        int bestScore = Integer.MIN_VALUE;
+        for (PlaceItem item : list) {
+            if (item == null) continue;
+            int sc = relevanceScore(targetPoi, item.name, item.address);
+            if (!targetArea.isEmpty() && item.address != null) {
+                String cityPrefix = targetArea.length() >= 2 ? targetArea.substring(0, 2) : targetArea;
+                if (item.address.contains(cityPrefix)) {
+                    sc += 45;
+                }
+            }
+            if (sc > bestScore) {
+                bestScore = sc;
+                best = item;
+            }
+        }
+        return best;
     }
 
     private static String expandChineseAlias(String q) {
@@ -247,11 +426,27 @@ public final class PlaceSearchService {
     private static int relevanceScore(String query, String name, String addr) {
         String q = query.toLowerCase(Locale.ROOT).trim();
         String n = (name != null ? name : "").toLowerCase(Locale.ROOT).trim();
-        String full = n + " " + (addr != null ? addr : "").toLowerCase(Locale.ROOT);
-        int bonus = containsChineseChars(name) ? 12 : -25;
-        if (n.equals(q)) return 140 + bonus;
-        if (n.contains(q)) return 120 + bonus;
+        String a = (addr != null ? addr : "").toLowerCase(Locale.ROOT).trim();
+        String full = n + " " + a;
+        int bonus = containsChineseChars(name) ? 14 : -25;
 
+        // Tier 1: Exact name match (e.g. "花漾四季" == "花漾四季")
+        if (n.equals(q)) {
+            return 260 + bonus;
+        }
+        // Tier 2: Full contiguous query inside POI name (e.g. "隆鑫花漾四季" contains "花漾四季")
+        if (n.contains(q)) {
+            int extraChars = Math.max(0, n.length() - q.length());
+            int tightness = Math.max(0, 24 - extraChars * 2);
+            return 205 + tightness + bonus;
+        }
+        // Tier 2b: Full contiguous query inside full address
+        if (a.contains(q)) {
+            return 175 + bonus;
+        }
+
+        // Tier 3: Compute longest contiguous common substring & character coverage
+        int lcs = longestCommonSubstringLen(q, n);
         int inOrderInName = 0;
         int searchFrom = 0;
         int matchedChars = 0;
@@ -269,15 +464,39 @@ public final class PlaceSearchService {
                 matchedChars += 1;
             }
         }
-        if (q.length() >= 4 && inOrderInName == q.length()) {
-            return 115 + bonus;
+        if (q.length() >= 3 && inOrderInName == q.length()) {
+            return 155 + lcs * 6 + bonus;
         }
         int maxPossible = Math.max(1, q.length() * 2);
-        int score = (matchedChars * 85) / maxPossible + inOrderInName * 3 + bonus;
-        if (q.length() >= 5 && n.length() <= 2) {
-            score -= 30;
+        int score = (matchedChars * 75) / maxPossible + lcs * 12 + inOrderInName * 4 + bonus;
+
+        // Heavily penalize truncated short partial matches (e.g. "花漾" when user searched "花漾四季")
+        if (q.length() >= 4 && n.length() <= q.length() / 2) {
+            score -= 55;
+        } else if (q.length() >= 3 && n.length() < q.length() && lcs < q.length()) {
+            score -= 28;
         }
         return score;
+    }
+
+    private static int longestCommonSubstringLen(String s1, String s2) {
+        if (s1.isEmpty() || s2.isEmpty()) return 0;
+        int m = s1.length();
+        int n = s2.length();
+        int[] prev = new int[n + 1];
+        int best = 0;
+        for (int i = 1; i <= m; i++) {
+            int[] curr = new int[n + 1];
+            char c1 = s1.charAt(i - 1);
+            for (int j = 1; j <= n; j++) {
+                if (c1 == s2.charAt(j - 1)) {
+                    curr[j] = prev[j - 1] + 1;
+                    if (curr[j] > best) best = curr[j];
+                }
+            }
+            prev = curr;
+        }
+        return best;
     }
 
     private static void appendUnique(List<PlaceItem> target, List<PlaceItem> additions, boolean requireChinese) {
@@ -302,7 +521,7 @@ public final class PlaceSearchService {
                     break;
                 }
             }
-            if (!duplicate && target.size() < 15) {
+            if (!duplicate && target.size() < 28) {
                 target.add(localized);
             }
         }

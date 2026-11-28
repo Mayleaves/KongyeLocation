@@ -174,8 +174,8 @@ public final class KongyeSettingsActivity extends Activity {
         updateValueView = addGroupRow(aboutGroup, KIconView.Type.DOWNLOAD, "检查更新",
                 "v" + BuildConfig.VERSION_NAME, true,
                 () -> UpdateDialogHelper.showCheckUpdateDialog(this, null));
-        addGroupRowWithTrailingIcon(aboutGroup, KIconView.Type.HISTORY, "更新历史",
-                KIconView.Type.GITHUB, true,
+        addGroupRow(aboutGroup, KIconView.Type.HISTORY, "更新历史",
+                "", true,
                 () -> startActivity(new Intent(this, UpdateHistoryActivity.class)));
         addGroupRow(aboutGroup, KIconView.Type.INFO, "使用说明",
                 "", false, () -> UsageGuideSheet.show(this, false, null));
@@ -383,33 +383,32 @@ public final class KongyeSettingsActivity extends Activity {
         if (globalCfg.mode == AppLocationStore.MODE_GLOBAL && globalCfg.point != null) {
             String label = !globalCfg.name.isEmpty() ? globalCfg.name : globalCfg.point.formatShort();
             defaultLocValueView.setText(label);
-            defaultLocValueView.setTextColor(UiKit.ROSE_DARK);
+            defaultLocValueView.setTextColor(UiKit.TEXT_2);
             defaultLocValueView.setVisibility(View.VISIBLE);
         } else {
             defaultLocValueView.setText("未设置");
-            defaultLocValueView.setTextColor(UiKit.TEXT_3);
+            defaultLocValueView.setTextColor(UiKit.TEXT_2);
             defaultLocValueView.setVisibility(View.VISIBLE);
         }
 
         int favCount = AppLocationStore.getFavorites(this).size();
         favCountValueView.setText(favCount > 0 ? (favCount + " 处") : "未添加");
-        favCountValueView.setTextColor(favCount > 0 ? UiKit.TEXT_2 : UiKit.TEXT_3);
+        favCountValueView.setTextColor(UiKit.TEXT_2);
         favCountValueView.setVisibility(View.VISIBLE);
 
         String lastLocal = BackupManager.getLastLocalBackupStatus(this);
         localBackupValueView.setText(lastLocal.isEmpty() ? "导出 / 恢复" : lastLocal);
-        localBackupValueView.setTextColor(lastLocal.isEmpty() ? UiKit.TEXT_3 : UiKit.TEXT_2);
+        localBackupValueView.setTextColor(UiKit.TEXT_2);
         localBackupValueView.setVisibility(View.VISIBLE);
 
         BackupManager.WebDavConfig dav = BackupManager.getWebDavConfig(this);
         String lastDav = BackupManager.getLastWebDavSyncStatus(this);
         if (dav.isConfigured()) {
             webdavValueView.setText(lastDav.isEmpty() ? "已配置" : lastDav);
-            webdavValueView.setTextColor(UiKit.isDark() ? 0xFF8CD4C4 : 0xFF1F9A7E);
         } else {
             webdavValueView.setText("未配置");
-            webdavValueView.setTextColor(UiKit.TEXT_3);
         }
+        webdavValueView.setTextColor(UiKit.TEXT_2);
         webdavValueView.setVisibility(View.VISIBLE);
 
         boolean notifyOk = areNotificationsAllowed();
@@ -420,7 +419,7 @@ public final class KongyeSettingsActivity extends Activity {
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
         batteryValueView.setText(ignoring ? "已保活" : "去开启");
-        batteryValueView.setTextColor(ignoring ? (UiKit.isDark() ? 0xFF8CD4C4 : 0xFF1F9A7E) : UiKit.ROSE_DARK);
+        batteryValueView.setTextColor(ignoring ? UiKit.TEXT_2 : UiKit.ROSE_DARK);
         batteryValueView.setVisibility(View.VISIBLE);
 
         refreshUpdateCard();
@@ -440,7 +439,7 @@ public final class KongyeSettingsActivity extends Activity {
             updateValueView.setText("v" + BuildConfig.VERSION_NAME);
             updateValueView.setTextSize(13f);
             updateValueView.setTypeface(null, Typeface.NORMAL);
-            updateValueView.setTextColor(UiKit.TEXT_3);
+            updateValueView.setTextColor(UiKit.TEXT_2);
             updateValueView.setPadding(0, 0, 0, 0);
             updateValueView.setBackground(null);
         }

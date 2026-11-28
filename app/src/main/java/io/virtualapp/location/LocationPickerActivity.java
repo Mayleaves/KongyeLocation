@@ -187,10 +187,10 @@ public final class LocationPickerActivity extends Activity {
         LinearLayout searchCapsule = new LinearLayout(this);
         searchCapsule.setOrientation(LinearLayout.HORIZONTAL);
         searchCapsule.setGravity(Gravity.CENTER_VERTICAL);
-        searchCapsule.setPadding(dp(6), dp(6), dp(6), dp(6));
+        searchCapsule.setPadding(dp(6), dp(4), dp(6), dp(4));
         searchCapsule.setBackground(UiKit.squircleBorder(MAP_FLOAT_BG, MAP_BORDER, 1f, dp(17)));
         UiKit.applySoftShadow(searchCapsule, dp(17), dp(6));
-        floatingTop.addView(searchCapsule, new LinearLayout.LayoutParams(-1, dp(48)));
+        floatingTop.addView(searchCapsule, new LinearLayout.LayoutParams(-1, dp(50)));
 
         FrameLayout backBtn = new FrameLayout(this);
         KIconView backIcon = new KIconView(this, KIconView.Type.BACK, MAP_INK);
@@ -207,11 +207,13 @@ public final class LocationPickerActivity extends Activity {
 
         searchInput = new EditText(this);
         searchInput.setId(R.id.map_search_input);
-        searchInput.setHint("搜索地点、学校、大厦…");
+        searchInput.setHint("搜索地点、小区、大厦…");
         searchInput.setHintTextColor(0xFF948A80);
         searchInput.setTextColor(MAP_INK);
         searchInput.setTextSize(14.5f);
         searchInput.setSingleLine(true);
+        searchInput.setGravity(Gravity.CENTER_VERTICAL);
+        searchInput.setPadding(0, 0, 0, 0);
         searchInput.setBackground(null);
         searchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         searchInput.setInputType(InputType.TYPE_CLASS_TEXT);

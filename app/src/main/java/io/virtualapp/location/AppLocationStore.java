@@ -304,6 +304,23 @@ public final class AppLocationStore {
             }
         } catch (JSONException | IllegalArgumentException ignored) {
         }
+        // One-time cleanup of the removed legacy default seed landmark for upgraded installs
+        SharedPreferences p = prefs(context);
+        if (!p.getBoolean("_cleaned_legacy_seed_v1", false)) {
+            boolean removed = false;
+            for (int i = list.size() - 1; i >= 0; i--) {
+                SavedPlace sp = list.get(i);
+                if (Math.abs(sp.point.latitude - 29.349956) < 0.0003
+                        && Math.abs(sp.point.longitude - 106.527779) < 0.0003) {
+                    list.remove(i);
+                    removed = true;
+                }
+            }
+            p.edit().putBoolean("_cleaned_legacy_seed_v1", true).apply();
+            if (removed) {
+                saveFavoritesList(context, list);
+            }
+        }
         return list;
     }
 
