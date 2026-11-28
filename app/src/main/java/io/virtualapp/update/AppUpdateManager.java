@@ -486,6 +486,10 @@ public final class AppUpdateManager {
     public static List<ReleaseInfo> getBuiltInHistory() {
         List<ReleaseInfo> list = new ArrayList<>();
         list.add(new ReleaseInfo(
+                "v0.9.14", "0.9.14", "空叶定位 0.9.14",
+                "• 检查更新弹窗中的「GitHub」按钮改为「更新历史」，点击后打开应用内更新历史页面",
+                "2026-11-29", REPO_URL + "/releases/tag/v0.9.14", "", "", 0L, false));
+        list.add(new ReleaseInfo(
                 "v0.9.13", "0.9.13", "空叶定位 0.9.13",
                 "• 优化地图搜索按钮加载态：搜索中展示白色圆形转圈加载动画，替代易混淆的「…」\n"
                         + "• 检查更新与更新历史新增 30 分钟本地缓存与网页重定向兜底，避免 GitHub API 匿名限流提示",

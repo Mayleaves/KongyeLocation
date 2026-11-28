@@ -442,9 +442,11 @@ public final class UpdateDialogHelper {
                 statusPill.setBackground(UiKit.squircle(dark ? 0xFF1F2B2D : 0xFFE9F8F4, dp(activity, 9)));
                 notesText.setText(latest.body);
 
-                secondaryBtn.setText("GitHub");
-                UiKit.bindPressScale(secondaryBtn, 0.96f, () ->
-                        AppUpdateManager.openUrl(activity, latest.htmlUrl), null);
+                secondaryBtn.setText("更新历史");
+                UiKit.bindPressScale(secondaryBtn, 0.96f, () -> {
+                    dialog.dismiss();
+                    activity.startActivity(new android.content.Intent(activity, UpdateHistoryActivity.class));
+                }, null);
                 primaryBtn.setText("知道了");
                 primaryBtn.setVisibility(View.VISIBLE);
                 UiKit.bindPressScale(primaryBtn, 0.96f, dialog::dismiss, null);
