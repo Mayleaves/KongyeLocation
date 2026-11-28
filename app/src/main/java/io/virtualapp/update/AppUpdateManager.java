@@ -48,7 +48,7 @@ public final class AppUpdateManager {
     public static final String REPO_URL = "https://github.com/Mayleaves/KongyeLocation";
     public static final String RELEASES_PAGE_URL = "https://github.com/Mayleaves/KongyeLocation/releases";
     private static final String API_LATEST_URL = "https://api.github.com/repos/Mayleaves/KongyeLocation/releases/latest";
-    private static final String API_RELEASES_URL = "https://api.github.com/repos/Mayleaves/KongyeLocation/releases?per_page=20";
+    private static final String API_RELEASES_URL = "https://api.github.com/repos/Mayleaves/KongyeLocation/releases?per_page=50";
 
     private static final String PREFS = "kongye_update_prefs";
     private static final String KEY_LAST_CHECK_MS = "last_check_ms";
@@ -406,6 +406,12 @@ public final class AppUpdateManager {
     public static List<ReleaseInfo> getBuiltInHistory() {
         List<ReleaseInfo> list = new ArrayList<>();
         list.add(new ReleaseInfo(
+                "v0.9.9", "0.9.9", "空叶定位 0.9.9",
+                "• 本地备份新增已导出记录管理与删除按钮（支持直接删除记录文件或选文件删除）\n"
+                        + "• WebDAV 云备份新增「删除云端备份」与「清除云端配置」按钮（带二次确认）\n"
+                        + "• 更新历史支持关键词实时检索与分页翻页浏览",
+                "2026-11-28", REPO_URL + "/releases/tag/v0.9.9", "", "", 0L, false));
+        list.add(new ReleaseInfo(
                 "v0.9.8", "0.9.8", "空叶定位 0.9.8",
                 "• 设置页新增「检查更新」弹窗与本地进度条下载安装\n"
                         + "• 自动检测 GitHub 新版本并在首页设置按钮与设置页提示\n"
@@ -414,26 +420,50 @@ public final class AppUpdateManager {
         list.add(new ReleaseInfo(
                 "v0.9.7", "0.9.7", "空叶定位 0.9.7",
                 "• 恢复从容完整的「推开任意门」开屏动画并与后台加载联动\n"
-                        + "• 冷启动全面异步化，消除启动过渡图与错色闪屏\n"
+                        + "• 冷启动全面异步化，消除启动过渡图、错色闪屏与空状态闪烁\n"
                         + "• 统一多开分身命名（分身1、分身2…）与日夜切换零闪烁",
                 "2026-11-27", REPO_URL + "/releases/tag/v0.9.7", "", "", 0L, false));
         list.add(new ReleaseInfo(
                 "v0.9.3", "0.9.3", "空叶定位 0.9.3",
                 "• 补齐原生 libc 文件 IO 重定向 Hook（open / openat / fopen / opendir / faccessat / statx）\n"
-                        + "• 完善容器内图片缓存、文件下载与外部文档预览体验",
+                        + "• 修复目录路径匹配边界问题，完善容器内图片缓存、文件下载与外部文档预览体验",
                 "2026-11-27", RELEASES_PAGE_URL, "", "", 0L, false));
         list.add(new ReleaseInfo(
                 "v0.9.0", "0.9.0", "空叶定位 0.9.0",
-                "• 新增暗色、纯白亮色与跟随系统三档主题及动态桌面图标\n"
+                "• 新增暗色、纯白亮色（#FFFFFF）与跟随系统三档主题及动态桌面图标\n"
                         + "• 新增本地 SAF JSON 备份恢复与 WebDAV 云备份同步\n"
                         + "• 增强通知消息提醒与双重未读红点同步",
                 "2026-11-27", RELEASES_PAGE_URL, "", "", 0L, false));
         list.add(new ReleaseInfo(
-                "v0.8.0", "0.8.0", "空叶定位 0.8.0",
-                "• 「任意门 × 时空穿越」视觉体系与星芒折角针桌面图标\n"
-                        + "• 高德标准图 / 卫星图 / 清新图三图层秒切与无级缩放\n"
-                        + "• 新增常用地址收藏夹与独立分身定位管理",
+                "v0.8.2", "0.8.2", "空叶定位 0.8.2",
+                "• 启用星芒折角针自适应桌面图标与高德暗黑暮色地图滤镜\n"
+                        + "• 全应用从首页、设置到地图选点页视觉风格统一",
                 "2026-11-27", RELEASES_PAGE_URL, "", "", 0L, false));
+        list.add(new ReleaseInfo(
+                "v0.8.0", "0.8.0", "空叶定位 0.8.0",
+                "• 新增几何雅宋「空叶定位」字标与首页任意门灵动微动画\n"
+                        + "• 高德标准图 / 卫星图 / 清新图三图层秒切与无级缩放",
+                "2026-11-27", RELEASES_PAGE_URL, "", "", 0L, false));
+        list.add(new ReleaseInfo(
+                "v0.7.0", "0.7.0", "空叶定位 0.7.0",
+                "• 「任意门 × 时空穿越」120fps 3D 透视开屏动画\n"
+                        + "• 支持双指连续浮点缩放、惯性滑动与中文模糊地名检索",
+                "2026-11-27", RELEASES_PAGE_URL, "", "", 0L, false));
+        list.add(new ReleaseInfo(
+                "v0.5.0", "0.5.0", "空叶定位 0.5.0",
+                "• 彻底消除无消息时的后台常驻通知与假红点\n"
+                        + "• 新增极简设置页、电池白名单引导与一键清理后台",
+                "2026-11-26", RELEASES_PAGE_URL, "", "", 0L, false));
+        list.add(new ReleaseInfo(
+                "v0.4.0", "0.4.0", "空叶定位 0.4.0",
+                "• 适配 Split APK 分包应用导入与本地 APK 文件直导\n"
+                        + "• 实现空间内应用通知实时提醒与未读数字角标",
+                "2026-11-26", RELEASES_PAGE_URL, "", "", 0L, false));
+        list.add(new ReleaseInfo(
+                "v0.3.0", "0.3.0", "空叶定位 0.3.0",
+                "• 正式启用「空叶定位」多应用独立虚拟定位桌面\n"
+                        + "• 支持多应用独立坐标、常用地址收藏夹与 GCJ-02 / WGS-84 精准对齐",
+                "2026-11-26", RELEASES_PAGE_URL, "", "", 0L, false));
         return list;
     }
 

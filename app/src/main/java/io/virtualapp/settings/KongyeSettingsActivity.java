@@ -56,6 +56,7 @@ public final class KongyeSettingsActivity extends Activity {
     private static final int REQ_PICK_GLOBAL_LOC = 301;
     private static final int REQ_LOCAL_BACKUP_EXPORT = 302;
     private static final int REQ_LOCAL_BACKUP_IMPORT = 303;
+    private static final int REQ_LOCAL_BACKUP_DELETE = 304;
 
     private final ExecutorService bgWorker = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -451,7 +452,7 @@ public final class KongyeSettingsActivity extends Activity {
     }
 
     private void showLocalBackupSheet() {
-        KSheet sheet = new KSheet(
+        final KSheet sheet = new KSheet(
                 this,
                 "本地备份与恢复",
                 "包含全部应用的独立定位配置、默认位置与收藏地址");
@@ -479,7 +480,148 @@ public final class KongyeSettingsActivity extends Activity {
                         Toast.makeText(this, "无法打开系统文件选择器", Toast.LENGTH_SHORT).show();
                     }
                 });
+
+        List<BackupManager.LocalBackupRecord> localRecords = BackupManager.listLocalBackups(this);
+        if (!localRecords.isEmpty()) {
+            TextView recHeader = new TextView(this);
+            recHeader.setText("已导出的本地备份（点击可恢复或删除）");
+            recHeader.setTextSize(12f);
+            recHeader.setTypeface(null, Typeface.BOLD);
+            recHeader.setTextColor(UiKit.TEXT_2);
+            LinearLayout.LayoutParams rhLp = new LinearLayout.LayoutParams(-1, -2);
+            rhLp.topMargin = dp(8);
+            rhLp.bottomMargin = dp(8);
+            rhLp.leftMargin = dp(4);
+            sheet.getBody().addView(recHeader, rhLp);
+
+            for (final BackupManager.LocalBackupRecord rec : localRecords) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(13), dp(11), dp(10), dp(11));
+                row.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(15)));
+
+                LinearLayout infoCol = new LinearLayout(this);
+                infoCol.setOrientation(LinearLayout.VERTICAL);
+
+                TextView nameTv = new TextView(this);
+                nameTv.setText(rec.displayName);
+                nameTv.setTextSize(13.5f);
+                nameTv.setTypeface(null, Typeface.BOLD);
+                nameTv.setTextColor(UiKit.INK);
+                nameTv.setSingleLine(true);
+                nameTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                infoCol.addView(nameTv);
+
+                String meta = rec.exportedAt
+                        + (rec.sizeBytes > 0L ? (" · " + AppUpdateManager.formatBytes(rec.sizeBytes)) : "");
+                TextView metaTv = new TextView(this);
+                metaTv.setText(meta);
+                metaTv.setTextSize(11f);
+                metaTv.setTextColor(UiKit.TEXT_2);
+                LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(-2, -2);
+                mLp.topMargin = dp(2);
+                infoCol.addView(metaTv, mLp);
+
+                row.addView(infoCol, new LinearLayout.LayoutParams(0, -2, 1f));
+
+                TextView restorePill = new TextView(this);
+                restorePill.setText("恢复");
+                restorePill.setTextSize(11.5f);
+                restorePill.setTypeface(null, Typeface.BOLD);
+                restorePill.setTextColor(UiKit.ROSE_DARK);
+                restorePill.setPadding(dp(10), dp(5.5f), dp(10), dp(5.5f));
+                restorePill.setBackground(UiKit.squircle(UiKit.ROSE_SOFT, dp(9)));
+                LinearLayout.LayoutParams rpLp = new LinearLayout.LayoutParams(-2, -2);
+                rpLp.leftMargin = dp(8);
+                row.addView(restorePill, rpLp);
+
+                FrameLayout delBtn = new FrameLayout(this);
+                delBtn.setContentDescription("删除此本地备份");
+                delBtn.setBackground(UiKit.squircle(UiKit.isDark() ? 0xFF332025 : 0xFFFFECEE, dp(9)));
+                KIconView trashIco = new KIconView(this, KIconView.Type.TRASH, 0xFFD94850);
+                delBtn.addView(trashIco, new FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER));
+                LinearLayout.LayoutParams dbLp = new LinearLayout.LayoutParams(dp(30), dp(28));
+                dbLp.leftMargin = dp(6);
+                row.addView(delBtn, dbLp);
+
+                UiKit.bindPressScale(restorePill, 0.94f, () -> {
+                    sheet.dismiss();
+                    restoreLocalBackupUri(Uri.parse(rec.uriString));
+                }, null);
+                UiKit.bindPressScale(delBtn, 0.92f, () -> {
+                    sheet.dismiss();
+                    confirmDeleteLocalBackup(Uri.parse(rec.uriString), rec.displayName);
+                }, null);
+
+                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(-1, -2);
+                rLp.bottomMargin = dp(8);
+                sheet.getBody().addView(row, rLp);
+            }
+        }
+
+        sheet.addOption(
+                KIconView.Type.TRASH,
+                "删除本地备份文件",
+                "从手机存储中选择要删除的 JSON 备份文件",
+                true,
+                () -> {
+                    try {
+                        startActivityForResult(BackupManager.createLocalDeleteIntent(), REQ_LOCAL_BACKUP_DELETE);
+                    } catch (Throwable e) {
+                        Toast.makeText(this, "无法打开系统文件选择器", Toast.LENGTH_SHORT).show();
+                    }
+                });
         sheet.show();
+    }
+
+    private void confirmDeleteLocalBackup(final Uri targetUri, final String displayName) {
+        KSheet confirm = new KSheet(
+                this,
+                "删除本地备份？",
+                "将从手机存储中删除「" + displayName + "」，删除后无法恢复");
+        confirm.addOption(KIconView.Type.TRASH, "确认删除该本地备份", null, true, () -> {
+            bgWorker.execute(() -> {
+                try {
+                    final String msg = BackupManager.deleteLocalBackup(getApplicationContext(), targetUri);
+                    mainHandler.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        refreshValues();
+                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                    });
+                } catch (Throwable e) {
+                    final String err = e.getMessage() != null ? e.getMessage() : "删除失败";
+                    mainHandler.post(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        refreshValues();
+                        Toast.makeText(this, err, Toast.LENGTH_LONG).show();
+                    });
+                }
+            });
+        });
+        confirm.show();
+    }
+
+    private void restoreLocalBackupUri(final Uri srcUri) {
+        final boolean wasDark = UiKit.isDark();
+        bgWorker.execute(() -> {
+            try {
+                final BackupManager.RestoreSummary sum =
+                        BackupManager.restoreBackupFromUri(getApplicationContext(), srcUri);
+                mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    setResult(RESULT_OK);
+                    refreshValues();
+                    Toast.makeText(this, sum.toDisplayMessage(), Toast.LENGTH_LONG).show();
+                    if (UiKit.isDark() != wasDark) {
+                        recreate();
+                    }
+                });
+            } catch (Throwable e) {
+                mainHandler.post(() -> Toast.makeText(
+                        this, "导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        });
     }
 
     private void showWebDavSheet() {
@@ -557,6 +699,23 @@ public final class KongyeSettingsActivity extends Activity {
         LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(-1, dp(48));
         upLp.topMargin = dp(10);
         body.addView(uploadBtn, upLp);
+
+        // Destructive Row: Delete Remote Cloud Backup & Clear Saved WebDAV Config
+        LinearLayout dangerRow = new LinearLayout(this);
+        dangerRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams drLp = new LinearLayout.LayoutParams(-1, dp(42));
+        drLp.topMargin = dp(10);
+        body.addView(dangerRow, drLp);
+
+        final TextView deleteCloudBtn = buildDestructiveActionBtn("删除云端备份");
+        LinearLayout.LayoutParams dcLp = new LinearLayout.LayoutParams(0, -1, 1f);
+        dcLp.rightMargin = dp(6);
+        dangerRow.addView(deleteCloudBtn, dcLp);
+
+        final TextView clearCfgBtn = buildDestructiveActionBtn("清除云端配置");
+        LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(0, -1, 1f);
+        ccLp.leftMargin = dp(6);
+        dangerRow.addView(clearCfgBtn, ccLp);
 
         UiKit.bindPressScale(testBtn, 0.96f, () -> {
             final BackupManager.WebDavConfig cfg = readWebDavInputs(urlEdit, userEdit, passEdit, dirEdit);
@@ -638,6 +797,56 @@ public final class KongyeSettingsActivity extends Activity {
             });
         }, null);
 
+        UiKit.bindPressScale(deleteCloudBtn, 0.96f, () -> {
+            final BackupManager.WebDavConfig cfg = readWebDavInputs(urlEdit, userEdit, passEdit, dirEdit);
+            KSheet confirm = new KSheet(
+                    this,
+                    "删除云端备份？",
+                    "将删除 WebDAV 服务器上的 " + cfg.remoteDir + "kongye_location_backup.json 文件");
+            confirm.addOption(KIconView.Type.TRASH, "确认删除云端备份", null, true, () -> {
+                statusView.setText("正在删除 WebDAV 云端备份…");
+                statusView.setTextColor(UiKit.TEXT_2);
+                bgWorker.execute(() -> {
+                    try {
+                        final String msg = BackupManager.deleteFromWebDav(getApplicationContext(), cfg);
+                        mainHandler.post(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            statusView.setText(msg);
+                            statusView.setTextColor(UiKit.isDark() ? 0xFF8CD4C4 : 0xFF1F9A7E);
+                            refreshValues();
+                            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                        });
+                    } catch (Throwable e) {
+                        final String err = e.getMessage() != null ? e.getMessage() : "删除失败";
+                        mainHandler.post(() -> {
+                            statusView.setText(err);
+                            statusView.setTextColor(0xFFD94850);
+                        });
+                    }
+                });
+            });
+            confirm.show();
+        }, null);
+
+        UiKit.bindPressScale(clearCfgBtn, 0.96f, () -> {
+            KSheet confirm = new KSheet(
+                    this,
+                    "清除 WebDAV 配置？",
+                    "仅清除本机保存的服务器地址与账号密码，不影响云端已有文件");
+            confirm.addOption(KIconView.Type.TRASH, "确认清除本机配置", null, true, () -> {
+                BackupManager.clearWebDavConfig(this);
+                urlEdit.setText("");
+                userEdit.setText("");
+                passEdit.setText("");
+                dirEdit.setText("/KongyeLocation/");
+                statusView.setText("已清除本机 WebDAV 配置");
+                statusView.setTextColor(UiKit.TEXT_2);
+                refreshValues();
+                Toast.makeText(this, "已清除 WebDAV 配置", Toast.LENGTH_SHORT).show();
+            });
+            confirm.show();
+        }, null);
+
         sheet.show();
     }
 
@@ -671,6 +880,21 @@ public final class KongyeSettingsActivity extends Activity {
         btn.setTextColor(UiKit.INK);
         btn.setGravity(Gravity.CENTER);
         btn.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(13)));
+        return btn;
+    }
+
+    private TextView buildDestructiveActionBtn(String text) {
+        TextView btn = new TextView(this);
+        btn.setText(text);
+        btn.setTextSize(13f);
+        btn.setTypeface(null, Typeface.BOLD);
+        btn.setTextColor(0xFFD94850);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackground(UiKit.squircleBorder(
+                UiKit.isDark() ? 0xFF2D1D23 : 0xFFFFF2F3,
+                UiKit.isDark() ? 0xFF512D35 : 0xFFF6CFD3,
+                1f,
+                dp(13)));
         return btn;
     }
 
@@ -795,26 +1019,11 @@ public final class KongyeSettingsActivity extends Activity {
                 }
             });
         } else if (requestCode == REQ_LOCAL_BACKUP_IMPORT && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            final Uri srcUri = data.getData();
-            final boolean wasDark = UiKit.isDark();
-            bgWorker.execute(() -> {
-                try {
-                    final BackupManager.RestoreSummary sum =
-                            BackupManager.restoreBackupFromUri(getApplicationContext(), srcUri);
-                    mainHandler.post(() -> {
-                        if (isFinishing() || isDestroyed()) return;
-                        setResult(RESULT_OK);
-                        refreshValues();
-                        Toast.makeText(this, sum.toDisplayMessage(), Toast.LENGTH_LONG).show();
-                        if (UiKit.isDark() != wasDark) {
-                            recreate();
-                        }
-                    });
-                } catch (Throwable e) {
-                    mainHandler.post(() -> Toast.makeText(
-                            this, "导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
-                }
-            });
+            restoreLocalBackupUri(data.getData());
+        } else if (requestCode == REQ_LOCAL_BACKUP_DELETE && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri targetUri = data.getData();
+            final String displayName = BackupManager.queryUriDisplayName(this, targetUri);
+            confirmDeleteLocalBackup(targetUri, displayName);
         }
     }
 

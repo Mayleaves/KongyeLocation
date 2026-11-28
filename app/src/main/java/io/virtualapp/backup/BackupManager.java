@@ -1,9 +1,13 @@
 package io.virtualapp.backup;
 
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.text.TextUtils;
 import android.util.Base64;
 
@@ -20,6 +24,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
@@ -49,7 +54,22 @@ public final class BackupManager {
     private static final String LOC_PREFS = "kongye_app_locations";
     private static final String LEGACY_PREFS = "sandbox-position";
     private static final String WEBDAV_PREFS = "kongye_webdav_prefs";
+    private static final String KEY_LOCAL_HISTORY = "local_backup_history_json";
     private static final String REMOTE_FILE_NAME = "kongye_location_backup.json";
+
+    public static final class LocalBackupRecord {
+        public final String uriString;
+        public final String displayName;
+        public final String exportedAt;
+        public final long sizeBytes;
+
+        public LocalBackupRecord(String uriString, String displayName, String exportedAt, long sizeBytes) {
+            this.uriString = uriString != null ? uriString : "";
+            this.displayName = !TextUtils.isEmpty(displayName) ? displayName : "本地备份.json";
+            this.exportedAt = exportedAt != null ? exportedAt : "";
+            this.sizeBytes = sizeBytes;
+        }
+    }
 
     private static final OkHttpClient DAV_CLIENT = new OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
@@ -125,6 +145,17 @@ public final class BackupManager {
                 .apply();
     }
 
+    public static void clearWebDavConfig(Context context) {
+        context.getSharedPreferences(WEBDAV_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .remove("server_url")
+                .remove("username")
+                .remove("password")
+                .remove("remote_dir")
+                .remove("last_sync")
+                .apply();
+    }
+
     public static String getLastWebDavSyncStatus(Context context) {
         return context.getSharedPreferences(WEBDAV_PREFS, Context.MODE_PRIVATE)
                 .getString("last_sync", "");
@@ -155,6 +186,9 @@ public final class BackupManager {
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("application/json");
         intent.putExtra(Intent.EXTRA_TITLE, "空叶定位备份_" + ts + ".json");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         return intent;
     }
 
@@ -165,6 +199,21 @@ public final class BackupManager {
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
                 "application/json", "text/json", "text/plain", "application/octet-stream"
         });
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        return intent;
+    }
+
+    public static Intent createLocalDeleteIntent() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/json", "text/json", "text/plain", "application/octet-stream"
+        });
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         return intent;
     }
 
@@ -255,13 +304,156 @@ public final class BackupManager {
 
     public static void writeBackupToUri(Context context, Uri uri) throws IOException, JSONException {
         String json = exportBackupJson(context);
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
         try (OutputStream out = context.getContentResolver().openOutputStream(uri, "wt")) {
             if (out == null) throw new IOException("无法写入目标文件");
-            out.write(json.getBytes(StandardCharsets.UTF_8));
+            out.write(bytes);
             out.flush();
         }
+        try {
+            context.getContentResolver().takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (Throwable ignored) {
+        }
         String ts = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date());
+        String fullTs = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(new Date());
+        String displayName = queryUriDisplayName(context, uri);
+        recordLocalBackup(context, new LocalBackupRecord(uri.toString(), displayName, fullTs, bytes.length));
         setLastLocalBackupStatus(context, "已导出 " + ts);
+    }
+
+    public static String queryUriDisplayName(Context context, Uri uri) {
+        if (context == null || uri == null) return "空叶定位备份.json";
+        Cursor cursor = null;
+        try {
+            cursor = context.getContentResolver().query(
+                    uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                String name = cursor.getString(0);
+                if (!TextUtils.isEmpty(name)) return name;
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        String last = uri.getLastPathSegment();
+        if (!TextUtils.isEmpty(last)) {
+            int slash = last.lastIndexOf('/');
+            return slash >= 0 && slash < last.length() - 1 ? last.substring(slash + 1) : last;
+        }
+        return "空叶定位备份.json";
+    }
+
+    public static List<LocalBackupRecord> listLocalBackups(Context context) {
+        List<LocalBackupRecord> out = new ArrayList<>();
+        if (context == null) return out;
+        String raw = context.getSharedPreferences(WEBDAV_PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_LOCAL_HISTORY, "");
+        if (TextUtils.isEmpty(raw)) return out;
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String uri = o.optString("uri", "");
+                if (TextUtils.isEmpty(uri)) continue;
+                out.add(new LocalBackupRecord(
+                        uri,
+                        o.optString("name", "本地备份.json"),
+                        o.optString("time", ""),
+                        o.optLong("size", 0L)));
+            }
+        } catch (JSONException ignored) {
+        }
+        return out;
+    }
+
+    private static void recordLocalBackup(Context context, LocalBackupRecord record) {
+        if (context == null || record == null || TextUtils.isEmpty(record.uriString)) return;
+        List<LocalBackupRecord> list = listLocalBackups(context);
+        List<LocalBackupRecord> updated = new ArrayList<>();
+        updated.add(record);
+        for (LocalBackupRecord item : list) {
+            if (!record.uriString.equals(item.uriString) && updated.size() < 20) {
+                updated.add(item);
+            }
+        }
+        saveLocalBackupList(context, updated);
+    }
+
+    public static void removeLocalBackupRecord(Context context, String uriString) {
+        if (context == null || TextUtils.isEmpty(uriString)) return;
+        List<LocalBackupRecord> list = listLocalBackups(context);
+        List<LocalBackupRecord> kept = new ArrayList<>();
+        for (LocalBackupRecord item : list) {
+            if (!uriString.equals(item.uriString)) {
+                kept.add(item);
+            }
+        }
+        saveLocalBackupList(context, kept);
+        if (kept.isEmpty()) {
+            setLastLocalBackupStatus(context, "");
+        }
+    }
+
+    private static void saveLocalBackupList(Context context, List<LocalBackupRecord> list) {
+        JSONArray arr = new JSONArray();
+        for (LocalBackupRecord r : list) {
+            try {
+                arr.put(new JSONObject()
+                        .put("uri", r.uriString)
+                        .put("name", r.displayName)
+                        .put("time", r.exportedAt)
+                        .put("size", r.sizeBytes));
+            } catch (JSONException ignored) {
+            }
+        }
+        context.getSharedPreferences(WEBDAV_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_LOCAL_HISTORY, arr.toString())
+                .apply();
+    }
+
+    public static String deleteLocalBackup(Context context, Uri uri) throws IOException {
+        if (context == null || uri == null) {
+            throw new IOException("无效的本地备份文件");
+        }
+        ContentResolver cr = context.getContentResolver();
+        boolean deleted = false;
+        Throwable deleteError = null;
+        try {
+            deleted = DocumentsContract.deleteDocument(cr, uri);
+        } catch (Throwable e) {
+            deleteError = e;
+        }
+        if (!deleted) {
+            try {
+                deleted = cr.delete(uri, null, null) > 0;
+            } catch (Throwable ignored) {
+            }
+        }
+        // Check if document is already absent (e.g. removed manually by user in file manager)
+        boolean stillExists = false;
+        if (!deleted) {
+            try (InputStream probe = cr.openInputStream(uri)) {
+                stillExists = (probe != null);
+            } catch (Throwable ignored) {
+                stillExists = false;
+            }
+        }
+        removeLocalBackupRecord(context, uri.toString());
+        if (deleted) {
+            String ts = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date());
+            setLastLocalBackupStatus(context, "已删除 " + ts);
+            return "已删除本地备份文件";
+        }
+        if (!stillExists) {
+            return "本地备份文件已不存在，已清理记录";
+        }
+        throw new IOException(deleteError != null && deleteError.getMessage() != null
+                ? ("系统文件提供方拒绝删除：" + deleteError.getMessage())
+                : "系统文件管理器不允许直接删除该文件，请点击「选择本地备份文件删除」或前往文件管理删除");
     }
 
     public static RestoreSummary restoreBackupFromUri(Context context, Uri uri) throws IOException, JSONException {
@@ -344,6 +536,34 @@ public final class BackupManager {
         String ts = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date());
         setLastWebDavSyncStatus(context, "已恢复 " + ts);
         return summary;
+    }
+
+    public static String deleteFromWebDav(Context context, WebDavConfig cfg) throws IOException {
+        validateWebDavConfig(cfg);
+        String fileUrl = buildRemoteFileUrl(cfg);
+        Request delReq = new Request.Builder()
+                .url(fileUrl)
+                .header("Authorization", basicAuth(cfg))
+                .delete()
+                .build();
+
+        try (Response resp = DAV_CLIENT.newCall(delReq).execute()) {
+            int code = resp.code();
+            if (code == 404) {
+                setLastWebDavSyncStatus(context, "");
+                return "云端备份文件不存在或已被删除";
+            }
+            if (code == 401 || code == 403) {
+                throw new IOException("认证失败 (HTTP " + code + ")，请检查账号或应用专用密码");
+            }
+            if (code < 200 || code >= 300) {
+                throw new IOException("删除云端备份失败 (HTTP " + code + ")");
+            }
+        }
+
+        String ts = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date());
+        setLastWebDavSyncStatus(context, "已删云备 " + ts);
+        return "已删除 WebDAV 云端备份 (" + cfg.remoteDir + REMOTE_FILE_NAME + ")";
     }
 
     private static void validateWebDavConfig(WebDavConfig cfg) throws IOException {

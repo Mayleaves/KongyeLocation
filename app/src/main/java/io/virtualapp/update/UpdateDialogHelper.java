@@ -5,12 +5,15 @@ import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -19,7 +22,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import io.virtualapp.BuildConfig;
 import io.virtualapp.ui.KIconView;
@@ -455,6 +460,8 @@ public final class UpdateDialogHelper {
         }
     }
 
+    private static final int HISTORY_PAGE_SIZE = 3;
+
     public static void showUpdateHistorySheet(final Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         UiKit.syncTheme(activity);
@@ -463,25 +470,25 @@ public final class UpdateDialogHelper {
         final KSheet sheet = new KSheet(
                 activity,
                 "更新历史",
-                "当前版本 v" + BuildConfig.VERSION_NAME + " · 同步自 GitHub Releases");
+                "当前版本 v" + BuildConfig.VERSION_NAME + " · 支持检索、翻页与 GitHub 同步");
 
         // Top GitHub Repository Card
         LinearLayout repoCard = new LinearLayout(activity);
         repoCard.setOrientation(LinearLayout.HORIZONTAL);
         repoCard.setGravity(Gravity.CENTER_VERTICAL);
-        repoCard.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12));
+        repoCard.setPadding(dp(activity, 14), dp(activity, 11), dp(activity, 14), dp(activity, 11));
         repoCard.setBackground(UiKit.squircleBorder(
                 dark ? 0xFF181C28 : 0xFFF5F6FA,
                 dark ? 0xFF2D3348 : 0xFFE5E8F0,
                 1f,
-                dp(activity, 16)));
+                dp(activity, 15)));
 
         FrameLayout ghIcoBox = new FrameLayout(activity);
-        ghIcoBox.setBackground(UiKit.squircle(dark ? 0xFF252A3D : 0xFFEAEEF9, dp(activity, 11)));
+        ghIcoBox.setBackground(UiKit.squircle(dark ? 0xFF252A3D : 0xFFEAEEF9, dp(activity, 10)));
         KIconView ghIco = new KIconView(activity, KIconView.Type.EXTERNAL_LINK, dark ? 0xFFB8C6FF : 0xFF3E56C4);
-        ghIcoBox.addView(ghIco, new FrameLayout.LayoutParams(dp(activity, 18), dp(activity, 18), Gravity.CENTER));
-        LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(dp(activity, 36), dp(activity, 36));
-        gLp.rightMargin = dp(activity, 11);
+        ghIcoBox.addView(ghIco, new FrameLayout.LayoutParams(dp(activity, 17), dp(activity, 17), Gravity.CENTER));
+        LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(dp(activity, 34), dp(activity, 34));
+        gLp.rightMargin = dp(activity, 10);
         repoCard.addView(ghIcoBox, gLp);
 
         LinearLayout ghTextCol = new LinearLayout(activity);
@@ -513,8 +520,45 @@ public final class UpdateDialogHelper {
         UiKit.bindPressScale(repoCard, 0.97f, () ->
                 AppUpdateManager.openUrl(activity, AppUpdateManager.REPO_URL), null);
         LinearLayout.LayoutParams rcLp = new LinearLayout.LayoutParams(-1, -2);
-        rcLp.bottomMargin = dp(activity, 12);
+        rcLp.bottomMargin = dp(activity, 10);
         sheet.getBody().addView(repoCard, rcLp);
+
+        // Search Bar (Instant keyword filter across version, date, and release notes)
+        LinearLayout searchBox = new LinearLayout(activity);
+        searchBox.setOrientation(LinearLayout.HORIZONTAL);
+        searchBox.setGravity(Gravity.CENTER_VERTICAL);
+        searchBox.setPadding(dp(activity, 12), dp(activity, 3), dp(activity, 8), dp(activity, 3));
+        searchBox.setBackground(UiKit.squircleBorder(
+                dark ? 0xFF161924 : 0xFFF5F6FA,
+                dark ? 0xFF2D3348 : 0xFFE5E8F0,
+                1f,
+                dp(activity, 14)));
+
+        KIconView searchIco = new KIconView(activity, KIconView.Type.SEARCH, UiKit.TEXT_2);
+        LinearLayout.LayoutParams siLp = new LinearLayout.LayoutParams(dp(activity, 16), dp(activity, 16));
+        siLp.rightMargin = dp(activity, 8);
+        searchBox.addView(searchIco, siLp);
+
+        final EditText searchInput = new EditText(activity);
+        searchInput.setSingleLine(true);
+        searchInput.setBackground(null);
+        searchInput.setHint("检索版本号、日期或更新内容…");
+        searchInput.setTextSize(13.5f);
+        searchInput.setTextColor(UiKit.INK);
+        searchInput.setHintTextColor(UiKit.TEXT_3);
+        searchInput.setPadding(0, dp(activity, 8), 0, dp(activity, 8));
+        searchBox.addView(searchInput, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        final FrameLayout clearSearchBtn = new FrameLayout(activity);
+        clearSearchBtn.setVisibility(View.GONE);
+        clearSearchBtn.setContentDescription("清空检索");
+        KIconView closeIco = new KIconView(activity, KIconView.Type.CLOSE, UiKit.TEXT_2);
+        clearSearchBtn.addView(closeIco, new FrameLayout.LayoutParams(dp(activity, 14), dp(activity, 14), Gravity.CENTER));
+        searchBox.addView(clearSearchBtn, new LinearLayout.LayoutParams(dp(activity, 28), dp(activity, 28)));
+
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(-1, -2);
+        sbLp.bottomMargin = dp(activity, 8);
+        sheet.getBody().addView(searchBox, sbLp);
 
         // Sync status hint line
         final TextView syncHint = new TextView(activity);
@@ -522,7 +566,7 @@ public final class UpdateDialogHelper {
         syncHint.setTextSize(11.5f);
         syncHint.setTextColor(UiKit.TEXT_2);
         LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(-1, -2);
-        shLp.bottomMargin = dp(activity, 10);
+        shLp.bottomMargin = dp(activity, 8);
         shLp.leftMargin = dp(activity, 2);
         sheet.getBody().addView(syncHint, shLp);
 
@@ -531,8 +575,124 @@ public final class UpdateDialogHelper {
         listBox.setOrientation(LinearLayout.VERTICAL);
         sheet.getBody().addView(listBox, new LinearLayout.LayoutParams(-1, -2));
 
-        // Immediately render built-in history so sheet opens with zero delay
-        renderHistoryItems(activity, listBox, AppUpdateManager.getBuiltInHistory(), dark);
+        // Pagination Bar: [ 上一页 ]   第 1 / N 页 · 共 M 条   [ 下一页 ]
+        final LinearLayout pagerBar = new LinearLayout(activity);
+        pagerBar.setOrientation(LinearLayout.HORIZONTAL);
+        pagerBar.setGravity(Gravity.CENTER_VERTICAL);
+        pagerBar.setPadding(dp(activity, 2), dp(activity, 4), dp(activity, 2), dp(activity, 4));
+
+        final TextView prevBtn = new TextView(activity);
+        prevBtn.setText("上一页");
+        prevBtn.setTextSize(12.5f);
+        prevBtn.setTypeface(null, Typeface.BOLD);
+        prevBtn.setGravity(Gravity.CENTER);
+        prevBtn.setPadding(dp(activity, 14), dp(activity, 8), dp(activity, 14), dp(activity, 8));
+        prevBtn.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(activity, 11)));
+        pagerBar.addView(prevBtn, new LinearLayout.LayoutParams(-2, -2));
+
+        final TextView pageInfoTv = new TextView(activity);
+        pageInfoTv.setText("第 1 / 1 页");
+        pageInfoTv.setTextSize(12f);
+        pageInfoTv.setTextColor(UiKit.TEXT_2);
+        pageInfoTv.setGravity(Gravity.CENTER);
+        pagerBar.addView(pageInfoTv, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        final TextView nextBtn = new TextView(activity);
+        nextBtn.setText("下一页");
+        nextBtn.setTextSize(12.5f);
+        nextBtn.setTypeface(null, Typeface.BOLD);
+        nextBtn.setGravity(Gravity.CENTER);
+        nextBtn.setPadding(dp(activity, 14), dp(activity, 8), dp(activity, 14), dp(activity, 8));
+        nextBtn.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(activity, 11)));
+        pagerBar.addView(nextBtn, new LinearLayout.LayoutParams(-2, -2));
+
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(-1, -2);
+        pbLp.topMargin = dp(activity, 2);
+        pbLp.bottomMargin = dp(activity, 4);
+        sheet.getBody().addView(pagerBar, pbLp);
+
+        final List<AppUpdateManager.ReleaseInfo> allItems = new ArrayList<>(AppUpdateManager.getBuiltInHistory());
+        final String[] queryHolder = new String[]{""};
+        final int[] pageHolder = new int[]{0};
+
+        final Runnable renderPage = () -> {
+            String q = queryHolder[0].trim().toLowerCase(Locale.ROOT);
+            List<AppUpdateManager.ReleaseInfo> filtered = new ArrayList<>();
+            for (AppUpdateManager.ReleaseInfo item : allItems) {
+                if (q.isEmpty() || matchesReleaseQuery(item, q)) {
+                    filtered.add(item);
+                }
+            }
+            int total = filtered.size();
+            int totalPages = Math.max(1, (total + HISTORY_PAGE_SIZE - 1) / HISTORY_PAGE_SIZE);
+            if (pageHolder[0] >= totalPages) pageHolder[0] = totalPages - 1;
+            if (pageHolder[0] < 0) pageHolder[0] = 0;
+
+            if (total == 0) {
+                listBox.removeAllViews();
+                TextView emptyTv = new TextView(activity);
+                emptyTv.setText("未找到与「" + queryHolder[0].trim() + "」匹配的更新记录");
+                emptyTv.setTextSize(13f);
+                emptyTv.setTextColor(UiKit.TEXT_2);
+                emptyTv.setGravity(Gravity.CENTER);
+                emptyTv.setPadding(dp(activity, 16), dp(activity, 28), dp(activity, 16), dp(activity, 28));
+                emptyTv.setBackground(UiKit.squircleBorder(
+                        dark ? 0xFF171B26 : 0xFFF7F8FC,
+                        dark ? 0xFF2B3146 : 0xFFE6E9F2,
+                        1f,
+                        dp(activity, 15)));
+                LinearLayout.LayoutParams eLp = new LinearLayout.LayoutParams(-1, -2);
+                eLp.bottomMargin = dp(activity, 8);
+                listBox.addView(emptyTv, eLp);
+                pagerBar.setVisibility(View.GONE);
+                return;
+            }
+
+            int start = pageHolder[0] * HISTORY_PAGE_SIZE;
+            int end = Math.min(total, start + HISTORY_PAGE_SIZE);
+            renderHistoryItems(activity, listBox, filtered.subList(start, end), dark);
+
+            pagerBar.setVisibility(View.VISIBLE);
+            pageInfoTv.setText("第 " + (pageHolder[0] + 1) + " / " + totalPages + " 页 · 共 " + total + " 条");
+
+            boolean canPrev = pageHolder[0] > 0;
+            boolean canNext = pageHolder[0] < totalPages - 1;
+            prevBtn.setEnabled(canPrev);
+            prevBtn.setAlpha(canPrev ? 1f : 0.42f);
+            prevBtn.setTextColor(canPrev ? UiKit.INK : UiKit.TEXT_3);
+            nextBtn.setEnabled(canNext);
+            nextBtn.setAlpha(canNext ? 1f : 0.42f);
+            nextBtn.setTextColor(canNext ? UiKit.INK : UiKit.TEXT_3);
+        };
+
+        UiKit.bindPressScale(prevBtn, 0.94f, () -> {
+            if (pageHolder[0] > 0) {
+                pageHolder[0]--;
+                renderPage.run();
+                scrollParentToTop(sheet.getBody());
+            }
+        }, null);
+        UiKit.bindPressScale(nextBtn, 0.94f, () -> {
+            pageHolder[0]++;
+            renderPage.run();
+            scrollParentToTop(sheet.getBody());
+        }, null);
+        UiKit.bindPressScale(clearSearchBtn, 0.90f, () -> searchInput.setText(""), null);
+
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override
+            public void afterTextChanged(Editable s) {
+                String text = s != null ? s.toString() : "";
+                queryHolder[0] = text;
+                clearSearchBtn.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+                pageHolder[0] = 0;
+                renderPage.run();
+            }
+        });
+
+        renderPage.run();
 
         sheet.addPrimaryButton("在 GitHub 查看全部 Releases", () ->
                 AppUpdateManager.openUrl(activity, AppUpdateManager.RELEASES_PAGE_URL));
@@ -540,14 +700,31 @@ public final class UpdateDialogHelper {
 
         AppUpdateManager.loadReleaseHistory(activity, (releases, syncedFromGitHub, errorMessage) -> {
             if (activity.isFinishing() || activity.isDestroyed()) return;
+            allItems.clear();
+            if (releases != null) allItems.addAll(releases);
             if (syncedFromGitHub) {
-                syncHint.setText("已同步 GitHub Releases（共 " + releases.size() + " 个版本记录）");
+                syncHint.setText("已同步 GitHub Releases（共 " + allItems.size() + " 条版本记录）");
                 syncHint.setTextColor(dark ? 0xFF8CD4C4 : 0xFF1F9A7E);
             } else {
                 syncHint.setText("当前显示内置更新记录（" + (errorMessage != null ? errorMessage : "离线模式") + "）");
             }
-            renderHistoryItems(activity, listBox, releases, dark);
+            renderPage.run();
         });
+    }
+
+    private static boolean matchesReleaseQuery(AppUpdateManager.ReleaseInfo item, String lowerQuery) {
+        if (item == null || TextUtils.isEmpty(lowerQuery)) return true;
+        return item.versionName.toLowerCase(Locale.ROOT).contains(lowerQuery)
+                || item.tagName.toLowerCase(Locale.ROOT).contains(lowerQuery)
+                || item.title.toLowerCase(Locale.ROOT).contains(lowerQuery)
+                || item.publishedDate.toLowerCase(Locale.ROOT).contains(lowerQuery)
+                || item.body.toLowerCase(Locale.ROOT).contains(lowerQuery);
+    }
+
+    private static void scrollParentToTop(View child) {
+        if (child != null && child.getParent() instanceof ScrollView) {
+            ((ScrollView) child.getParent()).smoothScrollTo(0, 0);
+        }
     }
 
     private static void renderHistoryItems(final Activity activity, LinearLayout container,

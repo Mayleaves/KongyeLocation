@@ -100,6 +100,7 @@ public final class KSheet {
         scroll.addView(contentContainer, new ViewGroup.LayoutParams(-1, -2));
 
         FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        panelLp.topMargin = UiKit.dp(activity, 52);
         rootOverlay.addView(sheetPanel, panelLp);
 
         dialog.setContentView(rootOverlay, new ViewGroup.LayoutParams(-1, -1));
