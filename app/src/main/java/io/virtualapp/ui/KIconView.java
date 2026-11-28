@@ -47,7 +47,8 @@ public final class KIconView extends View {
         FOLDER,
         DOWNLOAD,
         HISTORY,
-        EXTERNAL_LINK
+        EXTERNAL_LINK,
+        GITHUB
     }
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -491,6 +492,39 @@ public final class KIconView extends View {
                 path.lineTo(4.6f, 8.2f);
                 path.quadTo(4.6f, 6.6f, 6.2f, 6.6f);
                 path.lineTo(10.4f, 6.6f);
+                canvas.drawPath(path, paint);
+                break;
+            }
+            case GITHUB: {
+                // Standard 24x24 GitHub Octocat mark
+                paint.setStyle(Paint.Style.FILL);
+                path.moveTo(12.0f, 2.2f);
+                path.cubicTo(6.48f, 2.2f, 2.0f, 6.72f, 2.0f, 12.28f);
+                path.cubicTo(2.0f, 16.73f, 4.87f, 20.51f, 8.84f, 21.84f);
+                path.cubicTo(9.34f, 21.93f, 9.52f, 21.62f, 9.52f, 21.35f);
+                path.cubicTo(9.52f, 21.11f, 9.51f, 20.47f, 9.51f, 19.63f);
+                path.cubicTo(6.73f, 20.24f, 6.14f, 18.28f, 6.14f, 18.28f);
+                path.cubicTo(5.68f, 17.12f, 5.03f, 16.81f, 5.03f, 16.81f);
+                path.cubicTo(4.12f, 16.19f, 5.10f, 16.20f, 5.10f, 16.20f);
+                path.cubicTo(6.10f, 16.27f, 6.63f, 17.24f, 6.63f, 17.24f);
+                path.cubicTo(7.52f, 18.78f, 8.97f, 18.33f, 9.54f, 18.08f);
+                path.cubicTo(9.63f, 17.43f, 9.89f, 16.99f, 10.17f, 16.74f);
+                path.cubicTo(7.95f, 16.49f, 5.62f, 15.62f, 5.62f, 11.77f);
+                path.cubicTo(5.62f, 10.67f, 6.01f, 9.78f, 6.65f, 9.08f);
+                path.cubicTo(6.55f, 8.83f, 6.20f, 7.80f, 6.75f, 6.42f);
+                path.cubicTo(6.75f, 6.42f, 7.59f, 6.15f, 9.50f, 7.45f);
+                path.cubicTo(10.30f, 7.23f, 11.15f, 7.12f, 12.00f, 7.11f);
+                path.cubicTo(12.85f, 7.12f, 13.70f, 7.23f, 14.50f, 7.45f);
+                path.cubicTo(16.41f, 6.15f, 17.25f, 6.42f, 17.25f, 6.42f);
+                path.cubicTo(17.80f, 7.80f, 17.45f, 8.83f, 17.35f, 9.08f);
+                path.cubicTo(17.99f, 9.78f, 18.38f, 10.67f, 18.38f, 11.77f);
+                path.cubicTo(18.38f, 15.63f, 16.04f, 16.48f, 13.82f, 16.73f);
+                path.cubicTo(14.18f, 17.04f, 14.50f, 17.65f, 14.50f, 18.59f);
+                path.cubicTo(14.50f, 19.93f, 14.49f, 21.02f, 14.49f, 21.35f);
+                path.cubicTo(14.49f, 21.62f, 14.67f, 21.94f, 15.18f, 21.84f);
+                path.cubicTo(19.14f, 20.51f, 22.0f, 16.73f, 22.0f, 12.28f);
+                path.cubicTo(22.0f, 6.72f, 17.52f, 2.2f, 12.0f, 2.2f);
+                path.close();
                 canvas.drawPath(path, paint);
                 break;
             }

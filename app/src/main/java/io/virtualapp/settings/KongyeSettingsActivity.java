@@ -62,24 +62,20 @@ public final class KongyeSettingsActivity extends Activity {
     private final ExecutorService bgWorker = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
-    private TextView themeModeBadgeView;
-    private TextView defaultLocBadgeView;
-    private TextView defaultLocDescView;
-    private TextView favCountBadgeView;
-    private TextView localBackupBadgeView;
-    private TextView webdavBadgeView;
-    private TextView webdavDescView;
-    private TextView notifyBadgeView;
-    private TextView batteryBadgeView;
-    private TextView updateDescView;
-    private TextView updateBadgeView;
+    private TextView defaultLocValueView;
+    private TextView favCountValueView;
+    private TextView localBackupValueView;
+    private TextView webdavValueView;
+    private TextView notifyValueView;
+    private TextView batteryValueView;
+    private TextView updateValueView;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         UiKit.syncTheme(this);
         UiKit.applySystemBars(this, false);
-        boolean dark = UiKit.isDark();
+        final boolean dark = UiKit.isDark();
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -94,174 +90,128 @@ public final class KongyeSettingsActivity extends Activity {
             });
         }
 
-        // 1. Minimalist Top Bar
+        // 1. Minimalist Top Navigation Bar
         FrameLayout navBar = new FrameLayout(this);
-        navBar.setPadding(dp(20), dp(10), dp(20), dp(10));
-        root.addView(navBar, new LinearLayout.LayoutParams(-1, dp(56)));
+        navBar.setPadding(dp(20), dp(10), dp(20), dp(8));
+        root.addView(navBar, new LinearLayout.LayoutParams(-1, dp(54)));
 
         FrameLayout backBtn = new FrameLayout(this);
+        backBtn.setContentDescription("返回");
         backBtn.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(13)));
         KIconView backIco = new KIconView(this, KIconView.Type.BACK, UiKit.INK);
         backBtn.addView(backIco, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
         UiKit.bindPressScale(backBtn, 0.92f, this::finish, null);
-        navBar.addView(backBtn, new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.START | Gravity.CENTER_VERTICAL));
+        navBar.addView(backBtn, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.START | Gravity.CENTER_VERTICAL));
 
         TextView navTitle = new TextView(this);
         navTitle.setText("设置");
-        navTitle.setTextSize(18.5f);
+        navTitle.setTextSize(17.5f);
         navTitle.setTypeface(null, Typeface.BOLD);
-        navTitle.setLetterSpacing(0.05f);
+        navTitle.setLetterSpacing(0.04f);
         navTitle.setTextColor(UiKit.INK);
         navBar.addView(navTitle, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
-        TextView verTag = new TextView(this);
-        verTag.setText("v" + BuildConfig.VERSION_NAME);
-        verTag.setTextSize(12f);
-        verTag.setTextColor(UiKit.TEXT_2);
-        navBar.addView(verTag, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
-
-        // 2. Scrollable Feature Cards
+        // 2. Scrollable Minimalist Grouped Settings
         ScrollView scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(20), dp(8), dp(20), dp(36));
+        body.setPadding(dp(18), dp(6), dp(18), dp(32));
         scroll.addView(body, new ViewGroup.LayoutParams(-1, -2));
 
-        // Section 1: 外观与位置
-        addSectionHeader(body, "外观与位置", false);
+        // Section 0: Inline 3-Segment Appearance Switcher (Zero extra click!)
+        addSectionHeader(body, "外观", false);
+        body.addView(buildThemeSegmentedControl(dark), new LinearLayout.LayoutParams(-1, -2));
 
-        themeModeBadgeView = addFeatureCard(
-                body,
-                dark ? KIconView.Type.MOON : KIconView.Type.SUN,
-                dark ? 0xFF25283B : 0xFFEEF2FF,
-                dark ? 0xFFC5CEFF : 0xFF4F5FD8,
-                "日夜外观模式",
-                "切换暗色、纯白亮色或跟随系统，桌面图标同步切换",
-                UiKit.getThemeModeLabel(this),
-                this::showThemeModeSheet);
+        TextView themeHint = new TextView(this);
+        themeHint.setText("切换主题即时生效，桌面图标将在切入后台后自动同步");
+        themeHint.setTextSize(11.5f);
+        themeHint.setTextColor(UiKit.TEXT_3);
+        LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(-1, -2);
+        thLp.topMargin = dp(7);
+        thLp.leftMargin = dp(6);
+        body.addView(themeHint, thLp);
 
-        TextView[] defaultRefs = addFeatureCardWithDescRef(
-                body,
-                KIconView.Type.PORTAL,
-                dark ? 0xFF33242B : 0xFFFFEFEA,
-                UiKit.ROSE_DARK,
-                "默认虚拟位置",
-                "新添加的应用默认使用此位置",
-                "去设置",
-                this::openGlobalLocationPicker);
-        defaultLocDescView = defaultRefs[0];
-        defaultLocBadgeView = defaultRefs[1];
+        // Section 1: 定位与收藏
+        addSectionHeader(body, "定位与收藏", true);
+        LinearLayout locGroup = createGroupContainer(dark);
+        defaultLocValueView = addGroupRow(locGroup, KIconView.Type.PORTAL, "默认虚拟位置",
+                "未设置", true, this::openGlobalLocationPicker);
+        favCountValueView = addGroupRow(locGroup, KIconView.Type.HEART, "常用地址收藏",
+                "0 处", false, this::showFavoritesSheet);
+        body.addView(locGroup, new LinearLayout.LayoutParams(-1, -2));
 
-        favCountBadgeView = addFeatureCard(
-                body,
-                KIconView.Type.HEART_FILLED,
-                dark ? 0xFF2B2435 : 0xFFFFF0ED,
-                dark ? 0xFFF4A386 : UiKit.ROSE,
-                "常用地址收藏",
-                "管理常去的常用地点与收藏坐标",
-                "去添加",
-                this::showFavoritesSheet);
+        // Section 2: 备份与同步
+        addSectionHeader(body, "备份与同步", true);
+        LinearLayout backupGroup = createGroupContainer(dark);
+        localBackupValueView = addGroupRow(backupGroup, KIconView.Type.FOLDER, "本地备份",
+                "导出 / 恢复", true, this::showLocalBackupSheet);
+        webdavValueView = addGroupRow(backupGroup, KIconView.Type.CLOUD, "WebDAV 云备份",
+                "未配置", false, this::showWebDavSheet);
+        body.addView(backupGroup, new LinearLayout.LayoutParams(-1, -2));
 
-        // Section 2: 数据备份与同步
-        addSectionHeader(body, "数据备份与同步", true);
-
-        localBackupBadgeView = addFeatureCard(
-                body,
-                KIconView.Type.FOLDER,
-                dark ? 0xFF2A2721 : 0xFFFFF5E6,
-                UiKit.AMBER_GLOW,
-                "本地备份与恢复",
-                "导出各应用定位配置与收藏地址到本地 JSON 文件",
-                "导入 / 导出",
-                this::showLocalBackupSheet);
-
-        TextView[] davRefs = addFeatureCardWithDescRef(
-                body,
-                KIconView.Type.CLOUD,
-                dark ? 0xFF1F2B34 : 0xFFEAF4FF,
-                dark ? 0xFF8CC7F7 : 0xFF2E7AD1,
-                "WebDAV 云备份",
-                "支持坚果云、Alist、群晖 NAS 一键云端同步",
-                "去配置",
-                this::showWebDavSheet);
-        webdavDescView = davRefs[0];
-        webdavBadgeView = davRefs[1];
-
-        // Section 3: 消息与运行守护
-        addSectionHeader(body, "消息与运行守护", true);
-
-        notifyBadgeView = addFeatureCard(
-                body,
-                KIconView.Type.BELL,
-                dark ? 0xFF33252C : 0xFFFFEFEA,
-                UiKit.ROSE_DARK,
-                "消息通知与红点",
-                "仅在空间内软件收到新消息时弹出提醒并亮红点",
-                "已开启",
-                this::openNotificationSettings);
-
-        batteryBadgeView = addFeatureCard(
-                body,
-                KIconView.Type.SHIELD,
-                dark ? 0xFF1F2B2D : 0xFFE9F8F4,
-                dark ? 0xFF8CD4C4 : 0xFF1F9A7E,
-                "后台常驻防掉线",
-                "忽略系统电池限制，稳定接收空间内消息",
-                "检查中",
-                this::requestBatteryWhitelist);
-
-        addFeatureCard(
-                body,
-                KIconView.Type.REFRESH,
-                dark ? 0xFF242636 : 0xFFF0F2FA,
-                dark ? 0xFFB5B9E2 : 0xFF5A6294,
-                "清理空间后台",
-                "一键结束所有后台运行中的分身进程",
-                "释放内存",
-                () -> {
+        // Section 3: 通知与运行
+        addSectionHeader(body, "通知与运行", true);
+        LinearLayout runtimeGroup = createGroupContainer(dark);
+        notifyValueView = addGroupRow(runtimeGroup, KIconView.Type.BELL, "消息通知与红点",
+                "仅新消息", true, this::openNotificationSettings);
+        batteryValueView = addGroupRow(runtimeGroup, KIconView.Type.SHIELD, "后台常驻防掉线",
+                "检查中", true, this::requestBatteryWhitelist);
+        addGroupRow(runtimeGroup, KIconView.Type.REFRESH, "清理空间后台",
+                "释放内存", false, () -> {
                     if (VirtualCore.get().isStartup()) {
                         VirtualCore.get().killAllApps();
                         Toast.makeText(this, "已清理空间内后台进程", Toast.LENGTH_SHORT).show();
                     }
                 });
+        body.addView(runtimeGroup, new LinearLayout.LayoutParams(-1, -2));
 
         // Section 4: 关于与更新
         addSectionHeader(body, "关于与更新", true);
-
-        TextView[] updateRefs = addFeatureCardWithDescRef(
-                body,
-                KIconView.Type.DOWNLOAD,
-                dark ? 0xFF33242B : 0xFFFFEFEA,
-                UiKit.ROSE_DARK,
-                "检查更新",
-                "当前版本 v" + BuildConfig.VERSION_NAME + "，弹窗检查并本地下载",
-                "检查更新",
+        LinearLayout aboutGroup = createGroupContainer(dark);
+        updateValueView = addGroupRow(aboutGroup, KIconView.Type.DOWNLOAD, "检查更新",
+                "v" + BuildConfig.VERSION_NAME, true,
                 () -> UpdateDialogHelper.showCheckUpdateDialog(this, null));
-        updateDescView = updateRefs[0];
-        updateBadgeView = updateRefs[1];
-
-        addFeatureCard(
-                body,
-                KIconView.Type.HISTORY,
-                dark ? 0xFF252A3D : 0xFFEAEEF9,
-                dark ? 0xFFB8C6FF : 0xFF3E56C4,
-                "更新历史",
-                "查看版本更新日志与 GitHub 开源仓库",
-                "GitHub",
+        addGroupRowWithTrailingIcon(aboutGroup, KIconView.Type.HISTORY, "更新历史",
+                KIconView.Type.GITHUB, true,
                 () -> startActivity(new Intent(this, UpdateHistoryActivity.class)));
+        addGroupRow(aboutGroup, KIconView.Type.INFO, "使用说明",
+                "", false, () -> UsageGuideSheet.show(this, false, null));
+        body.addView(aboutGroup, new LinearLayout.LayoutParams(-1, -2));
 
-        addFeatureCard(
-                body,
-                KIconView.Type.INFO,
-                dark ? 0xFF2B2624 : 0xFFFFF4E8,
-                UiKit.AMBER_GLOW,
-                "使用说明",
-                "首次登录、防互踢与消息红点要点",
-                "查看",
-                () -> UsageGuideSheet.show(this, false, null));
+        // Subtle Brand Footer with clickable GitHub Octocat Icon
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.CENTER);
+        footer.setPadding(dp(12), dp(22), dp(12), dp(6));
+
+        TextView footVer = new TextView(this);
+        footVer.setText("空叶定位 · v" + BuildConfig.VERSION_NAME);
+        footVer.setTextSize(12f);
+        footVer.setTextColor(UiKit.TEXT_3);
+        footer.addView(footVer);
+
+        View footDot = new View(this);
+        footDot.setBackground(UiKit.squircle(UiKit.TEXT_3, dp(2)));
+        LinearLayout.LayoutParams fdLp = new LinearLayout.LayoutParams(dp(3), dp(3));
+        fdLp.leftMargin = dp(10);
+        fdLp.rightMargin = dp(10);
+        footer.addView(footDot, fdLp);
+
+        LinearLayout footGh = new LinearLayout(this);
+        footGh.setOrientation(LinearLayout.HORIZONTAL);
+        footGh.setGravity(Gravity.CENTER_VERTICAL);
+        footGh.setContentDescription("GitHub 仓库");
+        footGh.setPadding(dp(6), dp(4), dp(6), dp(4));
+        KIconView footGhIco = new KIconView(this, KIconView.Type.GITHUB, UiKit.TEXT_2);
+        footGh.addView(footGhIco, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        UiKit.bindPressScale(footGh, 0.90f, () ->
+                AppUpdateManager.openUrl(this, AppUpdateManager.REPO_URL), null);
+        footer.addView(footGh);
+
+        body.addView(footer, new LinearLayout.LayoutParams(-1, -2));
 
         setContentView(root);
         refreshValues();
@@ -272,18 +222,154 @@ public final class KongyeSettingsActivity extends Activity {
         });
     }
 
+    private View buildThemeSegmentedControl(boolean dark) {
+        int curMode = UiKit.getThemeMode(this);
+        LinearLayout track = new LinearLayout(this);
+        track.setOrientation(LinearLayout.HORIZONTAL);
+        track.setPadding(dp(4), dp(4), dp(4), dp(4));
+        int trackBg = dark ? 0xFF1A1D28 : 0xFFF2F4F8;
+        track.setBackground(UiKit.squircle(trackBg, dp(16)));
+
+        addThemeSegment(track, KIconView.Type.MOON, "暗色", UiKit.MODE_DARK, curMode == UiKit.MODE_DARK, dark);
+        addThemeSegment(track, KIconView.Type.SUN, "亮色", UiKit.MODE_LIGHT, curMode == UiKit.MODE_LIGHT, dark);
+        addThemeSegment(track, KIconView.Type.SPARK, "跟随系统", UiKit.MODE_SYSTEM, curMode == UiKit.MODE_SYSTEM, dark);
+        return track;
+    }
+
+    private void addThemeSegment(LinearLayout track, KIconView.Type icon, String label,
+                                 final int mode, boolean selected, boolean dark) {
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setGravity(Gravity.CENTER);
+        seg.setPadding(dp(8), dp(11), dp(8), dp(11));
+
+        if (selected) {
+            int activeBg = dark ? 0xFF282D3F : 0xFFFFFFFF;
+            int activeBorder = dark ? 0xFF394058 : 0xFFE5E8F0;
+            seg.setBackground(UiKit.squircleBorder(activeBg, activeBorder, 1f, dp(12.5f)));
+            if (!dark) {
+                UiKit.applySoftShadow(seg, dp(12.5f), dp(2));
+            }
+        }
+
+        int icoTint;
+        if (selected) {
+            if (mode == UiKit.MODE_LIGHT) icoTint = 0xFFE68A2E;
+            else if (mode == UiKit.MODE_DARK) icoTint = dark ? 0xFFFFDF9E : UiKit.INK;
+            else icoTint = UiKit.ROSE;
+        } else {
+            icoTint = UiKit.TEXT_2;
+        }
+        KIconView ico = new KIconView(this, icon, icoTint);
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(15), dp(15));
+        iLp.rightMargin = dp(6);
+        seg.addView(ico, iLp);
+
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextSize(13.5f);
+        tv.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+        tv.setTextColor(selected ? UiKit.INK : UiKit.TEXT_2);
+        seg.addView(tv);
+
+        UiKit.bindPressScale(seg, 0.96f, () -> {
+            if (UiKit.getThemeMode(this) != mode) {
+                applyThemeChoice(mode);
+            }
+        }, null);
+        track.addView(seg, new LinearLayout.LayoutParams(0, -2, 1f));
+    }
+
+    private LinearLayout createGroupContainer(boolean dark) {
+        LinearLayout group = new LinearLayout(this);
+        group.setOrientation(LinearLayout.VERTICAL);
+        int groupBg = dark ? 0xFF1B1E2A : 0xFFF7F8FA;
+        int groupBorder = dark ? 0xFF282D3E : 0xFFECEFF5;
+        group.setBackground(UiKit.squircleBorder(groupBg, groupBorder, 0.8f, dp(18)));
+        return group;
+    }
+
     private void addSectionHeader(LinearLayout parent, String text, boolean topMargin) {
         TextView label = new TextView(this);
         label.setText(text);
-        label.setTextSize(12.5f);
+        label.setTextSize(12f);
         label.setTypeface(null, Typeface.BOLD);
-        label.setLetterSpacing(0.08f);
-        label.setTextColor(UiKit.TEXT_2);
+        label.setLetterSpacing(0.06f);
+        label.setTextColor(UiKit.TEXT_3);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        if (topMargin) lp.topMargin = dp(18);
-        lp.bottomMargin = dp(10);
-        lp.leftMargin = dp(4);
+        if (topMargin) lp.topMargin = dp(20);
+        lp.bottomMargin = dp(8);
+        lp.leftMargin = dp(6);
         parent.addView(label, lp);
+    }
+
+    private TextView addGroupRow(LinearLayout group, KIconView.Type icon, String title,
+                                 String initialValue, boolean showDivider, Runnable onClick) {
+        return addGroupRowInternal(group, icon, title, initialValue, null, showDivider, onClick);
+    }
+
+    private void addGroupRowWithTrailingIcon(LinearLayout group, KIconView.Type icon, String title,
+                                             KIconView.Type trailingIcon, boolean showDivider, Runnable onClick) {
+        addGroupRowInternal(group, icon, title, "", trailingIcon, showDivider, onClick);
+    }
+
+    private TextView addGroupRowInternal(LinearLayout group, KIconView.Type icon, String title,
+                                         String initialValue, KIconView.Type trailingIcon,
+                                         boolean showDivider, Runnable onClick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(14.5f), dp(14), dp(14.5f));
+
+        KIconView ico = new KIconView(this, icon, UiKit.isDark() ? 0xFFDAD5CE : 0xFF3E4350);
+        ico.setStrokeWidthDp(1.9f);
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(19), dp(19));
+        iLp.rightMargin = dp(14);
+        row.addView(ico, iLp);
+
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextSize(15f);
+        tv.setTextColor(UiKit.INK);
+        row.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView valView = new TextView(this);
+        valView.setText(initialValue != null ? initialValue : "");
+        valView.setTextSize(13f);
+        valView.setTextColor(UiKit.TEXT_2);
+        valView.setMaxWidth(dp(145));
+        valView.setSingleLine(true);
+        valView.setEllipsize(TextUtils.TruncateAt.END);
+        valView.setVisibility(TextUtils.isEmpty(initialValue) ? View.GONE : View.VISIBLE);
+        LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(-2, -2);
+        vLp.leftMargin = dp(8);
+        row.addView(valView, vLp);
+
+        if (trailingIcon != null) {
+            KIconView tIco = new KIconView(this, trailingIcon, UiKit.TEXT_2);
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(dp(17), dp(17));
+            tLp.leftMargin = dp(8);
+            row.addView(tIco, tLp);
+        }
+
+        KIconView chev = new KIconView(this, KIconView.Type.CHEVRON_RIGHT, UiKit.TEXT_3);
+        chev.setStrokeWidthDp(1.8f);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        cLp.leftMargin = dp(6);
+        row.addView(chev, cLp);
+
+        UiKit.bindPressScale(row, 0.985f, onClick, null);
+        group.addView(row, new LinearLayout.LayoutParams(-1, -2));
+
+        if (showDivider) {
+            View div = new View(this);
+            div.setBackgroundColor(UiKit.isDark() ? 0xFF262A3A : 0xFFEAEDF4);
+            LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(0.6f)));
+            dLp.leftMargin = dp(49);
+            dLp.rightMargin = dp(14);
+            group.addView(div, dLp);
+        }
+        return valView;
     }
 
     @Override
@@ -292,133 +378,73 @@ public final class KongyeSettingsActivity extends Activity {
         refreshValues();
     }
 
-    private TextView addFeatureCard(LinearLayout parent, KIconView.Type icon, int iconBg, int iconTint,
-                                    String title, String desc, String pillLabel, Runnable onClick) {
-        return addFeatureCardWithDescRef(parent, icon, iconBg, iconTint, title, desc, pillLabel, onClick)[1];
-    }
-
-    private TextView[] addFeatureCardWithDescRef(LinearLayout parent, KIconView.Type icon, int iconBg, int iconTint,
-                                                 String title, String desc, String pillLabel, Runnable onClick) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(15), dp(14), dp(14), dp(14));
-        card.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(18)));
-
-        FrameLayout icoBox = new FrameLayout(this);
-        icoBox.setBackground(UiKit.squircle(iconBg, dp(12)));
-        KIconView ico = new KIconView(this, icon, iconTint);
-        icoBox.addView(ico, new FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER));
-        LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(dp(40), dp(40));
-        ibLp.rightMargin = dp(13);
-        card.addView(icoBox, ibLp);
-
-        LinearLayout textCol = new LinearLayout(this);
-        textCol.setOrientation(LinearLayout.VERTICAL);
-
-        TextView tv = new TextView(this);
-        tv.setText(title);
-        tv.setTextSize(15f);
-        tv.setTypeface(null, Typeface.BOLD);
-        tv.setTextColor(UiKit.INK);
-        textCol.addView(tv);
-
-        TextView dv = new TextView(this);
-        dv.setText(desc);
-        dv.setTextSize(11.5f);
-        dv.setTextColor(UiKit.TEXT_2);
-        dv.setMaxLines(1);
-        dv.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(-1, -2);
-        dLp.topMargin = dp(2);
-        textCol.addView(dv, dLp);
-
-        card.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1f));
-
-        TextView badge = new TextView(this);
-        badge.setText(pillLabel);
-        badge.setTextSize(11.5f);
-        badge.setTypeface(null, Typeface.BOLD);
-        badge.setTextColor(UiKit.TEXT_2);
-        badge.setMaxWidth(dp(116));
-        badge.setSingleLine(true);
-        badge.setEllipsize(TextUtils.TruncateAt.END);
-        badge.setPadding(dp(9), dp(4.5f), dp(9), dp(4.5f));
-        badge.setBackground(UiKit.squircle(UiKit.CHIP, dp(9)));
-        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(-2, -2);
-        bLp.leftMargin = dp(8);
-        card.addView(badge, bLp);
-
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(-1, -2);
-        cLp.bottomMargin = dp(10);
-        parent.addView(card, cLp);
-
-        UiKit.bindPressScale(card, 0.97f, onClick, null);
-        return new TextView[]{dv, badge};
-    }
-
     private void refreshValues() {
-        themeModeBadgeView.setText(UiKit.getThemeModeLabel(this));
-        themeModeBadgeView.setTextColor(UiKit.ROSE_DARK);
-
         AppLocationStore.LocationConfig globalCfg = AppLocationStore.getGlobalConfig(this);
         if (globalCfg.mode == AppLocationStore.MODE_GLOBAL && globalCfg.point != null) {
             String label = !globalCfg.name.isEmpty() ? globalCfg.name : globalCfg.point.formatShort();
-            defaultLocDescView.setText("当前：" + label);
-            defaultLocBadgeView.setText("修改");
-            defaultLocBadgeView.setTextColor(UiKit.ROSE_DARK);
+            defaultLocValueView.setText(label);
+            defaultLocValueView.setTextColor(UiKit.ROSE_DARK);
+            defaultLocValueView.setVisibility(View.VISIBLE);
         } else {
-            defaultLocDescView.setText("新添加的应用默认使用此位置");
-            defaultLocBadgeView.setText("去设置");
-            defaultLocBadgeView.setTextColor(UiKit.TEXT_2);
+            defaultLocValueView.setText("未设置");
+            defaultLocValueView.setTextColor(UiKit.TEXT_3);
+            defaultLocValueView.setVisibility(View.VISIBLE);
         }
 
         int favCount = AppLocationStore.getFavorites(this).size();
-        favCountBadgeView.setText(favCount > 0 ? ("已存 " + favCount + " 处") : "去添加");
-        favCountBadgeView.setTextColor(favCount > 0 ? UiKit.ROSE_DARK : UiKit.TEXT_2);
+        favCountValueView.setText(favCount > 0 ? (favCount + " 处") : "未添加");
+        favCountValueView.setTextColor(favCount > 0 ? UiKit.TEXT_2 : UiKit.TEXT_3);
+        favCountValueView.setVisibility(View.VISIBLE);
 
         String lastLocal = BackupManager.getLastLocalBackupStatus(this);
-        localBackupBadgeView.setText(lastLocal.isEmpty() ? "导入 / 导出" : lastLocal);
-        localBackupBadgeView.setTextColor(lastLocal.isEmpty() ? UiKit.TEXT_2 : UiKit.ROSE_DARK);
+        localBackupValueView.setText(lastLocal.isEmpty() ? "导出 / 恢复" : lastLocal);
+        localBackupValueView.setTextColor(lastLocal.isEmpty() ? UiKit.TEXT_3 : UiKit.TEXT_2);
+        localBackupValueView.setVisibility(View.VISIBLE);
 
         BackupManager.WebDavConfig dav = BackupManager.getWebDavConfig(this);
         String lastDav = BackupManager.getLastWebDavSyncStatus(this);
         if (dav.isConfigured()) {
-            webdavDescView.setText("服务器：" + dav.serverUrl);
-            webdavBadgeView.setText(lastDav.isEmpty() ? "已配置" : lastDav);
-            webdavBadgeView.setTextColor(UiKit.ROSE_DARK);
+            webdavValueView.setText(lastDav.isEmpty() ? "已配置" : lastDav);
+            webdavValueView.setTextColor(UiKit.isDark() ? 0xFF8CD4C4 : 0xFF1F9A7E);
         } else {
-            webdavDescView.setText("支持坚果云、Alist、群晖 NAS 一键云端同步");
-            webdavBadgeView.setText("去配置");
-            webdavBadgeView.setTextColor(UiKit.TEXT_2);
+            webdavValueView.setText("未配置");
+            webdavValueView.setTextColor(UiKit.TEXT_3);
         }
+        webdavValueView.setVisibility(View.VISIBLE);
 
         boolean notifyOk = areNotificationsAllowed();
-        notifyBadgeView.setText(notifyOk ? "仅新消息" : "去开启");
-        notifyBadgeView.setTextColor(notifyOk ? UiKit.TEXT_2 : UiKit.ROSE_DARK);
+        notifyValueView.setText(notifyOk ? "仅新消息" : "去开启");
+        notifyValueView.setTextColor(notifyOk ? UiKit.TEXT_2 : UiKit.ROSE_DARK);
+        notifyValueView.setVisibility(View.VISIBLE);
 
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
-        batteryBadgeView.setText(ignoring ? "已保活" : "去开启");
-        batteryBadgeView.setTextColor(ignoring ? (UiKit.isDark() ? 0xFF8CD4C4 : 0xFF1F9A7E) : UiKit.ROSE_DARK);
+        batteryValueView.setText(ignoring ? "已保活" : "去开启");
+        batteryValueView.setTextColor(ignoring ? (UiKit.isDark() ? 0xFF8CD4C4 : 0xFF1F9A7E) : UiKit.ROSE_DARK);
+        batteryValueView.setVisibility(View.VISIBLE);
 
         refreshUpdateCard();
     }
 
     private void refreshUpdateCard() {
-        if (updateBadgeView == null || updateDescView == null) return;
+        if (updateValueView == null) return;
         AppUpdateManager.ReleaseInfo cached = AppUpdateManager.getCachedLatest(this);
         if (cached != null && cached.isNewerThanCurrent()) {
-            updateDescView.setText("发现新版本 v" + cached.versionName + "，点击弹窗本地下载");
-            updateBadgeView.setText("有新版 v" + cached.versionName);
-            updateBadgeView.setTextColor(0xFFFAF4EC);
-            updateBadgeView.setBackground(UiKit.squircle(UiKit.ROSE, dp(9)));
+            updateValueView.setText("有新版 v" + cached.versionName);
+            updateValueView.setTextSize(11.5f);
+            updateValueView.setTypeface(null, Typeface.BOLD);
+            updateValueView.setTextColor(0xFFFAF4EC);
+            updateValueView.setPadding(dp(9), dp(3.5f), dp(9), dp(3.5f));
+            updateValueView.setBackground(UiKit.squircle(UiKit.ROSE, dp(9)));
         } else {
-            updateDescView.setText("当前版本 v" + BuildConfig.VERSION_NAME + "，支持本地进度条下载");
-            updateBadgeView.setText("检查更新");
-            updateBadgeView.setTextColor(UiKit.TEXT_2);
-            updateBadgeView.setBackground(UiKit.squircle(UiKit.CHIP, dp(9)));
+            updateValueView.setText("v" + BuildConfig.VERSION_NAME);
+            updateValueView.setTextSize(13f);
+            updateValueView.setTypeface(null, Typeface.NORMAL);
+            updateValueView.setTextColor(UiKit.TEXT_3);
+            updateValueView.setPadding(0, 0, 0, 0);
+            updateValueView.setBackground(null);
         }
+        updateValueView.setVisibility(View.VISIBLE);
     }
 
     private void showThemeModeSheet() {

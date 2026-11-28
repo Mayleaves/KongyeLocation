@@ -406,6 +406,11 @@ public final class AppUpdateManager {
     public static List<ReleaseInfo> getBuiltInHistory() {
         List<ReleaseInfo> list = new ArrayList<>();
         list.add(new ReleaseInfo(
+                "v0.9.11", "0.9.11", "空叶定位 0.9.11",
+                "• 极简重构设置界面：分组圆角卡片 + 顶部三段式日夜切换器 + 极简线性图标，视觉更清爽统一\n"
+                        + "• 全站 GitHub 入口升级为矢量 Octocat 图标标识",
+                "2026-11-28", REPO_URL + "/releases/tag/v0.9.11", "", "", 0L, false));
+        list.add(new ReleaseInfo(
                 "v0.9.10", "0.9.10", "空叶定位 0.9.10",
                 "• 「更新历史」升级为独立全屏页面，顶部固定搜索栏与 GitHub 入口，底部固定分页翻页条\n"
                         + "• 本地备份与 WebDAV 云备份支持删除备份文件与清除云端配置",
