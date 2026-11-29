@@ -836,8 +836,11 @@ class MethodProxies {
         @Override
         public Object call(Object who, Method method, Object... args) throws Throwable {
             IBinder token = (IBinder) args[0];
-            Intent service = (Intent) args[1];
-            boolean doRebind = (boolean) args[2];
+            if (!VActivityManager.get().isVAServiceToken(token)) return method.invoke(who, args);
+            boolean modern = Build.VERSION.SDK_INT >= 37 && args[1] instanceof IBinder;
+            Intent service = modern ? com.lody.virtual.helper.compat.ServiceLifecycleDispatcher.bindingIntent((IBinder)args[1]) : (Intent) args[1];
+            boolean doRebind = modern || (boolean) args[2];
+            if (service == null) throw new IllegalStateException("Unknown virtual service binding token");
             VActivityManager.get().unbindFinished(token, service, doRebind);
             return 0;
         }
@@ -1044,7 +1047,9 @@ class MethodProxies {
             if (!VActivityManager.get().isVAServiceToken(token)) {
                 return method.invoke(who, args);
             }
-            Intent intent = (Intent) args[1];
+            Intent intent = args[1] instanceof Intent ? (Intent)args[1]
+                    : com.lody.virtual.helper.compat.ServiceLifecycleDispatcher.bindingIntent((IBinder)args[1]);
+            if (intent == null) throw new IllegalStateException("Unknown virtual service binding token");
             IBinder service = (IBinder) args[2];
             VActivityManager.get().publishService(token, intent, service);
             return 0;
@@ -1860,6 +1865,8 @@ class MethodProxies {
             int startId = (int) args[2];
             int res = (int) args[3];
             VActivityManager.get().serviceDoneExecuting(token, type, startId, res);
+            if (type == com.lody.virtual.helper.compat.ActivityManagerCompat.SERVICE_DONE_EXECUTING_STOP)
+                com.lody.virtual.helper.compat.ServiceLifecycleDispatcher.clearService(token);
             return 0;
         }
 

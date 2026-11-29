@@ -79,7 +79,9 @@ public final class LocationPickerActivity extends Activity {
     private LinearLayout favoritesRow;
     private LinearLayout resultsHeaderRow;
     private TextView resultsTitleView;
+    private LinearLayout resultsToggleButton;
     private TextView resultsToggleView;
+    private KIconView resultsToggleIcon;
     private ListView resultsListView;
     private TextView selectedTitleView;
     private LinearLayout selectedFavChip;
@@ -92,7 +94,7 @@ public final class LocationPickerActivity extends Activity {
     private final List<PlaceSearchService.PlaceItem> searchResults = new ArrayList<>();
     private SearchResultAdapter resultsAdapter;
     private int highlightedResultIndex = -1;
-    private boolean resultsExpanded = true;
+    private boolean resultsExpanded = false;
 
     private Future<?> activeSearchTask;
     private Future<?> activeReverseTask;
@@ -350,8 +352,10 @@ public final class LocationPickerActivity extends Activity {
 
         // Collapsible Search Results Drawer
         resultsHeaderRow = new LinearLayout(this);
+        resultsHeaderRow.setId(R.id.map_results_toggle);
         resultsHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
-        resultsHeaderRow.setPadding(dp(2), dp(10), dp(2), dp(4));
+        resultsHeaderRow.setMinimumHeight(dp(44));
+        resultsHeaderRow.setPadding(dp(2), dp(4), dp(2), dp(4));
         resultsHeaderRow.setVisibility(View.GONE);
 
         resultsTitleView = new TextView(this);
@@ -360,18 +364,21 @@ public final class LocationPickerActivity extends Activity {
         resultsTitleView.setTextColor(MAP_SUB);
         resultsHeaderRow.addView(resultsTitleView, new LinearLayout.LayoutParams(0, -2, 1f));
 
+        resultsToggleButton = new LinearLayout(this);
+        resultsToggleButton.setGravity(Gravity.CENTER);
+        resultsToggleButton.setPadding(dp(8), 0, dp(4), 0);
         resultsToggleView = new TextView(this);
-        resultsToggleView.setText("收起");
         resultsToggleView.setTextSize(12);
         resultsToggleView.setTypeface(null, Typeface.BOLD);
-        resultsToggleView.setTextColor(UiKit.ROSE);
-        resultsToggleView.setPadding(dp(8), dp(2), dp(4), dp(2));
-        UiKit.bindPressScale(resultsToggleView, 0.95f, () -> {
-            resultsExpanded = !resultsExpanded;
-            resultsListView.setVisibility(resultsExpanded ? View.VISIBLE : View.GONE);
-            resultsToggleView.setText(resultsExpanded ? "收起" : ("展开 " + searchResults.size()));
-        }, null);
-        resultsHeaderRow.addView(resultsToggleView);
+        resultsToggleView.setSingleLine(true);
+        resultsToggleButton.addView(resultsToggleView);
+        resultsToggleIcon = new KIconView(this, KIconView.Type.CHEVRON_DOWN, MAP_ROSE_TEXT);
+        LinearLayout.LayoutParams toggleIconLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        toggleIconLp.leftMargin = dp(4);
+        resultsToggleButton.addView(resultsToggleIcon, toggleIconLp);
+        updateResultsToggle();
+        UiKit.bindPressScale(resultsHeaderRow, 0.98f, () -> setResultsExpanded(!resultsExpanded), null);
+        resultsHeaderRow.addView(resultsToggleButton, new LinearLayout.LayoutParams(-2, dp(32)));
         bottomSheet.addView(resultsHeaderRow, new LinearLayout.LayoutParams(-1, -2));
 
         resultsListView = new ListView(this);
@@ -383,11 +390,15 @@ public final class LocationPickerActivity extends Activity {
         resultsListView.setVisibility(View.GONE);
         resultsAdapter = new SearchResultAdapter();
         resultsListView.setAdapter(resultsAdapter);
+        resultsListView.addOnLayoutChangeListener((v,l,t,r,b,oldL,oldT,oldR,oldB) -> {
+            if (r-l != oldR-oldL) updateResultsHeight();
+        });
         resultsListView.setOnItemClickListener((parent, view, position, id) -> {
             if (position < 0 || position >= searchResults.size()) return;
             selectSearchResult(position);
+            setResultsExpanded(false);
         });
-        bottomSheet.addView(resultsListView, new LinearLayout.LayoutParams(-1, dp(156)));
+        bottomSheet.addView(resultsListView, new LinearLayout.LayoutParams(-1, 0));
 
         // Selected Location Card
         LinearLayout summaryCard = new LinearLayout(this);
@@ -721,14 +732,55 @@ public final class LocationPickerActivity extends Activity {
                     return;
                 }
 
-                resultsExpanded = true;
                 resultsHeaderRow.setVisibility(View.VISIBLE);
                 resultsTitleView.setText("搜索结果 (" + searchResults.size() + ")");
-                resultsToggleView.setText("收起");
-                resultsListView.setVisibility(View.VISIBLE);
+                setResultsExpanded(false);
                 selectSearchResult(0);
             });
         });
+    }
+
+    private void setResultsExpanded(boolean expanded) {
+        resultsExpanded = expanded && !searchResults.isEmpty();
+        updateResultsHeight();
+        resultsListView.setVisibility(resultsExpanded ? View.VISIBLE : View.GONE);
+        updateResultsToggle();
+        resultsHeaderRow.setContentDescription((resultsExpanded ? "收起" : "展开") + searchResults.size() + "个搜索候选地点");
+        if (Build.VERSION.SDK_INT >= 30) {
+            resultsHeaderRow.setStateDescription(resultsExpanded ? "候选已展开" : "候选已收起");
+        }
+    }
+
+    private void updateResultsToggle() {
+        resultsToggleView.setText(resultsExpanded ? "收起候选" : "展开候选");
+        resultsToggleView.setTextColor(MAP_ROSE_TEXT);
+        resultsToggleIcon.setIcon(KIconView.Type.CHEVRON_DOWN, MAP_ROSE_TEXT);
+        resultsToggleIcon.animate().cancel();
+        if (resultsToggleIcon.isLaidOut()) {
+            resultsToggleIcon.animate().rotation(resultsExpanded ? 180f : 0f).setDuration(160).start();
+        } else {
+            resultsToggleIcon.setRotation(resultsExpanded ? 180f : 0f);
+        }
+    }
+
+    private void updateResultsHeight() {
+        if (resultsListView == null || resultsAdapter == null) return;
+        int count = Math.min(3, resultsAdapter.getCount());
+        int width = resultsListView.getWidth();
+        if (width <= 0) width = getResources().getDisplayMetrics().widthPixels - dp(36);
+        int height = resultsListView.getPaddingTop() + resultsListView.getPaddingBottom();
+        for (int i=0; i<count; i++) {
+            View row = resultsAdapter.getView(i, null, resultsListView);
+            row.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            height += row.getMeasuredHeight();
+        }
+        if (count > 1) height += (count-1) * resultsListView.getDividerHeight();
+        ViewGroup.LayoutParams params = resultsListView.getLayoutParams();
+        if (params != null && params.height != height) {
+            params.height = height;
+            resultsListView.setLayoutParams(params);
+        }
     }
 
     private void setSearchLoading(boolean loading) {

@@ -158,12 +158,16 @@ public final class ProbeActivity extends Activity {
         Button windowTest = actionButton("测试窗口事务兼容", false);
         windowTest.setOnClickListener(v -> startActivity(new Intent(this, WindowProbeActivity.class)));
         addMargin(page, windowTest, 8);
+        Button serviceTest = actionButton("测试服务绑定生命周期", false);
+        serviceTest.setOnClickListener(v -> startActivity(new Intent(this, ServiceProbeActivity.class)));
+        addMargin(page, serviceTest, 8);
 
         setContentView(root);
 
         runEnvironmentChecks();
         startLocationReads();
         if (getIntent() != null && getIntent().getBooleanExtra("post_test_notification", false)) {
+            getIntent().removeExtra("post_test_notification");
             postGuestTestNotification();
         }
     }
@@ -183,9 +187,10 @@ public final class ProbeActivity extends Activity {
                     ? new android.app.Notification.Builder(this, chId)
                     : new android.app.Notification.Builder(this);
             b.setSmallIcon(android.R.drawable.sym_def_app_icon)
-                    .setContentTitle("虚拟空间新消息")
-                    .setContentText("来自空叶定位沙盒应用的实时通知")
-                    .setNumber(2)
+                    .setContentTitle("空叶定位 · 通知转发测试")
+                    .setContentText("这是一条测试通知，15秒后自动清除")
+                    .setTimeoutAfter(15000)
+                    .setNumber(1)
                     .setAutoCancel(true);
             nm.notify("chat", 1001, b.build());
             android.util.Log.i("KongyeProbe", "GUEST_NOTIFICATION_POSTED=OK");

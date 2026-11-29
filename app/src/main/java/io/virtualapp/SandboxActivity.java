@@ -581,6 +581,7 @@ public class SandboxActivity extends Activity {
             if (runInitialHousekeeping) {
                 try {
                     DaemonService.purgeLegacyDaemonNotification(appCtx);
+                    UnreadBadgeHelper.clearNotificationsForApp(appCtx, PROBE_PKG, 0);
                 } catch (Throwable ignored) {
                 }
             }

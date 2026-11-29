@@ -185,6 +185,27 @@ public final class VClientImpl extends IVClient.Stub {
         return ActivityThread.getApplicationThread.call(VirtualCore.mainThread());
     }
 
+    private IInterface serviceThread() {
+        if (Binder.getCallingPid() != VirtualCore.get().getSystemPid())
+            throw new SecurityException("Service lifecycle caller is not the container server");
+        return com.lody.virtual.helper.compat.ApplicationThreadCompat.asInterface(getAppThread());
+    }
+    @Override public void scheduleCreateService(IBinder token, android.content.pm.ServiceInfo info, int state) throws RemoteException {
+        com.lody.virtual.helper.compat.IApplicationThreadCompat.scheduleCreateService(serviceThread(),token,info,state);
+    }
+    @Override public void scheduleBindService(IBinder token, Intent intent, boolean rebind, int state) {
+        com.lody.virtual.helper.compat.ServiceLifecycleDispatcher.bind(serviceThread(),token,intent,rebind,state);
+    }
+    @Override public void scheduleUnbindService(IBinder token, Intent intent) {
+        com.lody.virtual.helper.compat.ServiceLifecycleDispatcher.unbind(serviceThread(),token,intent);
+    }
+    @Override public void scheduleServiceArgs(IBinder token, boolean removed, int startId, int flags, Intent intent) throws RemoteException {
+        com.lody.virtual.helper.compat.IApplicationThreadCompat.scheduleServiceArgs(serviceThread(),token,removed,startId,flags,intent);
+    }
+    @Override public void scheduleStopService(IBinder token) throws RemoteException {
+        com.lody.virtual.helper.compat.IApplicationThreadCompat.scheduleStopService(serviceThread(),token);
+    }
+
     @Override
     public IBinder getToken() {
         return token;
@@ -351,6 +372,7 @@ public final class VClientImpl extends IVClient.Stub {
         mBoundApplication.info = ContextImpl.mPackageInfo.get(context);
         mirror.android.app.ActivityThread.AppBindData.info.set(boundApp, data.info);
         VMRuntime.setTargetSdkVersion.call(VMRuntime.getRuntime.call(), data.appInfo.targetSdkVersion);
+        com.lody.virtual.helper.compat.GuestCompatibility.apply(data.appInfo);
 
         boolean conflict = SpecialComponentList.ConflictInstrumentation.isConflictingInstrumentation(packageName);
         if (!conflict) {

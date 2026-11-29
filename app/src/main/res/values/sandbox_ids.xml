@@ -1,4 +1,5 @@
 <resources>
+    <item name="map_results_toggle" type="id" />
     <item name="sandbox_latitude" type="id" />
     <item name="sandbox_longitude" type="id" />
     <item name="sandbox_import" type="id" />

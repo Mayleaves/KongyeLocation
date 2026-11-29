@@ -17,7 +17,6 @@ import com.lody.virtual.server.IBinderDelegateService;
 
 import mirror.android.app.ActivityThread;
 import mirror.android.app.ContextImpl;
-import mirror.android.app.IServiceConnectionO;
 import mirror.android.app.LoadedApk;
 
 /**
@@ -87,6 +86,22 @@ public class ServiceConnectionDelegate extends IServiceConnection.Stub {
         connected(name, service, false);
     }
 
+    @Override
+    public boolean onTransact(int code, android.os.Parcel data, android.os.Parcel reply, int flags)
+            throws RemoteException {
+        if (Build.VERSION.SDK_INT >= 37 && code == IBinder.FIRST_CALL_TRANSACTION) {
+            data.enforceInterface("android.app.IServiceConnection");
+            ComponentName name = data.readTypedObject(ComponentName.CREATOR);
+            IBinder service = data.readStrongBinder();
+            data.readStrongBinder(); // Optional framework Binder session; virtual services have none.
+            boolean dead = data.readBoolean();
+            data.enforceNoDataAvail();
+            connected(name, service, dead);
+            return true;
+        }
+        return super.onTransact(code, data, reply, flags);
+    }
+
     public void connected(ComponentName name, IBinder service, boolean dead) throws RemoteException {
         IBinderDelegateService delegateService = IBinderDelegateService.Stub.asInterface(service);
         if (delegateService != null) {
@@ -98,10 +113,6 @@ public class ServiceConnectionDelegate extends IServiceConnection.Stub {
             }
         }
 
-        if(Build.VERSION.SDK_INT>=26) {
-            IServiceConnectionO.connected.call(mConn, name, service, dead);
-        }else {
-            mConn.connected(name, service);
-        }
+        com.lody.virtual.helper.compat.ServiceConnectionCompat.connected(mConn, name, service, dead);
     }
 }

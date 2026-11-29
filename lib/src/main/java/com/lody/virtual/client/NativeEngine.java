@@ -179,12 +179,18 @@ public class NativeEngine {
     }
 
     public static int onGetCallingUid(int originUid) {
+        // Framework lifecycle Binder callbacks must retain their real trusted identity.
+        // Mapping system_server to a guest UID makes Android 17 reject ApplicationThread transactions.
+        if (originUid == 0 || originUid == Process.SYSTEM_UID) {
+            return originUid;
+        }
         int callingPid = Binder.getCallingPid();
         if (callingPid == Process.myPid()) {
             return VClientImpl.get().getBaseVUid();
         }
         if (callingPid == VirtualCore.get().getSystemPid()) {
-            return Process.SYSTEM_UID;
+            // The container server is an ordinary app process, not system_server.
+            return originUid;
         }
         int vuid = VActivityManager.get().getUidByPid(callingPid);
         if (vuid != -1) {

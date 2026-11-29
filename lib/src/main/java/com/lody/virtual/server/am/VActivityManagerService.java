@@ -66,7 +66,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
-import mirror.android.app.IServiceConnectionO;
 
 import static android.os.Process.killProcess;
 import static com.lody.virtual.os.VUserHandle.getUserId;
@@ -177,7 +176,7 @@ public class VActivityManagerService extends IActivityManager.Stub {
 
     @Override
     public int getSystemPid() {
-        return VirtualCore.get().myUid();
+        return Process.myPid();
     }
 
     @Override
@@ -335,7 +334,8 @@ public class VActivityManagerService extends IActivityManager.Stub {
             r.process = targetApp;
             r.serviceInfo = serviceInfo;
             try {
-                IApplicationThreadCompat.scheduleCreateService(appThread, r, r.serviceInfo, 0);
+                if (Build.VERSION.SDK_INT >= 37) targetApp.client.scheduleCreateService(r,r.serviceInfo,0);
+                else IApplicationThreadCompat.scheduleCreateService(appThread, r, r.serviceInfo, 0);
             } catch (RemoteException e) {
                 e.printStackTrace();
             }
@@ -347,7 +347,8 @@ public class VActivityManagerService extends IActivityManager.Stub {
             boolean taskRemoved = serviceInfo.applicationInfo != null
                     && serviceInfo.applicationInfo.targetSdkVersion < Build.VERSION_CODES.ECLAIR;
             try {
-                IApplicationThreadCompat.scheduleServiceArgs(appThread, r, taskRemoved, r.startId, 0, service);
+                if (Build.VERSION.SDK_INT >= 37) targetApp.client.scheduleServiceArgs(r,taskRemoved,r.startId,0,service);
+                else IApplicationThreadCompat.scheduleServiceArgs(appThread, r, taskRemoved, r.startId, 0, service);
             } catch (RemoteException e) {
                 e.printStackTrace();
             }
@@ -390,23 +391,23 @@ public class VActivityManagerService extends IActivityManager.Stub {
                 // Report to all of the connections that the service is no longer
                 // available.
                 try {
-                    if(Build.VERSION.SDK_INT >= 26) {
-                        IServiceConnectionO.connected.call(connection, className, null, true);
-                    } else {
-                        connection.connected(className, null);
-                    }
+                    com.lody.virtual.helper.compat.ServiceConnectionCompat.connected(connection, className, null, true);
                 } catch (RemoteException e) {
                     e.printStackTrace();
                 }
             }
             try {
-                IApplicationThreadCompat.scheduleUnbindService(r.process.appThread, r, bindRecord.intent);
+                if (Build.VERSION.SDK_INT >= 37) {
+                    if (!bindRecord.connections.isEmpty()) r.process.client.scheduleUnbindService(r,bindRecord.intent);
+                }
+                else IApplicationThreadCompat.scheduleUnbindService(r.process.appThread, r, bindRecord.intent);
             } catch (RemoteException e) {
                 e.printStackTrace();
             }
         }
         try {
-            IApplicationThreadCompat.scheduleStopService(r.process.appThread, r);
+            if (Build.VERSION.SDK_INT >= 37) r.process.client.scheduleStopService(r);
+            else IApplicationThreadCompat.scheduleStopService(r.process.appThread, r);
         } catch (RemoteException e) {
             e.printStackTrace();
         }
@@ -438,7 +439,8 @@ public class VActivityManagerService extends IActivityManager.Stub {
             if (boundRecord != null && boundRecord.binder != null && boundRecord.binder.pingBinder()) {
                 if (boundRecord.doRebind) {
                     try {
-                        IApplicationThreadCompat.scheduleBindService(r.process.appThread, r, service, true, 0);
+                        if (Build.VERSION.SDK_INT >= 37) r.process.client.scheduleBindService(r,service,true,0);
+                        else IApplicationThreadCompat.scheduleBindService(r.process.appThread, r, service, true, 0);
                     } catch (RemoteException e) {
                         e.printStackTrace();
                     }
@@ -447,7 +449,8 @@ public class VActivityManagerService extends IActivityManager.Stub {
                 connectService(connection, componentName, boundRecord, false);
             } else {
                 try {
-                    IApplicationThreadCompat.scheduleBindService(r.process.appThread, r, service, false, 0);
+                    if (Build.VERSION.SDK_INT >= 37) r.process.client.scheduleBindService(r,service,false,0);
+                    else IApplicationThreadCompat.scheduleBindService(r.process.appThread, r, service, false, 0);
                 } catch (RemoteException e) {
                     e.printStackTrace();
                 }
@@ -473,7 +476,8 @@ public class VActivityManagerService extends IActivityManager.Stub {
                 }
                 bindRecord.removeConnection(connection);
                 try {
-                    IApplicationThreadCompat.scheduleUnbindService(r.process.appThread, r, bindRecord.intent);
+                    if (Build.VERSION.SDK_INT >= 37) r.process.client.scheduleUnbindService(r,bindRecord.intent);
+                    else IApplicationThreadCompat.scheduleUnbindService(r.process.appThread, r, bindRecord.intent);
                 } catch (RemoteException e) {
                     e.printStackTrace();
                 }
@@ -481,7 +485,8 @@ public class VActivityManagerService extends IActivityManager.Stub {
 
             if (r.startId <= 0 && r.getConnectionCount() <= 0) {
                 try {
-                    IApplicationThreadCompat.scheduleStopService(r.process.appThread, r);
+                    if (Build.VERSION.SDK_INT >= 37) r.process.client.scheduleStopService(r);
+                    else IApplicationThreadCompat.scheduleStopService(r.process.appThread, r);
                 } catch (RemoteException e) {
                     e.printStackTrace();
                 }
@@ -564,11 +569,7 @@ public class VActivityManagerService extends IActivityManager.Stub {
     private void connectService(IServiceConnection conn, ComponentName component, ServiceRecord.IntentBindRecord r,boolean dead) {
         try {
             BinderDelegateService delegateService = new BinderDelegateService(component, r.binder);
-            if (Build.VERSION.SDK_INT >= 26) {
-                IServiceConnectionO.connected.call(conn, component, delegateService, dead);
-            } else {
-                conn.connected(component, delegateService);
-            }
+            com.lody.virtual.helper.compat.ServiceConnectionCompat.connected(conn, component, delegateService, dead);
         } catch (RemoteException e) {
             e.printStackTrace();
         }

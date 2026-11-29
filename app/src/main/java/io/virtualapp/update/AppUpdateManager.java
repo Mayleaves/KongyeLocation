@@ -486,6 +486,35 @@ public final class AppUpdateManager {
     public static List<ReleaseInfo> getBuiltInHistory() {
         List<ReleaseInfo> list = new ArrayList<>();
         list.add(new ReleaseInfo(
+                "v0.9.20", "0.9.20", "空叶定位 0.9.20",
+                "• 地图展开/收起候选文字字号与搜索结果标题保持一致",
+                "2026-11-29", REPO_URL + "/releases/tag/v0.9.20", "", "", 0L, false));
+        list.add(new ReleaseInfo(
+                "v0.9.19", "0.9.19", "空叶定位 0.9.19",
+                "• 地图候选切换恢复简洁文字样式，在原布局上微调字号与文字对比度\n"
+                        + "• 保留小型方向图标，并随展开/收起轻转切换",
+                "2026-11-29", REPO_URL + "/releases/tag/v0.9.19", "", "", 0L, false));
+        list.add(new ReleaseInfo(
+                "v0.9.18", "0.9.18", "空叶定位 0.9.18",
+                "• 地图候选切换改为醒目按钮，展开入口使用实色，收起状态使用浅底描边\n"
+                        + "• 放大文字与方向图标，适配亮色、暗色及无障碍状态提示",
+                "2026-11-29", REPO_URL + "/releases/tag/v0.9.18", "", "", 0L, false));
+        list.add(new ReleaseInfo(
+                "v0.9.17", "0.9.17", "空叶定位 0.9.17",
+                "• 清理遗留的诊断测试通知，普通自检不发送消息提醒\n"
+                        + "• 专门的通知转发测试明确标注测试内容，并在15秒后自动清除",
+                "2026-11-29", REPO_URL + "/releases/tag/v0.9.17", "", "", 0L, false));
+        list.add(new ReleaseInfo(
+                "v0.9.16", "0.9.16", "空叶定位 0.9.16",
+                "• 展开的地图候选区按实际行高完整展示前三条，其余结果可滚动查看\n"
+                        + "• 适配 Android 17 服务绑定令牌和空间内服务生命周期调用",
+                "2026-11-29", REPO_URL + "/releases/tag/v0.9.16", "", "", 0L, false));
+        list.add(new ReleaseInfo(
+                "v0.9.15", "0.9.15", "空叶定位 0.9.15",
+                "• 地图搜索候选默认折叠，点击整行可展开；选择地点后自动收起，为地图留出更多空间\n"
+                        + "• 修正 Android 17 空间内应用的目标版本兼容性规则与系统回调身份映射",
+                "2026-11-29", REPO_URL + "/releases/tag/v0.9.15", "", "", 0L, false));
+        list.add(new ReleaseInfo(
                 "v0.9.14", "0.9.14", "空叶定位 0.9.14",
                 "• 检查更新弹窗中的「GitHub」按钮改为「更新历史」，点击后打开应用内更新历史页面",
                 "2026-11-29", REPO_URL + "/releases/tag/v0.9.14", "", "", 0L, false));

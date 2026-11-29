@@ -133,8 +133,11 @@ public class CmdReceiver extends BroadcastReceiver {
             case "notify":
                 cmdTestNotify(context, pkg, userId);
                 break;
+            case "probe":
+                cmdProbeGuestNotify(context, false);
+                break;
             case "probe_notify":
-                cmdProbeGuestNotify(context);
+                cmdProbeGuestNotify(context, true);
                 break;
             default:
                 report(context, "ERROR: Unknown command '" + cmd + "'");
@@ -365,7 +368,7 @@ public class CmdReceiver extends BroadcastReceiver {
         }
     }
 
-    private void cmdProbeGuestNotify(Context context) {
+    private void cmdProbeGuestNotify(Context context, boolean testNotification) {
         try {
             java.io.File apk = new java.io.File(context.getCacheDir(), "probe_latest.apk");
             try (java.io.InputStream in = context.getAssets().open("probe.apk");
@@ -384,7 +387,7 @@ public class CmdReceiver extends BroadcastReceiver {
             }
             Intent launch = VirtualCore.get().getLaunchIntent("com.kongye.sandboxprobe", 0);
             if (launch != null) {
-                launch.putExtra("post_test_notification", true);
+                launch.putExtra("post_test_notification", testNotification);
                 com.lody.virtual.client.ipc.VActivityManager.get().startActivity(launch, 0);
                 Log.i(TAG, "PROBE_GUEST_LAUNCHED");
                 setResultCode(0);
