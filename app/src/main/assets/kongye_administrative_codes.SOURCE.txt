@@ -1,0 +1,7 @@
+行政区划名称与六位代码查询索引，只保留公开的名称、代码事实数据。
+来源：高德开放平台《城市编码表》，2026-01-07 版。
+文档：https://lbs.amap.com/api/android-sdk/download
+下载：https://a.amap.com/lbs/static/code_resource/AMap_adcode_citycode.zip
+整理日期：2026-11-29
+使用省/市/区完整路径区分同名区县；百度 SDK 的城市 ID 从对应应用自带的 SDK 数据读取，不与行政编码混用。
+该索引为离线回退数据，行政区划调整后需要更新。

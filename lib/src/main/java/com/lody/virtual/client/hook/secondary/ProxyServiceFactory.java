@@ -103,6 +103,7 @@ public class ProxyServiceFactory {
 			return null;
 		}
 		try {
+			BaiduLocationAdapter.repairLocalLocationClient(context, binder);
 			String description = binder.getInterfaceDescriptor();
 			ServiceFetcher fetcher = sHookSecondaryServiceMap.get(description);
 			if (fetcher != null) {

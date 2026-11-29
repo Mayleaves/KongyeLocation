@@ -72,7 +72,6 @@ import mirror.android.app.LoadedApk;
 import mirror.android.content.ContentProviderHolderOreo;
 import mirror.android.providers.Settings;
 import mirror.android.renderscript.RenderScriptCacheDir;
-import mirror.android.security.net.config.ApplicationConfig;
 import mirror.android.view.HardwareRenderer;
 import mirror.android.view.RenderScript;
 import mirror.android.view.ThreadedRenderer;
@@ -437,8 +436,7 @@ public final class VClientImpl extends IVClient.Stub {
             }
         }
 
-        if (Build.VERSION.SDK_INT >= 30)
-            ApplicationConfig.setDefaultInstance.call(new Object[] { null });
+        com.lody.virtual.helper.compat.GuestNetworkSecurity.apply(context);
         try {
             mInitialApplication = LoadedApk.makeApplication.callWithException(data.info, false, null);
             if (mInitialApplication == null) throw new IllegalStateException("Framework returned a null Application");

@@ -56,6 +56,7 @@ public final class ProbeActivity extends Activity {
     private String wifiResult = "尚未检查";
     private String cellResult = "尚未检查";
     private String cellCallbackResult = "等待回调";
+    private String networkPolicyResult = "尚未检查";
 
     private final Runnable refreshTask = new Runnable() {
         @Override
@@ -201,6 +202,20 @@ public final class ProbeActivity extends Activity {
 
     private void runEnvironmentChecks() {
         try {
+            android.security.NetworkSecurityPolicy policy = android.security.NetworkSecurityPolicy.getInstance();
+            boolean base = policy.isCleartextTrafficPermitted();
+            boolean allowed = policy.isCleartextTrafficPermitted("example.com");
+            boolean subdomain = policy.isCleartextTrafficPermitted("www.example.com");
+            boolean blocked = policy.isCleartextTrafficPermitted("blocked.invalid");
+            boolean hostOnly = policy.isCleartextTrafficPermitted("is.autonavi.com");
+            networkPolicyResult = !base && allowed && subdomain && !blocked && !hostOnly ? "PASS" : "FAIL";
+            android.util.Log.i("KongyeNetworkProbe", networkPolicyResult + " base=" + base
+                    + " allowed=" + allowed + " subdomain=" + subdomain + " blocked=" + blocked
+                    + " hostOnly=" + hostOnly);
+        } catch (RuntimeException error) {
+            networkPolicyResult = error.getClass().getSimpleName();
+        }
+        try {
             File parent = new File("/storage/emulated/0/Android/data/" + getPackageName() + "/files/container-test");
             File source = new File(parent, "temporary-source");
             File destination = new File(parent, "temporary-destination");
@@ -307,7 +322,7 @@ public final class ProbeActivity extends Activity {
         fusedText.setText("Fused 最近位置：" + safeLast("fused"));
         currentText.setText("getCurrentLocation：" + currentApiResult);
         streamText.setText("持续监听回调：" + lastStreamUpdate);
-        envText.setText("Android SDK：" + Build.VERSION.SDK_INT
+        envText.setText("Android SDK：" + Build.VERSION.SDK_INT + "\n应用独立网络策略：" + networkPolicyResult
                 + "\n存储隔离回归：" + storageResult
                 + "\nWi-Fi 状态：" + wifiResult
                 + "\n基站同步查询：" + cellResult

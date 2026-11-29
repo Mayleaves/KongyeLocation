@@ -228,8 +228,27 @@ public final class AppLocationStore {
             } else {
                 VirtualLocationManager.get().setMode(userId, pkg, VirtualLocationManager.MODE_CLOSE);
             }
+            refreshOneShotLocationClient(context, pkg, userId, cfg, global);
         } catch (Throwable ignored) {
         }
+    }
+
+    /** CloudPay keeps a one-shot SDK result after its location client has stopped. */
+    private static void refreshOneShotLocationClient(Context context, String pkg, int userId,
+                                                     LocationConfig cfg, LocationConfig global) {
+        if (!"com.unionpay".equals(pkg)) return;
+        LocationConfig effective = cfg.mode == MODE_GLOBAL ? global : cfg;
+        String revision = effective.mode == MODE_REAL || effective.point == null ? "real"
+                : effective.point.latitude + "," + effective.point.longitude + "|" + effective.address;
+        SharedPreferences p = prefs(context);
+        String key = appPrefix(pkg, userId) + "sdk_location_revision";
+        if (revision.equals(p.getString(key, ""))) return;
+        // Restart only this virtual app when its selected location changes, retaining all data.
+        // Returning to the same location must not restart an already running app on every launch.
+        if (VirtualCore.get().isAppRunning(pkg, userId)) {
+            VirtualCore.get().killApp(pkg, userId);
+        }
+        p.edit().putString(key, revision).apply();
     }
 
     public static void syncAll(Context context) {

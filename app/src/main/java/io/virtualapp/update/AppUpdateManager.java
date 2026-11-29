@@ -486,6 +486,15 @@ public final class AppUpdateManager {
     public static List<ReleaseInfo> getBuiltInHistory() {
         List<ReleaseInfo> list = new ArrayList<>();
         list.add(new ReleaseInfo(
+                "v0.9.22", "0.9.22", "空叶定位 0.9.22",
+                "• 修复云闪付首页城市未跟随所选位置的问题，补全城市与行政区划信息\n"
+                        + "• 云闪付更换位置后重新加载定位，保留账号及应用数据",
+                "2026-11-29", REPO_URL + "/releases/tag/v0.9.22", "", "", 0L, false));
+        list.add(new ReleaseInfo(
+                "v0.9.21", "0.9.21", "空叶定位 0.9.21",
+                "• 修正空间内应用沿用宿主网络策略的问题，按各应用原始配置处理网络请求",
+                "2026-11-29", REPO_URL + "/releases/tag/v0.9.21", "", "", 0L, false));
+        list.add(new ReleaseInfo(
                 "v0.9.20", "0.9.20", "空叶定位 0.9.20",
                 "• 地图展开/收起候选文字字号与搜索结果标题保持一致",
                 "2026-11-29", REPO_URL + "/releases/tag/v0.9.20", "", "", 0L, false));
