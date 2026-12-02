@@ -27,6 +27,7 @@ import android.os.Parcel;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.SystemClock;
+import android.text.TextUtils;
 
 import com.lody.virtual.client.IVClient;
 import com.lody.virtual.client.core.VirtualCore;
@@ -1127,10 +1128,17 @@ public class VActivityManagerService extends IActivityManager.Stub {
 
     @Override
     public void notifyBadgerChange(BadgerInfo info) throws RemoteException {
+        if (info == null || TextUtils.isEmpty(info.packageName)) return;
         Intent intent = new Intent(VASettings.ACTION_BADGER_CHANGE);
         intent.putExtra("userId", info.userId);
         intent.putExtra("packageName", info.packageName);
         intent.putExtra("badgerCount", info.badgerCount);
         VirtualCore.get().getContext().sendBroadcast(intent);
+        Intent sync = new Intent("com.kongye.sandbox.BADGE_CHANGED");
+        sync.setPackage(VirtualCore.get().getContext().getPackageName());
+        sync.putExtra("pkg", info.packageName);
+        sync.putExtra("userId", info.userId);
+        sync.putExtra("directCount", Math.max(0, info.badgerCount));
+        VirtualCore.get().getContext().sendBroadcast(sync);
     }
 }

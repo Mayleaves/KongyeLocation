@@ -16,6 +16,9 @@ import android.text.TextUtils;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.TreeMap;
 
 import io.virtualapp.R;
 import io.virtualapp.SandboxActivity;
@@ -40,15 +43,19 @@ public final class UnreadBadgeHelper {
         if (context == null || TextUtils.isEmpty(pkg)) return;
         SharedPreferences sp = context.getSharedPreferences(DIRECT_BADGE_PREFS, Context.MODE_PRIVATE);
         String key = appKey(pkg, userId);
-        if (count <= 0) {
-            sp.edit().remove(key).apply();
-        } else {
-            sp.edit().putInt(key, count).apply();
-        }
+        sp.edit().putInt(key, Math.max(0, count)).apply();
+    }
+
+    public static void onGuestNotificationPosted(Context context, String pkg, int userId) {
+        SharedPreferences sp = context.getSharedPreferences(DIRECT_BADGE_PREFS, Context.MODE_PRIVATE);
+        String key = appKey(pkg, userId);
+        // A read-all report belongs to the previous batch, not a newly arriving message.
+        if (sp.contains(key) && sp.getInt(key, -1) == 0) sp.edit().remove(key).apply();
     }
 
     public static Map<String, Integer> queryActiveCounts(Context context) {
         Map<String, Integer> counts = new HashMap<>();
+        Map<String, Integer> summaries = new HashMap<>();
         if (context == null) return counts;
 
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -63,8 +70,7 @@ public final class UnreadBadgeHelper {
                     if (sbn == null || sbn.getId() == CARRIER_NOTIFICATION_ID) continue;
                     Notification n = sbn.getNotification();
                     if (n == null) continue;
-                    if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0
-                            || (n.flags & Notification.FLAG_FOREGROUND_SERVICE) != 0) {
+                    if ((n.flags & Notification.FLAG_FOREGROUND_SERVICE) != 0) {
                         continue;
                     }
                     if ((n.flags & Notification.FLAG_ONGOING_EVENT) != 0
@@ -99,12 +105,22 @@ public final class UnreadBadgeHelper {
                         continue;
                     }
 
-                    int num = Math.max(1, n.number);
+                    int num = com.lody.virtual.helper.compat.NotificationMessageCount.get(n);
                     String key = appKey(guestPkg, userId);
+                    if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
+                        Integer previous = summaries.get(key);
+                        summaries.put(key, Math.max(previous == null ? 0 : previous, num));
+                        continue;
+                    }
                     Integer prev = counts.get(key);
                     counts.put(key, (prev != null ? prev : 0) + num);
                 }
             }
+        }
+
+        for (Map.Entry<String, Integer> entry : summaries.entrySet()) {
+            Integer childCount = counts.get(entry.getKey());
+            counts.put(entry.getKey(), Math.max(childCount == null ? 0 : childCount, entry.getValue()));
         }
 
         // Merge direct badge counts reported by guest apps via OEM badge providers
@@ -114,10 +130,9 @@ public final class UnreadBadgeHelper {
             for (Map.Entry<String, ?> entry : allDirect.entrySet()) {
                 if (entry.getValue() instanceof Integer) {
                     int directVal = (Integer) entry.getValue();
-                    if (directVal > 0) {
-                        Integer sbnVal = counts.get(entry.getKey());
-                        counts.put(entry.getKey(), Math.max(sbnVal != null ? sbnVal : 0, directVal));
-                    }
+                    // Explicit app unread reports include partial reads and read-all (zero).
+                    if (directVal > 0) counts.put(entry.getKey(), directVal);
+                    else counts.remove(entry.getKey());
                 }
             }
         }
@@ -138,17 +153,20 @@ public final class UnreadBadgeHelper {
         }
         ComponentName launcherComp = UiKit.getActiveLauncherComponent(context);
 
+        syncGuestNotificationLabels(context, counts);
         // 1. Ensure ColorOS / Android 12-16 native notification-dot has a badgeable SBN when total > 0
-        syncBadgeCarrierNotification(context, total);
+        syncBadgeCarrierNotification(context, counts);
 
         // 2. Sony Xperia Home Launcher badge
         try {
-            Intent sony = new Intent("com.sonyericsson.home.action.UPDATE_BADGE");
-            sony.putExtra("com.sonyericsson.home.intent.extra.badge.ACTIVITY_NAME", launcherComp.getClassName());
-            sony.putExtra("com.sonyericsson.home.intent.extra.badge.SHOW_MESSAGE", total > 0);
-            sony.putExtra("com.sonyericsson.home.intent.extra.badge.MESSAGE", String.valueOf(total));
-            sony.putExtra("com.sonyericsson.home.intent.extra.badge.PACKAGE_NAME", context.getPackageName());
-            context.sendBroadcast(sony);
+            if (!SonyLauncherBadge.publish(context, launcherComp, total)) {
+                Intent sony = new Intent("com.sonyericsson.home.action.UPDATE_BADGE");
+                sony.putExtra("com.sonyericsson.home.intent.extra.badge.ACTIVITY_NAME", launcherComp.getClassName());
+                sony.putExtra("com.sonyericsson.home.intent.extra.badge.SHOW_MESSAGE", total > 0);
+                sony.putExtra("com.sonyericsson.home.intent.extra.badge.MESSAGE", String.valueOf(total));
+                sony.putExtra("com.sonyericsson.home.intent.extra.badge.PACKAGE_NAME", context.getPackageName());
+                context.sendBroadcast(sony);
+            }
         } catch (Throwable ignored) {
         }
 
@@ -175,11 +193,15 @@ public final class UnreadBadgeHelper {
         }
     }
 
-    private static void syncBadgeCarrierNotification(Context context, int totalUnread) {
+    private static void syncBadgeCarrierNotification(Context context, Map<String, Integer> counts) {
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         try {
-            if (totalUnread <= 0) {
+            Map<String, Integer> fallback = new TreeMap<>();
+            if (counts != null) for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+                if (entry.getValue() != null && entry.getValue() > 0) fallback.put(entry.getKey(), entry.getValue());
+            }
+            if (fallback.isEmpty()) {
                 nm.cancel(CARRIER_NOTIFICATION_ID);
                 return;
             }
@@ -190,15 +212,33 @@ public final class UnreadBadgeHelper {
                     if (sbn == null || sbn.getId() == CARRIER_NOTIFICATION_ID) continue;
                     Notification n = sbn.getNotification();
                     if (n != null && n.extras != null && n.extras.containsKey("kongye.guest.pkg")) {
-                        // A real guest message notification is already driving the desktop red dot!
-                        nm.cancel(CARRIER_NOTIFICATION_ID);
-                        return;
+                        if ((n.flags & (Notification.FLAG_FOREGROUND_SERVICE | Notification.FLAG_ONGOING_EVENT)) == 0) {
+                            fallback.remove(appKey(n.extras.getString("kongye.guest.pkg"),
+                                    n.extras.getInt("kongye.guest.userId", 0)));
+                        }
                     }
                 }
             }
 
+            if (fallback.isEmpty()) {
+                nm.cancel(CARRIER_NOTIFICATION_ID);
+                return;
+            }
+            int totalUnread = 0;
+            List<String> lines = new ArrayList<>();
+            for (Map.Entry<String, Integer> entry : fallback.entrySet()) {
+                totalUnread += entry.getValue();
+                String key = entry.getKey();
+                int separator = key.indexOf('|');
+                String pkg = separator >= 0 ? key.substring(separator + 1) : key;
+                String label = appLabel(context, pkg);
+                if (separator > 0 && !"0".equals(key.substring(0, separator)))
+                    label += "（分身 " + key.substring(0, separator) + "）";
+                lines.add(label + " · " + entry.getValue() + " 条未读消息");
+            }
+
             // Guest app reported unread messages silently via direct badge API without a status-bar SBN:
-            // post a quiet, auto-cancelable summary notification so ColorOS 16 lights up the desktop red dot!
+            // Keep a quiet summary until the app reports that its messages have been read.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 NotificationChannel ch = nm.getNotificationChannel(CARRIER_CHANNEL_ID);
                 if (ch == null) {
@@ -221,17 +261,66 @@ public final class UnreadBadgeHelper {
                     ? new Notification.Builder(context, CARRIER_CHANNEL_ID)
                     : new Notification.Builder(context);
             builder.setSmallIcon(context.getApplicationInfo().icon)
-                    .setContentTitle("收到 " + totalUnread + " 条未读消息")
-                    .setContentText("点击进入空叶定位查看")
+                    .setContentTitle(lines.size() == 1 ? lines.get(0)
+                            : lines.size() + " 个应用 · " + totalUnread + " 条未读消息")
+                    .setContentText(TextUtils.join("；", lines))
                     .setNumber(totalUnread)
-                    .setAutoCancel(true)
+                    .setOnlyAlertOnce(true)
+                    .setAutoCancel(false)
                     .setContentIntent(pi);
+            if (lines.size() > 1) {
+                Notification.InboxStyle style = new Notification.InboxStyle();
+                for (String line : lines) style.addLine(line);
+                builder.setStyle(style);
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 builder.setBadgeIconType(Notification.BADGE_ICON_SMALL);
             }
             nm.notify(CARRIER_NOTIFICATION_ID, builder.build());
         } catch (Throwable ignored) {
         }
+    }
+
+    private static String appLabel(Context context, String pkg) {
+        try {
+            CharSequence label = context.getPackageManager().getApplicationLabel(
+                    context.getPackageManager().getApplicationInfo(pkg, 0));
+            if (!TextUtils.isEmpty(label)) return label.toString();
+        } catch (Exception ignored) { }
+        try {
+            com.lody.virtual.remote.InstalledAppInfo info =
+                    com.lody.virtual.client.core.VirtualCore.get().getInstalledAppInfo(pkg, 0);
+            if (info != null) return info.getApplicationInfo(0).loadLabel(context.getPackageManager()).toString();
+        } catch (Exception ignored) { }
+        return pkg;
+    }
+
+    private static void syncGuestNotificationLabels(Context context, Map<String, Integer> counts) {
+        if (counts == null || counts.isEmpty()) return;
+        try {
+            NotificationManager nm = context.getSystemService(NotificationManager.class);
+            if (nm == null) return;
+            for (StatusBarNotification sbn : nm.getActiveNotifications()) {
+                if (sbn.getId() == CARRIER_NOTIFICATION_ID) continue;
+                Notification original = sbn.getNotification();
+                if (original == null || original.extras == null
+                        || (original.flags & (Notification.FLAG_FOREGROUND_SERVICE | Notification.FLAG_ONGOING_EVENT)) != 0
+                        || Notification.CATEGORY_CALL.equals(original.category)) continue;
+                String pkg = original.extras.getString("kongye.guest.pkg");
+                if (TextUtils.isEmpty(pkg)) continue;
+                int userId = original.extras.getInt("kongye.guest.userId", 0);
+                Integer count = counts.get(appKey(pkg, userId));
+                if (count == null || count <= 0) continue;
+                String text = appLabel(context, pkg) + (userId == 0 ? "" : "（分身 " + userId + "）")
+                        + " · " + count + " 条未读消息";
+                if (TextUtils.equals(text, original.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))) continue;
+                Notification updated = original.clone();
+                updated.extras = new Bundle(original.extras);
+                updated.extras.putCharSequence(Notification.EXTRA_SUB_TEXT, text);
+                updated.flags |= Notification.FLAG_ONLY_ALERT_ONCE;
+                nm.notify(sbn.getTag(), sbn.getId(), updated);
+            }
+        } catch (RuntimeException ignored) { }
     }
 
     public static void clearNotificationsForApp(Context context, String pkg, int userId) {
@@ -246,7 +335,8 @@ public final class UnreadBadgeHelper {
                     for (StatusBarNotification sbn : active) {
                         if (sbn == null || sbn.getId() == CARRIER_NOTIFICATION_ID) continue;
                         Notification n = sbn.getNotification();
-                        if (n != null && (n.flags & Notification.FLAG_FOREGROUND_SERVICE) != 0) {
+                        if (n != null && ((n.flags & (Notification.FLAG_FOREGROUND_SERVICE | Notification.FLAG_ONGOING_EVENT)) != 0
+                                || Notification.CATEGORY_CALL.equals(n.category))) {
                             continue;
                         }
                         String tag = sbn.getTag();

@@ -33,7 +33,10 @@ public class BadgerManager {
         IBadger badger = BADGERS.get(intent.getAction());
         if (badger != null) {
             BadgerInfo info = badger.handleBadger(intent);
-            VActivityManager.get().notifyBadgerChange(info);
+            if (info != null) {
+                info.packageName = com.lody.virtual.client.VClientImpl.get().getCurrentPackage();
+                VActivityManager.get().notifyBadgerChange(info);
+            }
             return true;
         }
         return false;

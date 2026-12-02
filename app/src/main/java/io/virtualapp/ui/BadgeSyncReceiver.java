@@ -21,8 +21,18 @@ public final class BadgeSyncReceiver extends BroadcastReceiver {
         if (intent.hasExtra("directCount") && !TextUtils.isEmpty(pkg)) {
             int directCount = intent.getIntExtra("directCount", 0);
             UnreadBadgeHelper.recordDirectBadgeCount(context, pkg, userId, directCount);
+            if (directCount <= 0) {
+                UnreadBadgeHelper.clearNotificationsForApp(context, pkg, userId);
+            }
+        } else if (intent.getBooleanExtra("notificationPosted", false) && !TextUtils.isEmpty(pkg)) {
+            UnreadBadgeHelper.onGuestNotificationPosted(context, pkg, userId);
         }
         Map<String, Integer> active = UnreadBadgeHelper.queryActiveCounts(context);
         UnreadBadgeHelper.syncLauncherBadge(context, active);
+        if (!TextUtils.isEmpty(pkg)) {
+            Integer unread = active.get(UnreadBadgeHelper.appKey(pkg, userId));
+            android.util.Log.i("KongyeBadgeAudit", "source=" + pkg + " user=" + userId
+                    + " unread=" + (unread == null ? 0 : unread));
+        }
     }
 }

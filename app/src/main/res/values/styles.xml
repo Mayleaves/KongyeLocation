@@ -84,4 +84,16 @@
 
     <style name="KongyeSplashSystem" parent="KongyeSplashLight" />
 
+    <style name="KongyeShareSheetTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:colorPrimary">#DF6E5B</item>
+        <item name="android:colorAccent">#DF6E5B</item>
+        <item name="android:statusBarColor">#00000000</item>
+        <item name="android:navigationBarColor">#00000000</item>
+    </style>
+
 </resources>

@@ -50,7 +50,7 @@ class MethodProxies {
             args[0] = getHostPkg();
             fixTrailingOsUserId(args, idIndex);
             Object res = method.invoke(who, args);
-            notifyHostBadgeBroadcast(pkg, getAppUserId());
+            notifyHostBadgeBroadcast(pkg, getAppUserId(), true);
             return res;
         }
     }
@@ -155,6 +155,10 @@ class MethodProxies {
     }
 
     private static void notifyHostBadgeBroadcast(String pkg, int userId) {
+        notifyHostBadgeBroadcast(pkg, userId, false);
+    }
+
+    private static void notifyHostBadgeBroadcast(String pkg, int userId, boolean posted) {
         try {
             android.content.Context hostCtx = VirtualCore.get().getContext();
             if (hostCtx != null) {
@@ -162,6 +166,7 @@ class MethodProxies {
                 intent.setPackage(hostCtx.getPackageName());
                 intent.putExtra("pkg", pkg);
                 intent.putExtra("userId", userId);
+                intent.putExtra("notificationPosted", posted);
                 hostCtx.sendBroadcast(intent);
             }
         } catch (Throwable ignored) {
@@ -207,7 +212,7 @@ class MethodProxies {
             }
             fixTrailingOsUserId(args, idIndex);
             Object res = method.invoke(who, args);
-            notifyHostBadgeBroadcast(pkg, getAppUserId());
+            notifyHostBadgeBroadcast(pkg, getAppUserId(), true);
             return res;
         }
     }

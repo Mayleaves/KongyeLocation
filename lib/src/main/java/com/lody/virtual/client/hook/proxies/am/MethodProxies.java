@@ -1366,6 +1366,9 @@ class MethodProxies {
             SpecialComponentList.protectIntentFilter(filter);
             if (args.length > mIIntentReceiverIndex && IIntentReceiver.class.isInstance(args[mIIntentReceiverIndex])) {
                 final IInterface old = (IInterface) args[mIIntentReceiverIndex];
+                if (com.lody.virtual.helper.compat.GuestReceiverDispatcher.install(old)) {
+                    return method.invoke(who, args);
+                }
                 if (!IIntentReceiverProxy.class.isInstance(old)) {
                     final IBinder token = old.asBinder();
                     if (token != null) {
@@ -1424,11 +1427,16 @@ class MethodProxies {
 
             private boolean accept(Intent intent) {
                 int uid = intent.getIntExtra("_VA_|_uid_", -1);
-                if (uid != -1) {
-                    return VClientImpl.get().getVUid() == uid;
-                }
+                if (uid != -1 && VClientImpl.get().getVUid() != uid) return false;
                 int userId = intent.getIntExtra("_VA_|_user_id_", -1);
-                return userId == -1 || userId == VUserHandle.myUserId();
+                if (userId != -1 && userId != VUserHandle.myUserId()) return false;
+                String recipient = intent.getStringExtra("_VA_|_creator_");
+                if (recipient != null && !TextUtils.equals(recipient, VClientImpl.get().getCurrentPackage())) {
+                    return false;
+                }
+                ComponentName component = intent.getParcelableExtra("_VA_|_component_");
+                return component == null || TextUtils.equals(component.getPackageName(),
+                        VClientImpl.get().getCurrentPackage());
             }
 
             @SuppressWarnings("unused")
@@ -1671,6 +1679,30 @@ class MethodProxies {
         }
     }
 
+
+    /** Match modern private guest sends with the protected receiver filters. */
+    static class BroadcastIntentWithFeature extends MethodProxy {
+        @Override public String getMethodName() { return "broadcastIntentWithFeature"; }
+        @Override public Object call(Object who, Method method, Object... args) throws Throwable {
+            int index = ArrayUtils.indexOfObject(args, Intent.class, 1);
+            if (index >= 0) {
+                Intent intent = (Intent) args[index];
+                if (BadgerManager.handleBadger(intent)) return 0;
+                String currentPackage = VClientImpl.get().getCurrentPackage();
+                ComponentName component = intent.getComponent();
+                String recipient = component != null ? component.getPackageName() : intent.getPackage();
+                if (currentPackage != null && TextUtils.equals(currentPackage, recipient)) {
+                    // Keep host/system broadcasts native, and preserve permission/ordering arguments.
+                    Intent redirected = ComponentUtils.redirectBroadcastIntent(intent, VUserHandle.myUserId());
+                    redirected.setPackage(getHostPkg());
+                    args[index] = redirected;
+                }
+            }
+            return method.invoke(who, args);
+        }
+
+        @Override public boolean isEnable() { return isAppProcess(); }
+    }
 
     static class BroadcastIntent extends MethodProxy {
 

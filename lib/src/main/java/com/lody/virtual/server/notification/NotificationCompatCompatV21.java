@@ -124,11 +124,12 @@ import static com.lody.virtual.os.VEnvironment.getPackageResourcePath;
             bundle.putString("kongye.guest.pkg", packageName);
             bundle.putInt("kongye.guest.userId", com.lody.virtual.os.VUserHandle.myUserId());
             try {
-                CharSequence sub = bundle.getCharSequence(Notification.EXTRA_SUB_TEXT);
-                if (TextUtils.isEmpty(sub) && appContext != null) {
+                if (appContext != null) {
                     CharSequence appLabel = appContext.getApplicationInfo().loadLabel(getHostContext().getPackageManager());
                     if (!TextUtils.isEmpty(appLabel)) {
-                        bundle.putCharSequence(Notification.EXTRA_SUB_TEXT, appLabel);
+                        int count = com.lody.virtual.helper.compat.NotificationMessageCount.get(notification);
+                        notification.number = count;
+                        bundle.putCharSequence(Notification.EXTRA_SUB_TEXT, appLabel + " · " + count + " 条消息");
                     }
                 }
             } catch (Throwable ignored) {

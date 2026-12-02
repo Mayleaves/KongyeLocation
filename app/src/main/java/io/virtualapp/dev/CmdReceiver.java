@@ -83,6 +83,13 @@ public class CmdReceiver extends BroadcastReceiver {
         Log.i(TAG, "CMD=" + cmd + " PKG=" + pkg + " UID=" + userId);
 
         switch (cmd) {
+            case "exit_trace":
+                try {
+                    report(context, ExitTraceExporter.export(context, intent.getIntExtra("pid", -1)));
+                } catch (Exception error) {
+                    report(context, "EXIT_TRACE_ERROR: " + error.getClass().getSimpleName());
+                }
+                break;
             case "location":
                 try {
                     double latitude = Double.parseDouble(intent.getStringExtra("lat"));
@@ -138,6 +145,12 @@ public class CmdReceiver extends BroadcastReceiver {
                 break;
             case "probe_notify":
                 cmdProbeGuestNotify(context, true);
+                break;
+            case "probe_badge":
+                cmdProbeGuestNotify(context, false, Math.max(0, intent.getIntExtra("count", 0)));
+                break;
+            case "probe_compat":
+                cmdProbeGuestNotify(context, false, null, true);
                 break;
             default:
                 report(context, "ERROR: Unknown command '" + cmd + "'");
@@ -369,6 +382,15 @@ public class CmdReceiver extends BroadcastReceiver {
     }
 
     private void cmdProbeGuestNotify(Context context, boolean testNotification) {
+        cmdProbeGuestNotify(context, testNotification, null);
+    }
+
+    private void cmdProbeGuestNotify(Context context, boolean testNotification, Integer badgeCount) {
+        cmdProbeGuestNotify(context, testNotification, badgeCount, false);
+    }
+
+    private void cmdProbeGuestNotify(Context context, boolean testNotification, Integer badgeCount,
+                                     boolean compatibility) {
         try {
             java.io.File apk = new java.io.File(context.getCacheDir(), "probe_latest.apk");
             try (java.io.InputStream in = context.getAssets().open("probe.apk");
@@ -387,8 +409,15 @@ public class CmdReceiver extends BroadcastReceiver {
             }
             Intent launch = VirtualCore.get().getLaunchIntent("com.kongye.sandboxprobe", 0);
             if (launch != null) {
+                if (compatibility) launch.setClassName("com.kongye.sandboxprobe",
+                        "com.kongye.sandboxprobe.CompatibilityProbeActivity");
                 launch.putExtra("post_test_notification", testNotification);
+                if (badgeCount != null) launch.putExtra("test_badge_count", badgeCount);
                 com.lody.virtual.client.ipc.VActivityManager.get().startActivity(launch, 0);
+                if (compatibility) {
+                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                            () -> sendProbeIsolationChecks(context.getApplicationContext()), 800);
+                }
                 Log.i(TAG, "PROBE_GUEST_LAUNCHED");
                 setResultCode(0);
                 setResultData("PROBE_GUEST_LAUNCHED");
@@ -399,6 +428,28 @@ public class CmdReceiver extends BroadcastReceiver {
     }
 
     // ── Helpers ────────────────────────────────────────────────
+
+    private void sendProbeIsolationChecks(Context context) {
+        String pkg = "com.kongye.sandboxprobe";
+        Intent original = new Intent(pkg + ".PRIVATE_CALLBACK").setPackage(pkg)
+                .putExtra("value", "synthetic-only");
+        for (int check = 0; check < 4; check++) {
+            Intent wrapper = com.lody.virtual.helper.utils.ComponentUtils.redirectBroadcastIntent(original, 0);
+            wrapper.setPackage(context.getPackageName());
+            if (check == 0) wrapper.putExtra("_VA_|_creator_", "com.kongye.nonexistent.probe");
+            if (check == 1) wrapper.putExtra("_VA_|_user_id_", 1);
+            if (check == 2) wrapper.putExtra("_VA_|_uid_", Integer.MAX_VALUE);
+            if (check == 3) wrapper.putExtra("_VA_|_component_", new android.content.ComponentName(
+                    "com.kongye.nonexistent.probe", "com.kongye.nonexistent.probe.Receiver"));
+            final int checkId = check;
+            context.sendOrderedBroadcast(wrapper, null, new BroadcastReceiver() {
+                @Override public void onReceive(Context ignored, Intent intent) {
+                    Log.i(TAG, "PROBE_ISOLATION_COMPLETED=" + checkId);
+                }
+            }, null, 0, null, null);
+        }
+        Log.i(TAG, "PROBE_ISOLATION_NEGATIVES_SENT=4");
+    }
 
     private void installSplitApks(Context context, String pkg) {
         try {

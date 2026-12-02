@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Android 13+ requires POST_NOTIFICATIONS & granular media permissions -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="com.sonymobile.home.permission.PROVIDER_INSERT_BADGE" />
+    <uses-permission android:name="com.oplus.notification.permission.BADGE_DIGITAL" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
@@ -200,16 +202,23 @@
 
         <activity
             android:name=".sys.ShareBridgeActivity"
-            android:configChanges="keyboard|keyboardHidden|orientation"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/shared_to_vxp"
-            android:screenOrientation="portrait"
             android:taskAffinity="${applicationId}.share"
-            android:theme="@style/AppTheme.Dialog">
+            android:theme="@style/KongyeShareSheetTheme">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
@@ -253,6 +262,11 @@
         <provider
             android:name="com.lody.virtual.client.stub.ShadowFileProvider"
             android:authorities="${applicationId}.fileproxy"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <provider
+            android:name=".sys.IncomingFileProvider"
+            android:authorities="${applicationId}.incoming"
             android:exported="false"
             android:grantUriPermissions="true" />
 

@@ -472,6 +472,7 @@ public final class VClientImpl extends IVClient.Stub {
         }
 
         ContextFixer.fixContext(mInitialApplication);
+        com.lody.virtual.helper.compat.GuestActivityLifecycle.install(mInitialApplication);
 
         if (Build.VERSION.SDK_INT >= 24 && "com.tencent.mm:recovery".equals(processName)) {
             fixWeChatRecovery(mInitialApplication);

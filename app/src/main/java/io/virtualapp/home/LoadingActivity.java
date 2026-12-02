@@ -242,8 +242,12 @@ public class LoadingActivity extends VActivity {
     }
 
     private void launchActivity(Intent intent, int userId) {
+        long dispatchStart = SystemClock.elapsedRealtime();
         try {
-            VActivityManager.get().startActivity(intent, userId);
+            int result = VActivityManager.get().startActivity(intent, userId);
+            Log.i(TAG, "Launch dispatched pkg=" + appModel.packageName + " user=" + userId
+                    + " elapsedMs=" + (SystemClock.elapsedRealtime() - start)
+                    + " dispatchMs=" + (SystemClock.elapsedRealtime() - dispatchStart) + " result=" + result);
         } catch (Throwable e) {
             VLog.e(TAG, "start activity failed:", e);
             Toast.makeText(getApplicationContext(), getResources().getString(R.string.start_app_failed, appModel.name), Toast.LENGTH_SHORT).show();
@@ -304,6 +308,8 @@ public class LoadingActivity extends VActivity {
 
         @Override
         public void onAppOpened(String packageName, int userId) throws RemoteException {
+            Log.i(TAG, "Guest opened pkg=" + packageName + " user=" + userId
+                    + " elapsedMs=" + (SystemClock.elapsedRealtime() - start));
             finish();
         }
 

@@ -1026,7 +1026,6 @@ public class SandboxActivity extends Activity {
             requestLocationPermissions(entry);
             return;
         }
-        UnreadBadgeHelper.clearNotificationsForApp(this, entry.packageName, entry.userId);
         AppLocationStore.syncToEngine(this, entry.packageName, entry.userId);
         PackageAppDataStorage.get().acquire(entry.packageName);
         if (!LoadingActivity.launch(this, entry.packageName, entry.userId)) {
@@ -1088,7 +1087,6 @@ public class SandboxActivity extends Activity {
             DesktopEntry entry = pendingLaunchEntry;
             pendingLaunchEntry = null;
             if (entry != null) {
-                UnreadBadgeHelper.clearNotificationsForApp(this, entry.packageName, entry.userId);
                 AppLocationStore.syncToEngine(this, entry.packageName, entry.userId);
                 LoadingActivity.launch(this, entry.packageName, entry.userId);
             }

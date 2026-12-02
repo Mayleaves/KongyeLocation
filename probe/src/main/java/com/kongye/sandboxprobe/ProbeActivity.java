@@ -171,6 +171,16 @@ public final class ProbeActivity extends Activity {
             getIntent().removeExtra("post_test_notification");
             postGuestTestNotification();
         }
+        if (getIntent() != null && getIntent().hasExtra("test_badge_count")) {
+            int count = Math.max(0, getIntent().getIntExtra("test_badge_count", 0));
+            getIntent().removeExtra("test_badge_count");
+            Intent badge = new Intent("android.intent.action.BADGE_COUNT_UPDATE");
+            badge.putExtra("badge_count_package_name", getPackageName());
+            badge.putExtra("badge_count_class_name", getClass().getName());
+            badge.putExtra("badge_count", count);
+            sendBroadcast(badge);
+            android.util.Log.i("KongyeBadgeProbe", "GUEST_BADGE_REPORTED=" + count);
+        }
     }
 
     private void postGuestTestNotification() {
