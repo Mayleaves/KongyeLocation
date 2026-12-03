@@ -16,4 +16,9 @@
     </style>
     <style name="VAAlertTheme" parent="android:Theme.DeviceDefault.Dialog">
     </style>
+    <style name="VATranslucentTheme" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
 </resources>

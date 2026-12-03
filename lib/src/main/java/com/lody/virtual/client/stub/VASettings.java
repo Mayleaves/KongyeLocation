@@ -15,6 +15,7 @@ public class VASettings {
     public static String STUB_JOB = StubJob.class.getName();
     public static String RESOLVER_ACTIVITY = ResolverActivity.class.getName();
     public static String STUB_EXCLUDE_FROM_RECENT_ACTIVITY = StubExcludeFromRecentActivity.class.getName();
+    public static String STUB_EXCLUDE_DIALOG = StubExcludeDialog.class.getName();
     public static String STUB_CP_AUTHORITY = "virtual_stub_";
     public static int STUB_COUNT = 50;
     public static String[] PRIVILEGE_APPS = new String[]{
@@ -45,6 +46,10 @@ public class VASettings {
 
     public static String getStubDialogName(int index) {
         return String.format(Locale.ENGLISH, "%s$C%d", STUB_DIALOG, index);
+    }
+
+    public static String getStubExcludeDialogName(int index) {
+        return String.format(Locale.ENGLISH, "%s$C%d", STUB_EXCLUDE_DIALOG, index);
     }
 
     public static String getStubCP(int index) {

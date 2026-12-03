@@ -76,6 +76,7 @@
 
         <activity
             android:name=".SandboxDarkActivity"
+            android:icon="@mipmap/ic_launcher_dark"
             android:enabled="true"
             android:exported="false"
             android:theme="@style/KongyeSplashDark"
@@ -83,6 +84,7 @@
 
         <activity
             android:name=".SandboxLightActivity"
+            android:icon="@mipmap/ic_launcher_light"
             android:enabled="true"
             android:exported="false"
             android:theme="@style/KongyeSplashLight"
@@ -287,6 +289,1407 @@
                 <action android:name="${applicationId}.CMD" />
             </intent-filter>
         </receiver>
+        <!-- Keep native recents icons aligned even on launchers ignoring task-description icons. -->
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C0" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C1" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C2" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C3" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C4" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C5" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C6" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C7" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C8" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C9" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C10" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C11" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C12" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C13" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C14" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C15" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C16" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C17" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C18" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C19" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C20" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C21" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C22" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C23" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C24" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C25" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C26" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C27" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C28" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C29" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C30" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C31" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C32" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C33" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C34" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C35" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C36" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C37" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C38" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C39" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C40" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C41" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C42" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C43" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C44" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C45" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C46" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C47" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C48" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C49" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C0" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C1" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C2" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C3" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C4" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C5" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C6" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C7" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C8" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C9" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C10" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C11" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C12" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C13" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C14" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C15" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C16" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C17" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C18" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C19" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C20" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C21" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C22" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C23" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C24" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C25" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C26" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C27" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C28" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C29" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C30" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C31" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C32" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C33" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C34" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C35" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C36" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C37" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C38" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C39" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C40" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C41" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C42" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C43" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C44" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C45" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C46" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C47" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C48" />
+        <activity android:name="com.lody.virtual.client.stub.StubDialog$C49" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C0" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C1" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C2" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C3" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C4" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C5" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C6" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C7" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C8" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C9" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C10" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C11" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C12" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C13" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C14" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C15" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C16" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C17" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C18" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C19" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C20" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C21" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C22" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C23" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C24" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C25" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C26" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C27" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C28" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C29" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C30" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C31" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C32" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C33" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C34" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C35" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C36" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C37" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C38" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C39" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C40" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C41" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C42" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C43" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C44" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C45" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C46" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C47" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C48" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C49" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C0" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C1" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C2" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C3" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C4" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C5" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C6" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C7" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C8" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C9" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C10" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C11" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C12" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C13" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C14" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C15" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C16" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C17" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C18" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C19" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C20" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C21" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C22" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C23" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C24" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C25" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C26" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C27" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C28" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C29" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C30" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C31" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C32" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C33" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C34" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C35" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C36" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C37" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C38" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C39" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C40" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C41" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C42" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C43" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C44" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C45" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C46" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C47" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C48" />
+        <activity android:name="com.lody.virtual.client.stub.StubExcludeDialog$C49" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C0.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C0" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C0.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C0" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C1.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C1" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C1.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C1" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C2.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C2" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C2.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C2" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C3.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C3" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C3.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C3" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C4.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C4" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C4.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C4" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C5.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C5" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C5.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C5" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C6.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C6" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C6.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C6" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C7.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C7" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C7.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C7" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C8.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C8" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C8.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C8" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C9.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C9" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C9.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C9" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C10.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C10" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C10.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C10" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C11.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C11" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C11.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C11" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C12.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C12" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C12.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C12" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C13.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C13" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C13.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C13" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C14.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C14" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C14.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C14" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C15.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C15" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C15.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C15" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C16.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C16" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C16.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C16" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C17.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C17" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C17.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C17" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C18.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C18" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C18.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C18" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C19.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C19" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C19.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C19" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C20.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C20" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C20.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C20" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C21.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C21" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C21.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C21" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C22.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C22" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C22.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C22" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C23.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C23" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C23.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C23" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C24.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C24" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C24.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C24" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C25.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C25" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C25.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C25" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C26.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C26" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C26.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C26" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C27.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C27" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C27.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C27" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C28.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C28" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C28.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C28" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C29.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C29" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C29.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C29" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C30.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C30" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C30.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C30" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C31.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C31" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C31.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C31" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C32.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C32" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C32.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C32" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C33.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C33" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C33.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C33" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C34.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C34" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C34.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C34" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C35.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C35" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C35.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C35" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C36.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C36" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C36.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C36" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C37.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C37" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C37.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C37" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C38.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C38" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C38.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C38" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C39.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C39" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C39.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C39" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C40.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C40" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C40.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C40" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C41.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C41" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C41.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C41" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C42.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C42" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C42.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C42" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C43.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C43" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C43.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C43" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C44.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C44" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C44.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C44" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C45.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C45" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C45.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C45" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C46.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C46" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C46.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C46" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C47.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C47" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C47.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C47" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C48.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C48" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C48.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C48" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C49.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C49" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubActivity$C49.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubActivity$C49" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C0.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C0" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C0.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C0" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C1.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C1" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C1.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C1" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C2.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C2" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C2.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C2" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C3.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C3" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C3.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C3" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C4.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C4" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C4.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C4" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C5.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C5" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C5.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C5" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C6.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C6" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C6.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C6" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C7.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C7" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C7.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C7" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C8.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C8" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C8.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C8" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C9.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C9" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C9.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C9" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C10.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C10" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C10.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C10" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C11.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C11" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C11.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C11" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C12.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C12" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C12.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C12" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C13.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C13" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C13.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C13" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C14.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C14" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C14.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C14" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C15.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C15" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C15.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C15" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C16.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C16" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C16.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C16" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C17.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C17" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C17.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C17" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C18.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C18" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C18.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C18" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C19.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C19" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C19.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C19" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C20.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C20" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C20.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C20" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C21.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C21" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C21.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C21" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C22.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C22" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C22.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C22" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C23.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C23" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C23.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C23" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C24.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C24" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C24.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C24" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C25.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C25" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C25.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C25" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C26.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C26" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C26.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C26" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C27.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C27" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C27.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C27" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C28.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C28" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C28.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C28" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C29.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C29" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C29.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C29" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C30.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C30" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C30.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C30" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C31.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C31" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C31.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C31" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C32.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C32" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C32.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C32" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C33.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C33" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C33.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C33" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C34.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C34" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C34.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C34" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C35.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C35" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C35.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C35" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C36.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C36" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C36.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C36" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C37.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C37" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C37.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C37" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C38.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C38" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C38.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C38" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C39.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C39" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C39.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C39" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C40.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C40" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C40.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C40" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C41.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C41" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C41.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C41" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C42.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C42" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C42.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C42" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C43.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C43" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C43.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C43" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C44.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C44" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C44.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C44" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C45.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C45" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C45.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C45" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C46.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C46" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C46.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C46" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C47.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C47" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C47.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C47" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C48.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C48" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C48.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C48" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C49.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C49" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubDialog$C49.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubDialog$C49" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C0.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C0" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C0.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C0" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C1.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C1" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C1.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C1" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C2.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C2" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C2.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C2" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C3.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C3" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C3.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C3" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C4.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C4" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C4.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C4" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C5.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C5" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C5.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C5" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C6.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C6" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C6.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C6" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C7.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C7" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C7.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C7" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C8.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C8" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C8.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C8" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C9.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C9" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C9.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C9" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C10.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C10" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C10.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C10" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C11.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C11" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C11.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C11" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C12.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C12" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C12.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C12" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C13.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C13" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C13.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C13" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C14.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C14" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C14.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C14" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C15.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C15" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C15.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C15" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C16.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C16" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C16.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C16" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C17.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C17" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C17.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C17" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C18.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C18" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C18.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C18" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C19.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C19" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C19.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C19" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C20.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C20" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C20.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C20" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C21.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C21" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C21.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C21" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C22.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C22" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C22.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C22" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C23.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C23" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C23.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C23" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C24.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C24" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C24.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C24" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C25.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C25" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C25.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C25" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C26.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C26" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C26.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C26" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C27.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C27" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C27.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C27" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C28.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C28" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C28.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C28" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C29.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C29" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C29.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C29" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C30.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C30" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C30.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C30" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C31.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C31" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C31.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C31" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C32.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C32" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C32.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C32" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C33.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C33" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C33.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C33" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C34.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C34" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C34.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C34" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C35.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C35" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C35.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C35" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C36.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C36" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C36.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C36" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C37.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C37" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C37.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C37" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C38.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C38" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C38.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C38" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C39.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C39" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C39.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C39" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C40.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C40" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C40.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C40" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C41.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C41" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C41.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C41" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C42.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C42" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C42.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C42" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C43.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C43" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C43.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C43" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C44.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C44" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C44.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C44" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C45.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C45" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C45.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C45" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C46.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C46" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C46.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C46" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C47.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C47" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C47.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C47" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C48.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C48" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C48.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C48" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C49.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C49" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C49.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeFromRecentActivity$C49" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C0.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C0" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C0.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C0" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C1.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C1" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C1.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C1" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C2.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C2" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C2.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C2" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C3.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C3" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C3.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C3" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C4.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C4" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C4.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C4" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C5.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C5" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C5.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C5" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C6.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C6" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C6.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C6" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C7.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C7" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C7.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C7" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C8.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C8" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C8.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C8" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C9.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C9" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C9.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C9" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C10.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C10" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C10.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C10" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C11.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C11" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C11.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C11" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C12.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C12" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C12.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C12" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C13.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C13" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C13.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C13" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C14.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C14" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C14.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C14" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C15.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C15" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C15.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C15" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C16.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C16" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C16.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C16" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C17.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C17" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C17.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C17" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C18.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C18" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C18.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C18" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C19.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C19" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C19.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C19" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C20.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C20" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C20.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C20" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C21.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C21" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C21.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C21" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C22.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C22" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C22.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C22" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C23.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C23" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C23.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C23" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C24.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C24" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C24.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C24" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C25.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C25" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C25.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C25" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C26.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C26" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C26.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C26" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C27.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C27" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C27.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C27" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C28.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C28" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C28.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C28" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C29.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C29" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C29.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C29" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C30.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C30" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C30.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C30" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C31.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C31" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C31.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C31" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C32.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C32" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C32.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C32" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C33.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C33" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C33.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C33" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C34.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C34" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C34.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C34" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C35.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C35" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C35.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C35" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C36.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C36" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C36.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C36" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C37.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C37" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C37.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C37" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C38.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C38" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C38.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C38" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C39.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C39" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C39.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C39" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C40.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C40" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C40.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C40" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C41.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C41" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C41.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C41" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C42.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C42" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C42.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C42" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C43.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C43" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C43.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C43" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C44.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C44" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C44.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C44" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C45.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C45" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C45.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C45" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C46.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C46" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C46.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C46" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C47.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C47" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C47.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C47" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C48.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C48" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C48.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C48" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C49.Dark"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C49" android:exported="false"
+            android:icon="@mipmap/ic_launcher_dark" />
+        <activity-alias android:name="com.lody.virtual.client.stub.StubExcludeDialog$C49.Light"
+            android:targetActivity="com.lody.virtual.client.stub.StubExcludeDialog$C49" android:exported="false"
+            android:icon="@mipmap/ic_launcher_light" />
     </application>
 
 

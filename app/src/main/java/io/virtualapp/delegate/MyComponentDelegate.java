@@ -44,12 +44,12 @@ public class MyComponentDelegate implements ComponentDelegate {
 
     @Override
     public void afterActivityCreate(Activity activity) {
-
+        io.virtualapp.ui.TaskAppearance.apply(activity);
     }
 
     @Override
     public void afterActivityResume(Activity activity) {
-
+        io.virtualapp.ui.TaskAppearance.apply(activity);
     }
 
     @Override

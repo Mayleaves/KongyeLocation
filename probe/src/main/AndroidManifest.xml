@@ -12,8 +12,12 @@
         <activity android:name=".WindowProbeActivity" android:exported="false" />
         <activity android:name=".ServiceProbeActivity" android:exported="false" />
         <activity android:name=".CompatibilityProbeActivity" android:exported="false" />
+        <activity android:name=".PresentationProbeActivity" android:exported="false" />
+        <activity android:name=".TranslucentProbeActivity" android:exported="false"
+            android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity android:name=".ShareSenderActivity" android:exported="true" />
-        <activity android:name=".ShareReceiverActivity" android:exported="true" android:label="分享接收自检">
+        <activity android:name=".ShareReceiverActivity" android:exported="true" android:label="分享接收自检"
+            android:taskAffinity="${applicationId}.share">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />

@@ -79,7 +79,9 @@ public class XApp extends Application {
                 public void onActivityStarted(android.app.Activity a) {
                     startedActivityCount++;
                 }
-                @Override public void onActivityResumed(android.app.Activity a) {}
+                @Override public void onActivityResumed(android.app.Activity a) {
+                    io.virtualapp.ui.TaskAppearance.apply(a);
+                }
                 @Override public void onActivityPaused(android.app.Activity a) {}
                 @Override
                 public void onActivityStopped(android.app.Activity a) {

@@ -111,6 +111,23 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
         return null;
     }
 
+    private static boolean isLauncherIntent(Intent intent) {
+        return Intent.ACTION_MAIN.equals(intent.getAction())
+                && (intent.hasCategory(Intent.CATEGORY_LAUNCHER) || intent.hasCategory(Intent.CATEGORY_INFO));
+    }
+
+    private TaskRecord findLauncherTaskLocked(int userId, String packageName) {
+        TaskRecord result = null;
+        for (int i = 0; i < mHistory.size(); i++) {
+            TaskRecord task = mHistory.valueAt(i);
+            Intent root = task.taskRoot;
+            if (task.userId == userId && root != null && isLauncherIntent(root)
+                    && root.getComponent() != null && packageName.equals(root.getComponent().getPackageName())
+                    && !task.isFinishing() && (result == null || task.taskId > result.taskId)) result = task;
+        }
+        return result;
+    }
+
     private ActivityRecord findActivityByToken(int userId, IBinder token) {
         ActivityRecord target = null;
         if (token != null) {
@@ -364,13 +381,32 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
                 break;
         }
 
+        // External sharing belongs to the existing app space, even if its relay declares
+        // another affinity. Do not merge documents, explicit multiple tasks or single instances.
+        boolean launcher = sourceTask == null && isLauncherIntent(intent);
+        boolean incomingShare = sourceTask == null && (Intent.ACTION_SEND.equals(intent.getAction())
+                || Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction()));
+        boolean mainTaskReused = false;
+        if ((launcher || incomingShare) && info.launchMode != LAUNCH_SINGLE_INSTANCE
+                && !containFlags(intent, Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                && !containFlags(intent, Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
+                && info.documentLaunchMode == ActivityInfo.DOCUMENT_LAUNCH_NONE) {
+            TaskRecord mainTask = findLauncherTaskLocked(userId, info.packageName);
+            if (mainTask != null) {
+                reuseTask = mainTask;
+                mainTaskReused = launcher;
+                android.util.Log.i("KongyeTaskRoute", "Reused task=" + mainTask.taskId + " pkg=" + info.packageName
+                        + " user=" + userId + " share=" + incomingShare);
+            }
+        }
+
         boolean taskMarked = false;
         if (reuseTask == null) {
             startActivityInNewTaskLocked(userId, intent, info, options);
         } else {
             boolean delivered = false;
             mAM.moveTaskToFront(reuseTask.taskId, 0);
-            boolean startTaskToFront = !clearTask && !clearTop && ComponentUtils.isSameIntent(intent, reuseTask.taskRoot);
+            boolean startTaskToFront = !clearTask && !clearTop && (mainTaskReused || ComponentUtils.isSameIntent(intent, reuseTask.taskRoot));
 
             if (clearTarget.deliverIntent || singleTop) {
                 taskMarked = markTaskByClearTarget(reuseTask, clearTarget, intent.getComponent());
@@ -521,7 +557,8 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
             int R_Styleable_Window_windowIsFloating = R_Hide.styleable.Window_windowIsFloating.get();
             int R_Styleable_Window_windowShowWallpaper = R_Hide.styleable.Window_windowShowWallpaper.get();
 
-            AttributeCache.Entry ent = AttributeCache.instance().get(targetInfo.packageName, targetInfo.theme,
+            int themeId = targetInfo.getThemeResource();
+            AttributeCache.Entry ent = AttributeCache.instance().get(targetInfo.packageName, themeId,
                     R_Styleable_Window);
             if (ent != null && ent.array != null) {
                 showWallpaper = ent.array.getBoolean(R_Styleable_Window_windowShowWallpaper, false);
@@ -530,11 +567,14 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
             }else{
                 Resources resources=VirtualCore.get().getResources(targetInfo.packageName);
                 if(resources!=null) {
-                    TypedArray typedArray = resources.newTheme().obtainStyledAttributes(targetInfo.theme, R_Styleable_Window);
+                    Resources.Theme theme = resources.newTheme();
+                    if (themeId != 0) theme.applyStyle(themeId, true);
+                    TypedArray typedArray = theme.obtainStyledAttributes(R_Styleable_Window);
                     if(typedArray!=null){
                         showWallpaper = typedArray.getBoolean(R_Styleable_Window_windowShowWallpaper, false);
                         isTranslucent = typedArray.getBoolean(R_Styleable_Window_windowIsTranslucent, false);
                         isFloating = typedArray.getBoolean(R_Styleable_Window_windowIsFloating, false);
+                        typedArray.recycle();
                     }
                 }
             }
@@ -544,16 +584,32 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
 
         // deal with manifest Activity style android:excludeFromRecents="true", becasue Mobile Legends has two recent task
         boolean isExcludeFromRecents = ((targetInfo.flags & ActivityInfo.FLAG_EXCLUDE_FROM_RECENTS) != 0);
+        boolean isDialogStyle = isFloating || isTranslucent || showWallpaper;
+        if (isExcludeFromRecents && isDialogStyle) {
+            return withTaskIcon(VASettings.getStubExcludeDialogName(vpid));
+        }
         if (isExcludeFromRecents) {
-            return VASettings.getStubExcludeFromRecentActivityName(vpid);
+            return withTaskIcon(VASettings.getStubExcludeFromRecentActivityName(vpid));
         }
 
-        boolean isDialogStyle = isFloating || isTranslucent || showWallpaper;
         if (isDialogStyle) {
-            return VASettings.getStubDialogName(vpid);
+            return withTaskIcon(VASettings.getStubDialogName(vpid));
         } else {
-            return VASettings.getStubActivityName(vpid);
+            return withTaskIcon(VASettings.getStubActivityName(vpid));
         }
+    }
+
+    @SuppressWarnings("deprecation")
+    private String withTaskIcon(String stub) {
+        Context host = VirtualCore.get().getContext();
+        int mode = host.getSharedPreferences("kongye_ui_prefs", Context.MODE_MULTI_PROCESS).getInt("theme_mode", 0);
+        boolean dark = mode == 0 || (mode == 2 && (host.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES);
+        String alias = stub + (dark ? ".Dark" : ".Light");
+        try {
+            VirtualCore.get().getUnHookPackageManager().getActivityInfo(new ComponentName(host.getPackageName(), alias), 0);
+            return alias;
+        } catch (android.content.pm.PackageManager.NameNotFoundException absent) { return stub; }
     }
 
     private Intent startActivityProcess(int userId, ActivityRecord sourceRecord, Intent intent, ActivityInfo info) {

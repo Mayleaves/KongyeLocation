@@ -45,7 +45,7 @@ public final class ShareReceiverActivity extends Activity {
                     }
                 }
                 if (uris.isEmpty() && !"空叶分享文字自检".contentEquals(intent.getCharSequenceExtra(Intent.EXTRA_TEXT))) throw new IllegalStateException("Text mismatch");
-                String message = "SHARE_PASS files=" + uris.size() + " action=" + intent.getAction();
+                String message = "SHARE_PASS files=" + uris.size() + " action=" + intent.getAction() + " task=" + getTaskId();
                 android.util.Log.i("KongyeShareProbe", message);
                 status.setText("分享接收通过\n" + message + "\n" + contents);
             } catch (Exception error) {

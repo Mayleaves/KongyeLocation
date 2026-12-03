@@ -328,7 +328,7 @@ public final class UpdateHistoryActivity extends Activity {
         card.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
         TextView bodyTv = new TextView(this);
-        bodyTv.setText(item.body);
+        bodyTv.setText(ReleaseNotesFormatter.format(item.body));
         bodyTv.setTextSize(13f);
         bodyTv.setTextColor(UiKit.TEXT_2);
         bodyTv.setLineSpacing(dp(4), 1f);

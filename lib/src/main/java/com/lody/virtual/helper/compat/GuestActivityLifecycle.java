@@ -18,15 +18,23 @@ public final class GuestActivityLifecycle implements Application.ActivityLifecyc
     @Override public void onActivityCreated(Activity activity, Bundle state) {
         ActivityClientRecord record = VActivityManager.get().getActivityRecord(token(activity));
         if (record != null) record.activity = activity;
+        if (usesGuestInstrumentation()) {
+            com.lody.virtual.client.core.VirtualCore.get().getComponentDelegate().afterActivityCreate(activity);
+        }
     }
 
     @Override public void onActivityResumed(Activity activity) {
         // Our Instrumentation already reports resumes. Guest replacements may bypass it.
-        if (!(mirror.android.app.ActivityThread.mInstrumentation.get(
-                com.lody.virtual.client.core.VirtualCore.mainThread())
-                instanceof com.lody.virtual.client.hook.delegate.AppInstrumentation)) {
+        if (usesGuestInstrumentation()) {
             VActivityManager.get().onActivityResumed(activity);
+            com.lody.virtual.client.core.VirtualCore.get().getComponentDelegate().afterActivityResume(activity);
         }
+    }
+
+    private static boolean usesGuestInstrumentation() {
+        return !(mirror.android.app.ActivityThread.mInstrumentation.get(
+                com.lody.virtual.client.core.VirtualCore.mainThread())
+                instanceof com.lody.virtual.client.hook.delegate.AppInstrumentation);
     }
 
     @Override public void onActivityDestroyed(Activity activity) {

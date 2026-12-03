@@ -127,7 +127,9 @@ public final class UpdateDialogHelper {
         // Release Notes Box (Scrollable)
         final ScrollView notesScroll = new ScrollView(activity);
         notesScroll.setVisibility(View.GONE);
-        notesScroll.setVerticalScrollBarEnabled(false);
+        notesScroll.setVerticalScrollBarEnabled(true);
+        notesScroll.setScrollbarFadingEnabled(false);
+        notesScroll.setContentDescription("更新说明，可上下滑动");
         notesScroll.setBackground(UiKit.squircleBorder(subCardBg, cardBorder, 1f, dp(activity, 15)));
         notesScroll.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12));
 
@@ -407,7 +409,7 @@ public final class UpdateDialogHelper {
                 String dateHint = !TextUtils.isEmpty(latest.publishedDate) ? (" · " + latest.publishedDate) : "";
                 subtitleView.setText("当前 v" + BuildConfig.VERSION_NAME + sizeHint + dateHint);
                 statusPill.setText("可更新");
-                notesText.setText(latest.body);
+                notesText.setText(ReleaseNotesFormatter.format(latest.body));
 
                 File existing = AppUpdateManager.getLocalApkFile(activity, latest);
                 boolean alreadyDownloaded = existing.exists()
@@ -432,15 +434,28 @@ public final class UpdateDialogHelper {
                             AppUpdateManager.openUrl(activity, latest.htmlUrl), null);
                 }
             } else {
+                // A locally installed build can be newer than GitHub's latest release.
+                // Do not label the older release's date and notes as the installed version.
+                AppUpdateManager.ReleaseInfo current = latest.isCurrentVersion() ? latest : null;
+                if (current == null) {
+                    for (AppUpdateManager.ReleaseInfo item : AppUpdateManager.getBuiltInHistory()) {
+                        if (item.isCurrentVersion()) {
+                            current = item;
+                            break;
+                        }
+                    }
+                }
                 headerIcon.setIcon(KIconView.Type.CHECK, dark ? 0xFF8CD4C4 : 0xFF1F9A7E);
                 iconWrap.setBackground(UiKit.squircle(dark ? 0xFF1F2B2D : 0xFFE9F8F4, dp(activity, 13)));
                 titleView.setText("当前已是最新版本");
                 subtitleView.setText("空叶定位 v" + BuildConfig.VERSION_NAME
-                        + (!TextUtils.isEmpty(latest.publishedDate) ? (" · " + latest.publishedDate) : ""));
+                        + (current != null && !TextUtils.isEmpty(current.publishedDate)
+                        ? (" · " + current.publishedDate) : ""));
                 statusPill.setText("最新");
                 statusPill.setTextColor(dark ? 0xFF8CD4C4 : 0xFF1F9A7E);
                 statusPill.setBackground(UiKit.squircle(dark ? 0xFF1F2B2D : 0xFFE9F8F4, dp(activity, 9)));
-                notesText.setText(latest.body);
+                notesText.setText(current != null ? ReleaseNotesFormatter.format(current.body)
+                        : "当前安装版本高于已发布版本，暂无需要安装的更新。");
 
                 secondaryBtn.setText("更新历史");
                 UiKit.bindPressScale(secondaryBtn, 0.96f, () -> {
@@ -780,7 +795,7 @@ public final class UpdateDialogHelper {
             row.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
             TextView bodyTv = new TextView(activity);
-            bodyTv.setText(item.body);
+            bodyTv.setText(ReleaseNotesFormatter.format(item.body));
             bodyTv.setTextSize(12.5f);
             bodyTv.setTextColor(UiKit.TEXT_2);
             bodyTv.setLineSpacing(dp(activity, 3.5f), 1f);

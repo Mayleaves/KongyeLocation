@@ -1588,6 +1588,11 @@ class MethodProxies {
         @Override
         public Object call(Object who, Method method, Object... args) throws Throwable {
             ActivityManager.TaskDescription td = (ActivityManager.TaskDescription) args[1];
+            TaskDescriptionDelegate delegate = VirtualCore.get().getTaskDescriptionDelegate();
+            if (delegate != null) {
+                args[1] = delegate.getTaskDescription(td);
+                return method.invoke(who, args);
+            }
             String label = td.getLabel();
             Bitmap icon = td.getIcon();
 
@@ -1611,11 +1616,6 @@ class MethodProxies {
                         e.printStackTrace();
                     }
                 }
-            }
-
-            TaskDescriptionDelegate descriptionDelegate = VirtualCore.get().getTaskDescriptionDelegate();
-            if (descriptionDelegate != null) {
-                td = descriptionDelegate.getTaskDescription(td);
             }
 
             args[1] = td;

@@ -90,6 +90,10 @@ public class CmdReceiver extends BroadcastReceiver {
                     report(context, "EXIT_TRACE_ERROR: " + error.getClass().getSimpleName());
                 }
                 break;
+            case "task_icon_audit":
+                try { report(context, io.virtualapp.ui.TaskAppearance.audit(context)); }
+                catch (RuntimeException error) { report(context, "TASK_ICON_AUDIT_FAILED=" + error.getClass().getSimpleName()); }
+                break;
             case "location":
                 try {
                     double latitude = Double.parseDouble(intent.getStringExtra("lat"));
@@ -151,6 +155,33 @@ public class CmdReceiver extends BroadcastReceiver {
                 break;
             case "probe_compat":
                 cmdProbeGuestNotify(context, false, null, true);
+                break;
+            case "probe_presentation":
+            case "probe_task_share":
+                try {
+                    boolean share = "probe_task_share".equals(cmd);
+                    Intent test = new Intent().setClassName("com.kongye.sandboxprobe", "com.kongye.sandboxprobe."
+                            + (share ? "ShareReceiverActivity" : "PresentationProbeActivity"));
+                    test.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    if (share) test.setAction(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, "空叶分享文字自检");
+                    int result = com.lody.virtual.client.ipc.VActivityManager.get().startActivity(test, 0);
+                    report(context, "PROBE_PRESENTATION_RESULT=" + result);
+                } catch (RuntimeException error) { report(context, "PROBE_PRESENTATION_FAILED=" + error.getClass().getSimpleName()); }
+                break;
+            case "probe_remove_tasks":
+                try {
+                    int removed = 0;
+                    android.app.ActivityManager am = context.getSystemService(android.app.ActivityManager.class);
+                    for (android.app.ActivityManager.AppTask task : am.getAppTasks()) {
+                        Intent base = task.getTaskInfo().baseIntent;
+                        if (base != null && base.getType() != null && base.getType().startsWith("com.kongye.sandboxprobe/")) {
+                            task.finishAndRemoveTask();
+                            removed++;
+                        }
+                    }
+                    report(context, "PROBE_TASKS_REMOVED=" + removed);
+                } catch (RuntimeException error) { report(context, "PROBE_CLEANUP_FAILED=" + error.getClass().getSimpleName()); }
                 break;
             default:
                 report(context, "ERROR: Unknown command '" + cmd + "'");

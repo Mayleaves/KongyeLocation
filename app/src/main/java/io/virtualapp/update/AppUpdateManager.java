@@ -438,7 +438,7 @@ public final class AppUpdateManager {
         String ver = normalizeVersion(tag);
         String name = obj.optString("name", "");
         if (TextUtils.isEmpty(name)) name = "空叶定位 " + ver;
-        String body = cleanReleaseMarkdown(obj.optString("body", ""));
+        String body = obj.optString("body", "").trim();
         String published = formatIsoDate(obj.optString("published_at", ""));
         String htmlUrl = obj.optString("html_url", RELEASES_PAGE_URL);
 
@@ -485,6 +485,18 @@ public final class AppUpdateManager {
 
     public static List<ReleaseInfo> getBuiltInHistory() {
         List<ReleaseInfo> list = new ArrayList<>();
+        list.add(new ReleaseInfo(
+                "v1.0.2", "1.0.2", "空叶定位 1.0.2",
+                "• 修复更新说明中标题、加粗等 Markdown 标记直接显示的问题\n"
+                        + "• 更新弹窗与更新历史统一说明排版，长说明支持滚动查看\n"
+                        + "• 已安装版本高于线上发行版时，显示对应的本机版本说明和日期",
+                "2026-12-03", REPO_URL + "/releases/tag/v1.0.2", "", "", 0L, false));
+        list.add(new ReleaseInfo(
+                "v1.0.1", "1.0.1", "空叶定位 1.0.1",
+                "• 分享优先复用同一应用空间的现有任务，减少最近任务中的重复卡片\n"
+                        + "• 统一最近任务图标样式，标明应用来源\n"
+                        + "• 修复企业微信转发确认等透明窗口显示黑色背景的问题",
+                "2026-12-03", REPO_URL + "/releases/tag/v1.0.1", "", "", 0L, false));
         list.add(new ReleaseInfo(
                 "v1.0.0", "1.0.0", "空叶定位 1.0.0",
                 "• 全新「用空间内的应用打开」底部浮层：支持从系统分享与打开方式将文件、多文件、文字或链接直接转交空间内应用及分身，保留原文件名与只读权限，采用圆角方形图标、内容预览条与日夜自适应卡片\n"
@@ -760,25 +772,6 @@ public final class AppUpdateManager {
     private static String formatIsoDate(String iso) {
         if (TextUtils.isEmpty(iso)) return "";
         return iso.length() >= 10 ? iso.substring(0, 10) : iso;
-    }
-
-    private static String cleanReleaseMarkdown(String raw) {
-        if (TextUtils.isEmpty(raw)) return "常规优化与体验改进。";
-        String[] lines = raw.replace("\r\n", "\n").split("\n");
-        StringBuilder sb = new StringBuilder();
-        for (String line : lines) {
-            String t = line.trim();
-            if (t.isEmpty()) continue;
-            if (t.startsWith("## ") || t.startsWith("# ")) {
-                continue;
-            }
-            if (t.startsWith("- ") || t.startsWith("* ")) {
-                t = "• " + t.substring(2).trim();
-            }
-            if (sb.length() > 0) sb.append('\n');
-            sb.append(t);
-        }
-        return sb.length() > 0 ? sb.toString() : raw.trim();
     }
 
     private static String friendlyNetworkError(Throwable e) {
