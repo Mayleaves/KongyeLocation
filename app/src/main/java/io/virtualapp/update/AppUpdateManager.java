@@ -486,6 +486,11 @@ public final class AppUpdateManager {
     public static List<ReleaseInfo> getBuiltInHistory() {
         List<ReleaseInfo> list = new ArrayList<>();
         list.add(new ReleaseInfo(
+                "v1.0.3", "1.0.3", "空叶定位 1.0.3",
+                "• 修复新版 Android 中系统已授权、空间内应用兼容权限检查仍误报拒绝的问题\n"
+                        + "• 适配新版 AppOps 权限身份链和服务缓存，保留系统对未授权操作的拒绝结果",
+                "2026-12-04", REPO_URL + "/releases/tag/v1.0.3", "", "", 0L, false));
+        list.add(new ReleaseInfo(
                 "v1.0.2", "1.0.2", "空叶定位 1.0.2",
                 "• 修复更新说明中标题、加粗等 Markdown 标记直接显示的问题\n"
                         + "• 更新弹窗与更新历史统一说明排版，长说明支持滚动查看\n"

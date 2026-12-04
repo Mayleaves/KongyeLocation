@@ -156,6 +156,9 @@ public class CmdReceiver extends BroadcastReceiver {
             case "probe_compat":
                 cmdProbeGuestNotify(context, false, null, true);
                 break;
+            case "probe_permissions":
+                cmdProbeGuestNotify(context, false, null, false, "com.kongye.sandboxprobe.PermissionProbeService");
+                break;
             case "probe_presentation":
             case "probe_task_share":
                 try {
@@ -422,6 +425,12 @@ public class CmdReceiver extends BroadcastReceiver {
 
     private void cmdProbeGuestNotify(Context context, boolean testNotification, Integer badgeCount,
                                      boolean compatibility) {
+        cmdProbeGuestNotify(context, testNotification, badgeCount, compatibility,
+                compatibility ? "com.kongye.sandboxprobe.CompatibilityProbeActivity" : null);
+    }
+
+    private void cmdProbeGuestNotify(Context context, boolean testNotification, Integer badgeCount,
+                                     boolean compatibility, String activityName) {
         try {
             java.io.File apk = new java.io.File(context.getCacheDir(), "probe_latest.apk");
             try (java.io.InputStream in = context.getAssets().open("probe.apk");
@@ -438,10 +447,16 @@ public class CmdReceiver extends BroadcastReceiver {
                 report(context, "PROBE_INSTALL_FAILED: " + (res != null ? res.error : "null"));
                 return;
             }
+            if ("com.kongye.sandboxprobe.PermissionProbeService".equals(activityName)) {
+                Intent service = new Intent().setClassName("com.kongye.sandboxprobe", activityName);
+                android.content.ComponentName started = com.lody.virtual.client.ipc.VActivityManager.get()
+                        .startService(null, service, null, 0);
+                report(context, started != null ? "PERMISSION_PROBE_STARTED" : "PERMISSION_PROBE_START_FAILED");
+                return;
+            }
             Intent launch = VirtualCore.get().getLaunchIntent("com.kongye.sandboxprobe", 0);
             if (launch != null) {
-                if (compatibility) launch.setClassName("com.kongye.sandboxprobe",
-                        "com.kongye.sandboxprobe.CompatibilityProbeActivity");
+                if (activityName != null) launch.setClassName("com.kongye.sandboxprobe", activityName);
                 launch.putExtra("post_test_notification", testNotification);
                 if (badgeCount != null) launch.putExtra("test_badge_count", badgeCount);
                 com.lody.virtual.client.ipc.VActivityManager.get().startActivity(launch, 0);

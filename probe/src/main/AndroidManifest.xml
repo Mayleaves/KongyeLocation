@@ -12,6 +12,7 @@
         <activity android:name=".WindowProbeActivity" android:exported="false" />
         <activity android:name=".ServiceProbeActivity" android:exported="false" />
         <activity android:name=".CompatibilityProbeActivity" android:exported="false" />
+        <service android:name=".PermissionProbeService" android:exported="false" />
         <activity android:name=".PresentationProbeActivity" android:exported="false" />
         <activity android:name=".TranslucentProbeActivity" android:exported="false"
             android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
