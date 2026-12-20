@@ -69,7 +69,7 @@ public class CmdReceiver extends BroadcastReceiver {
             report(context, "ERROR: No 'cmd' specified. Available: clone|launch|run|update|list|kill|killall|reboot|uninstall|check|clear");
             return;
         }
-        cmd = cmd.trim().toLowerCase();
+        cmd = cmd.trim().toLowerCase(java.util.Locale.ROOT);
 
         String pkg = intent.getStringExtra("pkg");
         if (pkg != null) pkg = pkg.trim();
@@ -158,6 +158,18 @@ public class CmdReceiver extends BroadcastReceiver {
                 break;
             case "probe_permissions":
                 cmdProbeGuestNotify(context, false, null, false, "com.kongye.sandboxprobe.PermissionProbeService");
+                break;
+            case "probe_service":
+                cmdProbeGuestNotify(context, false, null, false, "com.kongye.sandboxprobe.ServiceProbeActivity");
+                break;
+            case "probe_saved_media":
+                cmdProbeGuestNotify(context, false, null, false, "com.kongye.sandboxprobe.SavedMediaProbeActivity");
+                break;
+            case "probe_repeat":
+                cmdProbeGuestNotify(context, false, null, false, "com.kongye.sandboxprobe.RepeatPreviewActivity");
+                break;
+            case "probe_outgoing_zip":
+                cmdProbeGuestNotify(context, false, null, false, "com.kongye.sandboxprobe.OutgoingZipProbeActivity");
                 break;
             case "probe_presentation":
             case "probe_task_share":
@@ -429,47 +441,71 @@ public class CmdReceiver extends BroadcastReceiver {
                 compatibility ? "com.kongye.sandboxprobe.CompatibilityProbeActivity" : null);
     }
 
+    private static final java.util.concurrent.Executor PROBE_WORKER =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "KongyeProbe"));
+
     private void cmdProbeGuestNotify(Context context, boolean testNotification, Integer badgeCount,
                                      boolean compatibility, String activityName) {
-        try {
-            java.io.File apk = new java.io.File(context.getCacheDir(), "probe_latest.apk");
-            try (java.io.InputStream in = context.getAssets().open("probe.apk");
-                 java.io.OutputStream out = new java.io.FileOutputStream(apk)) {
-                byte[] buf = new byte[16384];
-                int n;
-                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+        PendingResult pending = goAsync();
+        Context app = context.getApplicationContext();
+        PROBE_WORKER.execute(() -> {
+            try {
+                String result = launchProbe(app, testNotification, badgeCount, compatibility, activityName);
+                Log.i(TAG, result);
+                pending.setResultCode(0);
+                pending.setResultData(result);
+            } catch (Exception error) {
+                Log.e(TAG, "Probe launch failed", error);
+                pending.setResultData("PROBE_NOTIFY_ERR: " + error.getClass().getSimpleName());
+            } finally {
+                pending.finish();
             }
-            InstallResult res = VirtualCore.get().installPackage(
-                    apk.getAbsolutePath(),
-                    InstallStrategy.UPDATE_IF_EXIST | InstallStrategy.SKIP_DEX_OPT);
-            apk.delete();
-            if (res == null || !res.isSuccess) {
-                report(context, "PROBE_INSTALL_FAILED: " + (res != null ? res.error : "null"));
-                return;
+        });
+    }
+
+    private String launchProbe(Context context, boolean testNotification, Integer badgeCount,
+                               boolean compatibility, String activityName) throws java.io.IOException {
+        java.io.File apk = java.io.File.createTempFile("self-check-", ".apk", context.getCacheDir());
+        try {
+            try (java.io.InputStream in = context.getAssets().open("probe.apk")) {
+                java.nio.file.Files.copy(in, apk.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            // Reinstalling a running probe kills its service and UI processes during handoff.
+            VirtualCore core = VirtualCore.get();
+            InstalledAppInfo info = core.getInstalledAppInfo("com.kongye.sandboxprobe", 0);
+            java.io.File existing = info == null || info.apkPath == null ? null : new java.io.File(info.apkPath);
+            boolean reuse = existing != null && existing.isFile() && existing.length() == apk.length()
+                    && core.isAppInstalledAsUser(0, "com.kongye.sandboxprobe")
+                    && java.util.Arrays.equals(java.nio.file.Files.readAllBytes(existing.toPath()),
+                                               java.nio.file.Files.readAllBytes(apk.toPath()));
+            if (!reuse) {
+                InstallResult res = core.installPackage(apk.getAbsolutePath(),
+                        InstallStrategy.UPDATE_IF_EXIST | InstallStrategy.SKIP_DEX_OPT);
+                if (res == null || !res.isSuccess) return "PROBE_INSTALL_FAILED: " + (res != null ? res.error : "null");
             }
             if ("com.kongye.sandboxprobe.PermissionProbeService".equals(activityName)) {
                 Intent service = new Intent().setClassName("com.kongye.sandboxprobe", activityName);
                 android.content.ComponentName started = com.lody.virtual.client.ipc.VActivityManager.get()
                         .startService(null, service, null, 0);
-                report(context, started != null ? "PERMISSION_PROBE_STARTED" : "PERMISSION_PROBE_START_FAILED");
-                return;
+                return started != null ? "PERMISSION_PROBE_STARTED" : "PERMISSION_PROBE_START_FAILED";
             }
-            Intent launch = VirtualCore.get().getLaunchIntent("com.kongye.sandboxprobe", 0);
+            Intent launch = activityName == null ? core.getLaunchIntent("com.kongye.sandboxprobe", 0)
+                    : new Intent().setClassName("com.kongye.sandboxprobe", activityName)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             if (launch != null) {
-                if (activityName != null) launch.setClassName("com.kongye.sandboxprobe", activityName);
                 launch.putExtra("post_test_notification", testNotification);
                 if (badgeCount != null) launch.putExtra("test_badge_count", badgeCount);
-                com.lody.virtual.client.ipc.VActivityManager.get().startActivity(launch, 0);
+                int result = com.lody.virtual.client.ipc.VActivityManager.get().startActivity(launch, 0);
+                if (result < 0) return "PROBE_START_FAILED: " + result;
                 if (compatibility) {
                     new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
                             () -> sendProbeIsolationChecks(context.getApplicationContext()), 800);
                 }
-                Log.i(TAG, "PROBE_GUEST_LAUNCHED");
-                setResultCode(0);
-                setResultData("PROBE_GUEST_LAUNCHED");
+                return "PROBE_GUEST_LAUNCHED";
             }
-        } catch (Throwable t) {
-            report(context, "PROBE_NOTIFY_ERR: " + t.getMessage());
+            return "PROBE_START_FAILED: no launch intent";
+        } finally {
+            if (!apk.delete()) Log.w(TAG, "Could not clean up temporary self-check APK");
         }
     }
 

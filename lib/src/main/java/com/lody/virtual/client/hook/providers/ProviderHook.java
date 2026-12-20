@@ -197,8 +197,16 @@ public class ProviderHook implements InvocationHandler {
                 return getType(methodBox, (Uri) args[0]);
             } else if ("delete".equals(name)) {
                 Uri url = (Uri) args[start];
-                String selection = (String) args[start + 1];
-                String[] selectionArgs = (String[]) args[start + 2];
+                String selection;
+                String[] selectionArgs;
+                if (args.length == start + 2) {
+                    Bundle extras = (Bundle) args[start + 1];
+                    selection = extras != null ? extras.getString(QUERY_ARG_SQL_SELECTION) : null;
+                    selectionArgs = extras != null ? extras.getStringArray(QUERY_ARG_SQL_SELECTION_ARGS) : null;
+                } else {
+                    selection = (String) args[start + 1];
+                    selectionArgs = (String[]) args[start + 2];
+                }
                 return delete(methodBox, url, selection, selectionArgs);
             } else if ("bulkInsert".equals(name)) {
                 Uri url = (Uri) args[start];
@@ -207,8 +215,16 @@ public class ProviderHook implements InvocationHandler {
             } else if ("update".equals(name)) {
                 Uri url = (Uri) args[start];
                 ContentValues values = (ContentValues) args[start + 1];
-                String selection = (String) args[start + 2];
-                String[] selectionArgs = (String[]) args[start + 3];
+                String selection;
+                String[] selectionArgs;
+                if (args.length == start + 3) {
+                    Bundle extras = (Bundle) args[start + 2];
+                    selection = extras != null ? extras.getString(QUERY_ARG_SQL_SELECTION) : null;
+                    selectionArgs = extras != null ? extras.getStringArray(QUERY_ARG_SQL_SELECTION_ARGS) : null;
+                } else {
+                    selection = (String) args[start + 2];
+                    selectionArgs = (String[]) args[start + 3];
+                }
                 return update(methodBox, url, values, selection, selectionArgs);
             } else if ("openFile".equals(name)) {
                 Uri url = (Uri) args[start];

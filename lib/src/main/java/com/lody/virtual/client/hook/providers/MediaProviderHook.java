@@ -23,6 +23,20 @@ class MediaProviderHook extends ProviderHook {
     }
 
     @Override
+    public Bundle call(MethodBox box, String method, String arg, Bundle extras) throws InvocationTargetException {
+        if ("scan_file".equals(method)) {
+            Uri published = com.lody.virtual.helper.compat.PublicMediaBridge.publish(arg,
+                    com.lody.virtual.client.hook.base.MethodProxy.getAppUserId());
+            if (published != null) {
+                Bundle result = new Bundle();
+                result.putParcelable(android.content.Intent.EXTRA_STREAM, published);
+                return result;
+            }
+        }
+        return super.call(box, method, arg, extras);
+    }
+
+    @Override
     public Uri insert(MethodBox methodBox, Uri url, ContentValues initialValues) throws InvocationTargetException {
         if (!(MediaStore.Audio.Media.INTERNAL_CONTENT_URI.equals(url) ||
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI.equals(url)) ||

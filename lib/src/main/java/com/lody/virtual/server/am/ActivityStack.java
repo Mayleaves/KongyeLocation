@@ -22,9 +22,9 @@ import com.lody.virtual.helper.utils.ComponentUtils;
 import com.lody.virtual.remote.AppTaskInfo;
 import com.lody.virtual.remote.StubActivityRecord;
 
-import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
-import java.util.ListIterator;
+import java.util.List;
 
 import mirror.android.app.ActivityManagerNative;
 import mirror.android.app.ActivityThread;
@@ -77,38 +77,42 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
     }
 
 
-    private void deliverNewIntentLocked(ActivityRecord sourceRecord, ActivityRecord targetRecord, Intent intent) {
+    private boolean deliverNewIntentLocked(ActivityRecord sourceRecord, ActivityRecord targetRecord, Intent intent) {
         if (targetRecord == null) {
-            return;
+            return false;
         }
         String creator = sourceRecord != null ? sourceRecord.component.getPackageName() : "android";
         try {
             targetRecord.process.client.scheduleNewIntent(creator, targetRecord.token, intent);
-        } catch (RemoteException e) {
-            e.printStackTrace();
-        } catch (NullPointerException npe) {
-            npe.printStackTrace();
+            return true;
+        } catch (RemoteException | NullPointerException unavailable) {
+            return false;
         }
     }
 
     private TaskRecord findTaskByAffinityLocked(int userId, String affinity) {
-        for (int i = 0; i < this.mHistory.size(); i++) {
-            TaskRecord r = this.mHistory.valueAt(i);
-            if (userId == r.userId && affinity.equals(r.affinity)) {
-                return r;
+        synchronized (mHistory) {
+            for (int i = 0; i < this.mHistory.size(); i++) {
+                TaskRecord r = this.mHistory.valueAt(i);
+                if (userId == r.userId && affinity.equals(r.affinity) && !r.isFinishing()) {
+                    return r;
+                }
             }
+            return null;
         }
-        return null;
     }
 
     private TaskRecord findTaskByIntentLocked(int userId, Intent intent) {
-        for (int i = 0; i < this.mHistory.size(); i++) {
-            TaskRecord r = this.mHistory.valueAt(i);
-            if (userId == r.userId && r.taskRoot != null && intent.getComponent().equals(r.taskRoot.getComponent())) {
-                return r;
+        synchronized (mHistory) {
+            for (int i = 0; i < this.mHistory.size(); i++) {
+                TaskRecord r = this.mHistory.valueAt(i);
+                if (userId == r.userId && r.taskRoot != null && intent.getComponent().equals(r.taskRoot.getComponent())
+                        && !r.isFinishing()) {
+                    return r;
+                }
             }
+            return null;
         }
-        return null;
     }
 
     private static boolean isLauncherIntent(Intent intent) {
@@ -117,35 +121,39 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
     }
 
     private TaskRecord findLauncherTaskLocked(int userId, String packageName) {
-        TaskRecord result = null;
-        for (int i = 0; i < mHistory.size(); i++) {
-            TaskRecord task = mHistory.valueAt(i);
-            Intent root = task.taskRoot;
-            if (task.userId == userId && root != null && isLauncherIntent(root)
-                    && root.getComponent() != null && packageName.equals(root.getComponent().getPackageName())
-                    && !task.isFinishing() && (result == null || task.taskId > result.taskId)) result = task;
+        synchronized (mHistory) {
+            TaskRecord result = null;
+            for (int i = 0; i < mHistory.size(); i++) {
+                TaskRecord task = mHistory.valueAt(i);
+                Intent root = task.taskRoot;
+                if (task.userId == userId && root != null && isLauncherIntent(root)
+                        && root.getComponent() != null && packageName.equals(root.getComponent().getPackageName())
+                        && !task.isFinishing() && (result == null || task.taskId > result.taskId)) result = task;
+            }
+            return result;
         }
-        return result;
     }
 
     private ActivityRecord findActivityByToken(int userId, IBinder token) {
-        ActivityRecord target = null;
-        if (token != null) {
-            for (int i = 0; i < this.mHistory.size(); i++) {
-                TaskRecord task = this.mHistory.valueAt(i);
-                if (task.userId != userId) {
-                    continue;
-                }
-                synchronized (task.activities) {
-                    for (ActivityRecord r : task.activities) {
-                        if (r.token == token) {
-                            target = r;
+        synchronized (mHistory) {
+            ActivityRecord target = null;
+            if (token != null) {
+                for (int i = 0; i < this.mHistory.size(); i++) {
+                    TaskRecord task = this.mHistory.valueAt(i);
+                    if (task.userId != userId) {
+                        continue;
+                    }
+                    synchronized (task.activities) {
+                        for (ActivityRecord r : task.activities) {
+                            if (r.token == token) {
+                                target = r;
+                            }
                         }
                     }
                 }
             }
+            return target;
         }
-        return target;
     }
 
     private boolean markTaskByClearTarget(TaskRecord task, ClearTarget clearTarget, ComponentName component) {
@@ -196,24 +204,26 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
      * as well. A new TaskRecord will be recreated in `onActivityCreated`
      */
     private void optimizeTasksLocked() {
-        // noinspection deprecation
-        ArrayList<ActivityManager.RecentTaskInfo> recentTask = new ArrayList<>(mAM.getRecentTasks(Integer.MAX_VALUE,
-                ActivityManager.RECENT_WITH_EXCLUDED | ActivityManager.RECENT_IGNORE_UNAVAILABLE));
-        int N = mHistory.size();
-        while (N-- > 0) {
-            TaskRecord task = mHistory.valueAt(N);
-            ListIterator<ActivityManager.RecentTaskInfo> iterator = recentTask.listIterator();
-            boolean taskAlive = false;
-            while (iterator.hasNext()) {
-                ActivityManager.RecentTaskInfo info = iterator.next();
-                if (info.id == task.taskId) {
-                    taskAlive = true;
-                    iterator.remove();
-                    break;
-                }
-            }
-            if (!taskAlive) {
-                mHistory.removeAt(N);
+        // Do not hold mHistory across a system call, or prune tasks created during it.
+        TaskRecord[] snapshot;
+        synchronized (mHistory) {
+            if (mHistory.size() == 0) return;
+            snapshot = new TaskRecord[mHistory.size()];
+            for (int i = 0; i < snapshot.length; i++) snapshot[i] = mHistory.valueAt(i);
+        }
+        List<ActivityManager.RecentTaskInfo> recent;
+        try {
+            recent = mAM.getRecentTasks(Integer.MAX_VALUE,
+                    ActivityManager.RECENT_WITH_EXCLUDED | ActivityManager.RECENT_IGNORE_UNAVAILABLE);
+        } catch (RuntimeException unavailable) {
+            return;
+        }
+        if (recent == null || recent.isEmpty()) return;
+        HashSet<Integer> live = new HashSet<>();
+        for (ActivityManager.RecentTaskInfo info : recent) live.add(info.id);
+        synchronized (mHistory) {
+            for (TaskRecord task : snapshot) {
+                if (!live.contains(task.taskId) && mHistory.get(task.taskId) == task) mHistory.remove(task.taskId);
             }
         }
     }
@@ -392,7 +402,7 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
                 && !containFlags(intent, Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
                 && info.documentLaunchMode == ActivityInfo.DOCUMENT_LAUNCH_NONE) {
             TaskRecord mainTask = findLauncherTaskLocked(userId, info.packageName);
-            if (mainTask != null) {
+            if (mainTask != null && (incomingShare || intent.getComponent().equals(mainTask.taskRoot.getComponent()))) {
                 reuseTask = mainTask;
                 mainTaskReused = launcher;
                 android.util.Log.i("KongyeTaskRoute", "Reused task=" + mainTask.taskId + " pkg=" + info.packageName
@@ -401,12 +411,31 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
         }
 
         boolean taskMarked = false;
-        if (reuseTask == null) {
-            startActivityInNewTaskLocked(userId, intent, info, options);
+        if (reuseTask == null || reuseTask.isFinishing()) {
+            return startActivityInNewTaskLocked(userId, intent, info, options);
         } else {
             boolean delivered = false;
-            mAM.moveTaskToFront(reuseTask.taskId, 0);
-            boolean startTaskToFront = !clearTask && !clearTop && (mainTaskReused || ComponentUtils.isSameIntent(intent, reuseTask.taskRoot));
+            if (reuseTask != sourceTask) {
+                mAM.moveTaskToFront(reuseTask.taskId, 0);
+            }
+            // Only the launcher can restore a task without dispatching a new request.
+            // Two previews or shares can differ solely in their extras / ClipData.
+            if (launcher && intent.getData() == null && intent.getClipData() == null
+                    && !containFlags(intent, Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    && (mainTaskReused || ComponentUtils.isSameIntent(intent, reuseTask.taskRoot))) {
+                Bundle extras = intent.getExtras();
+                // Restore without clearing the foreground chat when the root uses singleTask.
+                if (extras == null || extras.isEmpty() || (extras.size() == 1 && extras.containsKey("_VA_|_sender_"))) {
+                    com.lody.virtual.server.interfaces.IUiCallback callback = VirtualCore.getUiCallback(intent);
+                    if (callback != null) {
+                        VirtualRuntime.getUIHandler().post(() -> {
+                            try { callback.onAppOpened(info.packageName, userId); }
+                            catch (RemoteException ignored) { }
+                        });
+                    }
+                    return 0;
+                }
+            }
 
             if (clearTarget.deliverIntent || singleTop) {
                 taskMarked = markTaskByClearTarget(reuseTask, clearTarget, intent.getComponent());
@@ -416,8 +445,7 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
                 }
                 // Target activity is on top
                 if (topRecord != null && !topRecord.marked && topRecord.component.equals(intent.getComponent())) {
-                    deliverNewIntentLocked(sourceRecord, topRecord, intent);
-                    delivered = true;
+                    delivered = deliverNewIntentLocked(sourceRecord, topRecord, intent);
                 }
             }
             if (taskMarked) {
@@ -425,19 +453,26 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
                     scheduleFinishMarkedActivityLocked();
                 }
             }
-            if (!startTaskToFront) {
-                if (!delivered) {
-                    destIntent = startActivityProcess(userId, sourceRecord, intent, info);
-                    if (destIntent != null) {
-                        startActivityFromSourceTask(reuseTask, destIntent, info, resultWho, requestCode, options);
-                    }
+            if (!delivered) {
+                // Snapshot the caller before starting a process. A concurrent destroy can
+                // otherwise empty the list between size() and get() and drop the launch.
+                ActivityRecord caller;
+                synchronized (reuseTask.activities) {
+                    caller = sourceRecord != null && !sourceRecord.marked && sourceTask == reuseTask
+                            && reuseTask.activities.contains(sourceRecord) ? sourceRecord : topActivityInTask(reuseTask);
                 }
+                if (caller == null) {
+                    return startActivityInNewTaskLocked(userId, intent, info, options);
+                }
+                destIntent = startActivityProcess(userId, sourceRecord, intent, info);
+                if (destIntent == null) return com.lody.virtual.helper.compat.ActivityManagerCompat.START_INTENT_NOT_RESOLVED;
+                return realStartActivityLocked(caller.token, destIntent, resultWho, requestCode, options);
             }
         }
         return 0;
     }
 
-    private void startActivityInNewTaskLocked(int userId, Intent intent, ActivityInfo info, Bundle options) {
+    private int startActivityInNewTaskLocked(int userId, Intent intent, ActivityInfo info, Bundle options) {
         Intent destIntent = startActivityProcess(userId, null, intent, info);
         if (destIntent != null) {
             destIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -456,7 +491,9 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
             } else {
                 VirtualCore.get().getContext().startActivity(destIntent);
             }
+            return 0;
         }
+        return com.lody.virtual.helper.compat.ActivityManagerCompat.START_INTENT_NOT_RESOLVED;
     }
 
     private void scheduleFinishMarkedActivityLocked() {
@@ -481,17 +518,6 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
         }
     }
 
-    private void startActivityFromSourceTask(TaskRecord task, Intent intent, ActivityInfo info, String resultWho,
-                                             int requestCode, Bundle options) {
-        ActivityRecord top = task.activities.isEmpty() ? null : task.activities.get(task.activities.size() - 1);
-        if (top != null) {
-            if (startActivityProcess(task.userId, top, intent, info) != null) {
-                realStartActivityLocked(top.token, intent, resultWho, requestCode, options);
-            }
-        }
-    }
-
-
     private void realStartActivitiesLocked(IBinder resultTo, Intent[] intents, String[] resolvedTypes, Bundle options) {
         Class<?>[] types = IActivityManager.startActivities.paramList();
         Object[] args = new Object[types.length];
@@ -515,7 +541,7 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
                 (Object[]) args);
     }
 
-    private void realStartActivityLocked(IBinder resultTo, Intent intent, String resultWho, int requestCode,
+    private int realStartActivityLocked(IBinder resultTo, Intent intent, String resultWho, int requestCode,
                                          Bundle options) {
         Class<?>[] types = mirror.android.app.IActivityManager.startActivity.paramList();
         Object[] args = new Object[types.length];
@@ -537,13 +563,14 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
             args[optionsIndex] = options;
         }
         args[resolvedTypeIndex] = intent.getType();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR2) {
-            args[intentIndex - 1] = VirtualCore.get().getHostPkg();
-        }
+        int packageIndex = ArrayUtils.protoIndexOf(types, String.class);
+        if (packageIndex >= 0 && packageIndex < intentIndex) args[packageIndex] = VirtualCore.get().getHostPkg();
         ClassUtils.fixArgs(types, args);
 
-        mirror.android.app.IActivityManager.startActivity.call(ActivityManagerNative.getDefault.call(),
+        Integer result = mirror.android.app.IActivityManager.startActivity.call(ActivityManagerNative.getDefault.call(),
                 (Object[]) args);
+        return result == null ? com.lody.virtual.helper.compat.ActivityManagerCompat.START_INTENT_NOT_RESOLVED
+                : Math.min(result, 0);
     }
 
     private String fetchStubActivity(int vpid, ActivityInfo targetInfo) {
@@ -634,15 +661,17 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
     void onActivityCreated(ProcessRecord targetApp, ComponentName component, ComponentName caller, IBinder token,
                            Intent taskRoot, String affinity, int taskId, int launchMode, int flags) {
         synchronized (mHistory) {
-            optimizeTasksLocked();
             TaskRecord task = mHistory.get(taskId);
-            if (task == null) {
+            if (task == null || task.userId != targetApp.userId) {
                 task = new TaskRecord(taskId, targetApp.userId, affinity, taskRoot);
                 mHistory.put(taskId, task);
             }
             ActivityRecord record = new ActivityRecord(task, component, caller, token, targetApp.userId, targetApp,
                     launchMode, flags, affinity);
             synchronized (task.activities) {
+                for (int i = task.activities.size() - 1; i >= 0; --i) {
+                    if (task.activities.get(i).token == token) task.activities.remove(i);
+                }
                 task.activities.add(record);
             }
         }
@@ -650,7 +679,6 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
 
     void onActivityResumed(int userId, IBinder token) {
         synchronized (mHistory) {
-            optimizeTasksLocked();
             ActivityRecord r = findActivityByToken(userId, token);
             if (r != null) {
                 synchronized (r.task.activities) {
@@ -663,7 +691,6 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
 
     ActivityRecord onActivityDestroyed(int userId, IBinder token) {
         synchronized (mHistory) {
-            optimizeTasksLocked();
             ActivityRecord r = findActivityByToken(userId, token);
             if (r != null) {
                 synchronized (r.task.activities) {
@@ -678,7 +705,6 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
 
     void processDied(ProcessRecord record) {
         synchronized (mHistory) {
-            optimizeTasksLocked();
             int N = mHistory.size();
             while (N-- > 0) {
                 TaskRecord task = mHistory.valueAt(N);

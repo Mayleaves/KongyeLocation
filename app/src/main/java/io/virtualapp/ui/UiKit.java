@@ -22,6 +22,10 @@ import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowInsetsController;
 import android.view.animation.DecelerateInterpolator;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Dual-Mode Design System supporting:
@@ -135,10 +139,9 @@ public final class UiKit {
                 .putBoolean(KEY_ICON_SYNC_PENDING, true)
                 .apply();
         syncTheme(context);
-        // Do NOT call setComponentEnabledSetting() while the app is in the foreground,
-        // because ColorOS / Android 14-16 immediately kills the task when an active LAUNCHER
-        // alias is disabled! Instead, XApp applies the pending icon switch quietly when the
-        // user leaves the app to the background.
+        if (Build.VERSION.SDK_INT >= 33) flushPendingLauncherIconSync(context);
+        // Modern devices replace both aliases while the stable home task covers the launcher.
+        // Older devices retain the deferred path because they only support separate updates.
     }
 
     public static void toggleDayNightQuick(Context context) {
@@ -150,8 +153,9 @@ public final class UiKit {
         if (context == null) return;
         SharedPreferences sp = context.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE);
         if (!sp.getBoolean(KEY_ICON_SYNC_PENDING, false)) return;
-        sp.edit().putBoolean(KEY_ICON_SYNC_PENDING, false).apply();
-        syncLauncherIcon(context);
+        if (syncLauncherIcon(context)) {
+            sp.edit().putBoolean(KEY_ICON_SYNC_PENDING, false).apply();
+        }
     }
 
     public static ComponentName getActiveLauncherComponent(Context context) {
@@ -165,8 +169,8 @@ public final class UiKit {
         return new ComponentName(context.getPackageName(), cls);
     }
 
-    public static void syncLauncherIcon(Context context) {
-        if (context == null) return;
+    public static boolean syncLauncherIcon(Context context) {
+        if (context == null) return false;
         try {
             PackageManager pm = context.getPackageManager();
             String pkg = context.getPackageName();
@@ -175,6 +179,22 @@ public final class UiKit {
                     ? ALIAS_LIGHT
                     : (mode == MODE_SYSTEM ? ALIAS_SYSTEM : ALIAS_DARK);
             String[] allAliases = new String[]{ALIAS_DARK, ALIAS_LIGHT, ALIAS_SYSTEM};
+
+            if (Build.VERSION.SDK_INT >= 33) {
+                // One package update: the launcher must not observe two enabled aliases.
+                List<PackageManager.ComponentEnabledSetting> changes = new ArrayList<>();
+                for (String alias : allAliases) {
+                    ComponentName component = new ComponentName(pkg, alias);
+                    int state = alias.equals(activeAlias) ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                            : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+                    if (pm.getComponentEnabledSetting(component) != state) {
+                        changes.add(new PackageManager.ComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP));
+                    }
+                }
+                if (!changes.isEmpty()) pm.setComponentEnabledSettings(changes);
+                Log.i("KongyeLauncherIcon", "Applied batch alias=" + activeAlias + " changes=" + changes.size());
+                return true;
+            }
 
             // 1. Enable target alias first so launcher never sees zero active entry points
             ComponentName targetComp = new ComponentName(pkg, activeAlias);
@@ -196,7 +216,11 @@ public final class UiKit {
                     }
                 }
             }
-        } catch (Throwable ignored) {
+            Log.i("KongyeLauncherIcon", "Applied legacy alias=" + activeAlias);
+            return true;
+        } catch (RuntimeException error) {
+            Log.w("KongyeLauncherIcon", "Icon update deferred", error);
+            return false;
         }
     }
 

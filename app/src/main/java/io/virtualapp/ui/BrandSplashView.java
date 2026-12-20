@@ -35,8 +35,9 @@ public final class BrandSplashView extends View {
     private final boolean animationsEnabled = ValueAnimator.areAnimatorsEnabled();
     private final Runnable onFinished;
 
-    private int lastW = -1;
-    private int lastH = -1;
+    private float doorCx, doorCy;
+    private float doorW, doorH;
+    private float doorTop, doorBottom;
     private boolean lastDark = true;
     private LinearGradient cosmosShader;
     private RadialGradient portalAuraShader;
@@ -77,6 +78,7 @@ public final class BrandSplashView extends View {
         this.density = context.getResources().getDisplayMetrics().density;
         this.wordmarkRenderer = new KongyeWordmarkView(context);
         this.onFinished = onFinished;
+        paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         setBackgroundColor(UiKit.isDark() ? 0xFF0B0E1A : 0xFFFFFFFF);
         setClickable(true);
         setContentDescription("空叶定位时空任意门启动画面");
@@ -126,6 +128,52 @@ public final class BrandSplashView extends View {
     }
 
     @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (w <= 0 || h <= 0) return;
+
+        doorCx = w * 0.50f;
+        doorCy = h * 0.555f;
+        doorW = Math.min(w * 0.34f, 142f * density);
+        doorH = doorW * 1.62f;
+        doorTop = doorCy - doorH / 2f;
+        doorBottom = doorCy + doorH / 2f;
+        innerSunsetShader = new LinearGradient(
+                0f, doorTop, 0f, doorBottom,
+                new int[]{0xFF5D2D46, 0xFFD96D57, 0xFFF5B67C, 0xFFFEE8B6},
+                new float[]{0f, 0.42f, 0.78f, 1f},
+                Shader.TileMode.CLAMP);
+        updateThemeShaders(h, UiKit.isDark());
+    }
+
+    private void updateThemeShaders(int h, boolean dark) {
+        lastDark = dark;
+        cosmosShader = dark
+                ? new LinearGradient(
+                0f, 0f, 0f, h,
+                new int[]{0xFF090C17, 0xFF14162B, 0xFF231B36, 0xFF121420},
+                new float[]{0f, 0.42f, 0.76f, 1f},
+                Shader.TileMode.CLAMP)
+                : new LinearGradient(
+                0f, 0f, 0f, h,
+                new int[]{0xFFF5F7FD, 0xFFFFF9F5, 0xFFFFFFFF, 0xFFFFFFFF},
+                new float[]{0f, 0.45f, 0.80f, 1f},
+                Shader.TileMode.CLAMP);
+        portalAuraShader = new RadialGradient(
+                doorCx, doorCy, doorW * 1.65f,
+                dark ? new int[]{0x66F49E7E, 0x28D6645A, 0x0014162B}
+                     : new int[]{0x48F6AE8E, 0x1AD96858, 0x00FFFFFF},
+                new float[]{0f, 0.55f, 1f},
+                Shader.TileMode.CLAMP);
+        floorSpillShader = new LinearGradient(
+                0f, doorBottom - 4f * density, 0f, doorBottom + doorH * 0.62f,
+                dark ? new int[]{0xB8FFE2AA, 0x52F49E76, 0x00121420}
+                     : new int[]{0x75FFD699, 0x2CF49E76, 0x00FFFFFF},
+                new float[]{0f, 0.50f, 1f},
+                Shader.TileMode.CLAMP);
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         int w = getWidth();
@@ -137,50 +185,12 @@ public final class BrandSplashView extends View {
         }
         long elapsed = animationsEnabled ? (SystemClock.uptimeMillis() - started) : MIN_DURATION_MS;
 
-        float doorCx = w * 0.50f;
-        float doorCy = h * 0.555f;
-        float doorW = Math.min(w * 0.34f, 142f * density);
-        float doorH = doorW * 1.62f;
         float doorLeft = doorCx - doorW / 2f;
-        float doorTop = doorCy - doorH / 2f;
         float doorRight = doorCx + doorW / 2f;
-        float doorBottom = doorCy + doorH / 2f;
         float framePad = doorW * 0.085f;
 
         boolean dark = UiKit.isDark();
-        if (w != lastW || h != lastH || dark != lastDark) {
-            lastW = w;
-            lastH = h;
-            lastDark = dark;
-            cosmosShader = dark
-                    ? new LinearGradient(
-                    0f, 0f, 0f, h,
-                    new int[]{0xFF090C17, 0xFF14162B, 0xFF231B36, 0xFF121420},
-                    new float[]{0f, 0.42f, 0.76f, 1f},
-                    Shader.TileMode.CLAMP)
-                    : new LinearGradient(
-                    0f, 0f, 0f, h,
-                    new int[]{0xFFF5F7FD, 0xFFFFF9F5, 0xFFFFFFFF, 0xFFFFFFFF},
-                    new float[]{0f, 0.45f, 0.80f, 1f},
-                    Shader.TileMode.CLAMP);
-            portalAuraShader = new RadialGradient(
-                    doorCx, doorCy, doorW * 1.65f,
-                    dark ? new int[]{0x66F49E7E, 0x28D6645A, 0x0014162B}
-                         : new int[]{0x48F6AE8E, 0x1AD96858, 0x00FFFFFF},
-                    new float[]{0f, 0.55f, 1f},
-                    Shader.TileMode.CLAMP);
-            innerSunsetShader = new LinearGradient(
-                    0f, doorTop, 0f, doorBottom,
-                    new int[]{0xFF5D2D46, 0xFFD96D57, 0xFFF5B67C, 0xFFFEE8B6},
-                    new float[]{0f, 0.42f, 0.78f, 1f},
-                    Shader.TileMode.CLAMP);
-            floorSpillShader = new LinearGradient(
-                    0f, doorBottom - 4f * density, 0f, doorBottom + doorH * 0.62f,
-                    dark ? new int[]{0xB8FFE2AA, 0x52F49E76, 0x00121420}
-                         : new int[]{0x75FFD699, 0x2CF49E76, 0x00FFFFFF},
-                    new float[]{0f, 0.50f, 1f},
-                    Shader.TileMode.CLAMP);
-        }
+        if (dark != lastDark) updateThemeShaders(h, dark);
 
         // 1. Deep Space-Time Cosmos Backdrop
         paint.setStyle(Paint.Style.FILL);
@@ -407,7 +417,6 @@ public final class BrandSplashView extends View {
         wordmarkRenderer.drawCenteredAt(canvas, w / 2f, h * 0.175f + titleLift, 32f * density, titleAlpha);
 
         float subAlpha = easeOutCubic(elapsed, 280, 480);
-        paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setTextSize(11.5f * density);
         paint.setLetterSpacing(0.22f);

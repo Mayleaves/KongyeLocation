@@ -84,6 +84,10 @@
 
     <style name="KongyeSplashSystem" parent="KongyeSplashLight" />
 
+    <style name="KongyeLauncherHome" parent="KongyeSplashSystem">
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+
     <style name="KongyeShareSheetTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsTranslucent">true</item>

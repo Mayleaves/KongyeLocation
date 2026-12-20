@@ -260,6 +260,19 @@ public class VPackageManagerService extends IPackageManager.Stub {
         PackageInfo packageInfo = PackageParserEx.generatePackageInfo(p, flags,
                 ps.firstInstallTime, ps.lastUpdateTime, ps.readUserState(userId), userId);
         if (packageInfo != null) {
+            // Keep manifest permission metadata consistent with checkPermission. Some
+            // clients consult this array instead of Context.checkSelfPermission.
+            if ((flags & PackageManager.GET_PERMISSIONS) != 0 && packageInfo.requestedPermissions != null) {
+                packageInfo.requestedPermissionsFlags = new int[packageInfo.requestedPermissions.length];
+                for (int i = 0; i < packageInfo.requestedPermissions.length; i++) {
+                    int permissionFlags = 0;
+                    if (checkPermission(packageInfo.requestedPermissions[i], p.packageName, userId)
+                            == PackageManager.PERMISSION_GRANTED) {
+                        permissionFlags |= PackageInfo.REQUESTED_PERMISSION_GRANTED;
+                    }
+                    packageInfo.requestedPermissionsFlags[i] = permissionFlags;
+                }
+            }
             Parcel parcel = Parcel.obtain();
             packageInfo.writeToParcel(parcel, 0);
             parcel.setDataPosition(0);
@@ -456,7 +469,18 @@ public class VPackageManagerService extends IPackageManager.Stub {
         synchronized (mPackages) {
             final String pkgName = intent.getPackage();
             if (pkgName == null) {
-                return mActivities.queryIntent(intent, resolvedType, flags, userId);
+                List<ResolveInfo> matches = mActivities.queryIntent(intent, resolvedType, flags, userId);
+                // Old probe APKs persist across host upgrades and registered */* for files.
+                // Keep explicit self-tests working without intercepting user intents.
+                if (matches != null && (Intent.ACTION_VIEW.equals(intent.getAction())
+                        || Intent.ACTION_SEND.equals(intent.getAction())
+                        || Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction()))) {
+                    List<ResolveInfo> filtered = new ArrayList<>(matches);
+                    filtered.removeIf(match -> match != null && match.activityInfo != null
+                            && "com.kongye.sandboxprobe".equals(match.activityInfo.packageName));
+                    return filtered;
+                }
+                return matches;
             }
             final VPackage pkg = mPackages.get(pkgName);
             if (pkg != null) {

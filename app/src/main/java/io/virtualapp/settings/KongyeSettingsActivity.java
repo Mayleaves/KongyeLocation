@@ -58,6 +58,8 @@ public final class KongyeSettingsActivity extends Activity {
     private static final int REQ_LOCAL_BACKUP_EXPORT = 302;
     private static final int REQ_LOCAL_BACKUP_IMPORT = 303;
     private static final int REQ_LOCAL_BACKUP_DELETE = 304;
+    private static final int REQ_LOCATION_DIAGNOSTIC_EXPORT = 305;
+    private static final int REQ_MEDIA_PERMISSION = 306;
 
     private final ExecutorService bgWorker = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -69,6 +71,7 @@ public final class KongyeSettingsActivity extends Activity {
     private TextView notifyValueView;
     private TextView batteryValueView;
     private TextView updateValueView;
+    private TextView mediaPermissionValueView;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -126,7 +129,7 @@ public final class KongyeSettingsActivity extends Activity {
         body.addView(buildThemeSegmentedControl(dark), new LinearLayout.LayoutParams(-1, -2));
 
         TextView themeHint = new TextView(this);
-        themeHint.setText("切换主题即时生效，桌面图标将在切入后台后自动同步");
+        themeHint.setText("切换主题即时生效，桌面图标随外观同步更新");
         themeHint.setTextSize(11.5f);
         themeHint.setTextColor(UiKit.TEXT_3);
         LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(-1, -2);
@@ -155,17 +158,21 @@ public final class KongyeSettingsActivity extends Activity {
         // Section 3: 通知与运行
         addSectionHeader(body, "通知与运行", true);
         LinearLayout runtimeGroup = createGroupContainer(dark);
+        mediaPermissionValueView = addGroupRow(runtimeGroup, KIconView.Type.FOLDER, "照片和视频",
+                "检查中", true, this::showMediaPermissions);
         notifyValueView = addGroupRow(runtimeGroup, KIconView.Type.BELL, "消息通知与红点",
                 "仅新消息", true, this::openNotificationSettings);
         batteryValueView = addGroupRow(runtimeGroup, KIconView.Type.SHIELD, "后台常驻防掉线",
                 "检查中", true, this::requestBatteryWhitelist);
         addGroupRow(runtimeGroup, KIconView.Type.REFRESH, "清理空间后台",
-                "释放内存", false, () -> {
+                "释放内存", true, () -> {
                     if (VirtualCore.get().isStartup()) {
                         VirtualCore.get().killAllApps();
                         Toast.makeText(this, "已清理空间内后台进程", Toast.LENGTH_SHORT).show();
                     }
                 });
+        addGroupRow(runtimeGroup, KIconView.Type.INFO, "喜鹊定位诊断",
+                "记录 / 标记 / 导出", false, this::showLocationDiagnostics);
         body.addView(runtimeGroup, new LinearLayout.LayoutParams(-1, -2));
 
         // Section 4: 关于与更新
@@ -379,6 +386,7 @@ public final class KongyeSettingsActivity extends Activity {
     }
 
     private void refreshValues() {
+        mediaPermissionValueView.setText(io.virtualapp.ui.MediaPermissions.description(this));
         AppLocationStore.LocationConfig globalCfg = AppLocationStore.getGlobalConfig(this);
         if (globalCfg.mode == AppLocationStore.MODE_GLOBAL && globalCfg.point != null) {
             String label = !globalCfg.name.isEmpty() ? globalCfg.name : globalCfg.point.formatShort();
@@ -1023,10 +1031,105 @@ public final class KongyeSettingsActivity extends Activity {
         sheet.show();
     }
 
+    private void showMediaPermissions() {
+        KSheet sheet = new KSheet(this, "照片和视频", "当前：" + io.virtualapp.ui.MediaPermissions.description(this)
+                + "\n空间内应用只能读取你允许空叶访问的照片和视频。选择全部即可显示完整相册，也可以只允许需要的照片。");
+        sheet.addOption(KIconView.Type.FOLDER, "授权或重新选择照片", "由系统显示可用的授权选项", false,
+                () -> io.virtualapp.ui.MediaPermissions.request(this, REQ_MEDIA_PERMISSION));
+        sheet.addOption(KIconView.Type.SHIELD, "打开系统权限设置", "修改照片访问范围或恢复已拒绝的权限", false,
+                () -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
+        sheet.show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_MEDIA_PERMISSION) {
+            refreshValues();
+            Toast.makeText(this, "照片和视频：" + io.virtualapp.ui.MediaPermissions.description(this), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showLocationDiagnostics() {
+        boolean enabled = com.lody.virtual.helper.utils.LocationDiagnosticLog.isEnabled();
+        String status = enabled ? "正在记录，" + new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
+                .format(new java.util.Date(com.lody.virtual.helper.utils.LocationDiagnosticLog.enabledUntil())) + " 自动停止" : "当前未记录";
+        KSheet sheet = new KSheet(this, "喜鹊定位诊断", status
+                + "\n只在本机保存时间、权限、教师页面和定位坐标，最多约 2 MB。不会读取学生名单、聊天或自动签到。导出文件含位置，请仅发给需要排查的人。");
+        sheet.addOption(KIconView.Type.PIN_FILLED, enabled ? "停止记录" : "开启 24 小时记录",
+                enabled ? "保留已有记录，仍可导出" : "开启后重新打开喜鹊；不需要连接电脑", false, () -> {
+                    bgWorker.execute(() -> {
+                        try {
+                            com.lody.virtual.helper.utils.LocationDiagnosticLog.setEnabled(!enabled);
+                            if (!enabled) {
+                                org.json.JSONObject event = new org.json.JSONObject();
+                                event.put("event", "recording_started");
+                                event.put("version", BuildConfig.VERSION_NAME);
+                                com.lody.virtual.helper.utils.LocationDiagnosticLog.record(event);
+                            }
+                            mainHandler.post(() -> Toast.makeText(this, enabled ? "已停止记录" : "已开启，请重新打开喜鹊", Toast.LENGTH_LONG).show());
+                        } catch (Exception error) {
+                            mainHandler.post(() -> Toast.makeText(this, "无法更改记录状态", Toast.LENGTH_LONG).show());
+                        }
+                    });
+                });
+        sheet.addOption(KIconView.Type.HISTORY, "标记刚才的问题",
+                "遇到定位或距离提示后点一次，再保留提示截图", false, () -> {
+                    if (!com.lody.virtual.helper.utils.LocationDiagnosticLog.isEnabled()) {
+                        Toast.makeText(this, "请先开启记录", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    try {
+                        org.json.JSONObject event = new org.json.JSONObject();
+                        event.put("event", "user_problem_marker");
+                        event.put("version", BuildConfig.VERSION_NAME);
+                        com.lody.virtual.helper.utils.LocationDiagnosticLog.record(event);
+                        Toast.makeText(this, "已标记当前时间，请保留提示截图", Toast.LENGTH_LONG).show();
+                    } catch (org.json.JSONException ignored) { }
+                });
+        sheet.addOption(KIconView.Type.DOWNLOAD, "导出诊断记录",
+                "保存为 TXT 文件，回家后可直接提供", false, () -> {
+                    Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    create.addCategory(Intent.CATEGORY_OPENABLE);
+                    create.setType("text/plain");
+                    create.putExtra(Intent.EXTRA_TITLE, "空叶喜鹊诊断-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.CHINA)
+                            .format(new java.util.Date()) + ".txt");
+                    startActivityForResult(create, REQ_LOCATION_DIAGNOSTIC_EXPORT);
+                });
+        sheet.addOption(KIconView.Type.TRASH, "清空诊断记录",
+                "停止记录并删除手机内已有诊断文件", true, () -> {
+                    bgWorker.execute(() -> {
+                        try {
+                            com.lody.virtual.helper.utils.LocationDiagnosticLog.clear();
+                            mainHandler.post(() -> Toast.makeText(this, "诊断记录已清空", Toast.LENGTH_SHORT).show());
+                        } catch (java.io.IOException error) {
+                            mainHandler.post(() -> Toast.makeText(this, "清空失败，请重试", Toast.LENGTH_LONG).show());
+                        }
+                    });
+                });
+        sheet.show();
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_PICK_GLOBAL_LOC && resultCode == RESULT_OK) {
+        if (requestCode == REQ_LOCATION_DIAGNOSTIC_EXPORT && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            bgWorker.execute(() -> {
+                try (java.io.OutputStream output = getContentResolver().openOutputStream(uri, "wt")) {
+                    if (output == null) throw new java.io.IOException("无法打开目标文件");
+                    String header = "空叶定位喜鹊诊断 v" + BuildConfig.VERSION_NAME + "\n"
+                            + "导出时间：" + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.CHINA).format(new java.util.Date()) + "\n"
+                            + "设备：" + Build.MANUFACTURER + " " + Build.MODEL + " / Android " + Build.VERSION.RELEASE + "\n"
+                            + "仅本机权限、页面与定位数据；不含学生名单、聊天或服务器签到记录。\n"
+                            + "坐标一致不能单独证明服务器范围或学生端定位正常。\n\n";
+                    com.lody.virtual.helper.utils.LocationDiagnosticLog.exportTo(output, header);
+                    mainHandler.post(() -> Toast.makeText(this, "诊断记录已导出", Toast.LENGTH_SHORT).show());
+                } catch (Exception error) {
+                    mainHandler.post(() -> Toast.makeText(this, "导出失败，请重新选择文件位置", Toast.LENGTH_LONG).show());
+                }
+            });
+        } else if (requestCode == REQ_PICK_GLOBAL_LOC && resultCode == RESULT_OK) {
             refreshValues();
             setResult(RESULT_OK);
         } else if (requestCode == REQ_LOCAL_BACKUP_EXPORT && resultCode == RESULT_OK && data != null && data.getData() != null) {

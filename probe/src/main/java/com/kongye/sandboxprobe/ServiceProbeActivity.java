@@ -51,7 +51,7 @@ public final class ServiceProbeActivity extends Activity {
                 handler.postDelayed(() -> {
                     try {
                         int[] stopped=snapshot();
-                        if(stopped[2]!=2||stopped[4]!=1) {fail("stop/destroy callbacks mismatch");return;}
+                        if(stopped[2]!=2||stopped[4]!=1) {fail("stop/destroy callbacks mismatch " + java.util.Arrays.toString(stopped));return;}
                         finished=true;text.setText("PASS\nstart / bind / unbind / rebind / stop / destroy\n真实跨进程服务回调全部通过");
                         android.util.Log.i("KongyeServiceProbe","PASS start/bind/unbind/rebind/stop/destroy");
                     } catch(Exception error) {fail(error.toString());}

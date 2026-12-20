@@ -6,14 +6,16 @@ import android.content.Context;
 import android.content.res.TypedArray;
 import android.graphics.Canvas;
 import android.os.Build;
+import android.support.v7.widget.AppCompatTextView;
 import android.text.Layout;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.widget.TextView;
+import io.virtualapp.R;
 
 
-class BaseTextView extends TextView {
+class BaseTextView extends AppCompatTextView {
     protected boolean mSingleLine = false;
     protected boolean mIncludeFontPadding = true;
     protected float mLineSpacingMult = 1;
@@ -26,36 +28,23 @@ class BaseTextView extends TextView {
      * 不拆分单词
      */
     protected boolean mKeepWord = true;
-    @SuppressWarnings("deprecation")
-    private static final int[] ANDROID_ATTRS = new int[]{
-            android.R.attr.includeFontPadding,
-            android.R.attr.lineSpacingMultiplier,
-            android.R.attr.lineSpacingExtra,
-            android.R.attr.maxLines,
-            android.R.attr.singleLine,
-            };
 
     public BaseTextView(Context context) {
         this(context, null);
     }
 
     public BaseTextView(Context context, AttributeSet attrs) {
-        super(context, attrs);
-        if (attrs != null) {
-            TypedArray a = context.obtainStyledAttributes(attrs, ANDROID_ATTRS);
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.JELLY_BEAN) {
-                mIncludeFontPadding = a.getBoolean(a.getIndex(0),  mIncludeFontPadding);
-                mLineSpacingMult = a.getFloat(a.getIndex(1),  mLineSpacingMult);
-                mLineSpacingAdd = a.getDimensionPixelSize(a.getIndex(2),  (int) mLineSpacingAdd);
-                mMaxLines = a.getInteger(a.getIndex(3), mMaxLines);
-            }
-            mSingleLine = a.getBoolean(android.R.attr.singleLine, mSingleLine);
-            a.recycle();
-        }
+        this(context, attrs, android.R.attr.textViewStyle);
     }
 
     public BaseTextView(Context context, AttributeSet attrs, int defStyleAttr) {
-        super(context, attrs);
+        super(context, attrs, defStyleAttr);
+        TypedArray a = context.obtainStyledAttributes(attrs, R.styleable.FitTextView, defStyleAttr, 0);
+        try {
+            mSingleLine = a.getBoolean(R.styleable.FitTextView_android_singleLine, false);
+        } finally {
+            a.recycle();
+        }
     }
 
     public boolean isKeepWord() {

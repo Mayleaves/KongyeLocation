@@ -14,6 +14,7 @@ public class MyComponentDelegate implements ComponentDelegate {
 
     @Override
     public void beforeApplicationCreate(Application application) {
+        io.virtualapp.dev.GuestFilePaths.install(application);
         com.lody.virtual.client.hook.LocationServiceBinding.repair(application);
     }
 
@@ -45,21 +46,24 @@ public class MyComponentDelegate implements ComponentDelegate {
     @Override
     public void afterActivityCreate(Activity activity) {
         io.virtualapp.ui.TaskAppearance.apply(activity);
+        com.lody.virtual.client.hook.secondary.BaiduLocationAdapter.repairActivityLocationClients(activity);
     }
 
     @Override
     public void afterActivityResume(Activity activity) {
         io.virtualapp.ui.TaskAppearance.apply(activity);
+        com.lody.virtual.client.hook.secondary.BaiduLocationAdapter.repairActivityLocationClients(activity);
+        io.virtualapp.location.XiqueLocationDiagnostics.resumed(activity);
     }
 
     @Override
     public void afterActivityPause(Activity activity) {
-
+        io.virtualapp.location.XiqueLocationDiagnostics.paused(activity);
     }
 
     @Override
     public void afterActivityDestroy(Activity activity) {
-
+        io.virtualapp.location.XiqueLocationDiagnostics.stop(activity);
     }
 
     @Override

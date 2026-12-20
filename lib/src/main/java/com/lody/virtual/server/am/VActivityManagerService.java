@@ -398,10 +398,10 @@ public class VActivityManagerService extends IActivityManager.Stub {
                 }
             }
             try {
-                if (Build.VERSION.SDK_INT >= 37) {
-                    if (!bindRecord.connections.isEmpty()) r.process.client.scheduleUnbindService(r,bindRecord.intent);
+                if (!bindRecord.connections.isEmpty()) {
+                    if (Build.VERSION.SDK_INT >= 37) r.process.client.scheduleUnbindService(r,bindRecord.intent);
+                    else IApplicationThreadCompat.scheduleUnbindService(r.process.appThread, r, bindRecord.intent);
                 }
-                else IApplicationThreadCompat.scheduleUnbindService(r.process.appThread, r, bindRecord.intent);
             } catch (RemoteException e) {
                 e.printStackTrace();
             }

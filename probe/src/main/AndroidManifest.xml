@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -11,27 +13,18 @@
         <activity android:name=".WebProbeActivity" android:exported="false" />
         <activity android:name=".WindowProbeActivity" android:exported="false" />
         <activity android:name=".ServiceProbeActivity" android:exported="false" />
+        <activity android:name=".SavedMediaProbeActivity" android:exported="false" />
+        <activity android:name=".RepeatPreviewActivity" android:exported="false" />
+        <activity android:name=".OutgoingZipProbeActivity" android:exported="false" />
         <activity android:name=".CompatibilityProbeActivity" android:exported="false" />
         <service android:name=".PermissionProbeService" android:exported="false" />
         <activity android:name=".PresentationProbeActivity" android:exported="false" />
         <activity android:name=".TranslucentProbeActivity" android:exported="false"
             android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity android:name=".ShareSenderActivity" android:exported="true" />
-        <activity android:name=".ShareReceiverActivity" android:exported="true" android:label="分享接收自检"
-            android:taskAffinity="${applicationId}.share">
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="*/*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" />
-                <data android:mimeType="*/*" />
-            </intent-filter>
-        </activity>
+        <!-- Only explicit test commands may target the self-check receiver. -->
+        <activity android:name=".ShareReceiverActivity" android:exported="false" android:label="分享接收自检"
+            android:taskAffinity="${applicationId}.share" />
         <provider android:name=".ShareSourceProvider" android:authorities="${applicationId}.shareprobe"
             android:exported="false" android:grantUriPermissions="true" />
         <service android:name=".LifecycleProbeService" android:process=":servicecheck" android:exported="false" />

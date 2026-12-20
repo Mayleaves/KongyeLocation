@@ -17,7 +17,7 @@ import java.util.concurrent.*;
 import java.util.regex.*;
 
 /** Adapts only the embedded Baidu LocationClient's typed location delivery. */
-final class BaiduLocationAdapter {
+public final class BaiduLocationAdapter {
     private static final String TAG = "KongyeBaiduLocation";
     private static final ExecutorService resolver = Executors.newSingleThreadExecutor();
     private static final Map<String, Future<Address>> addresses = new ConcurrentHashMap<>();
@@ -28,6 +28,28 @@ final class BaiduLocationAdapter {
 
     private BaiduLocationAdapter(Context context) {
         this.context = context;
+    }
+
+    /** Some apps own LocationClient directly in an Activity rather than a bound Service. */
+    public static void repairActivityLocationClients(android.app.Activity activity) {
+        if (VirtualLocationManager.get().getMode() == VirtualLocationManager.MODE_CLOSE) return;
+        java.lang.ref.WeakReference<android.app.Activity> reference = new java.lang.ref.WeakReference<>(activity);
+        Handler main = new Handler(Looper.getMainLooper());
+        main.post(new Runnable() {
+            int remaining = 20;
+            @Override public void run() {
+                android.app.Activity owner = reference.get();
+                if (owner == null || owner.isDestroyed() || owner.isFinishing()) return;
+                if (!new BaiduLocationAdapter(owner.getApplicationContext()).attachOwnedClients(owner, false) && --remaining > 0) main.postDelayed(this, 100);
+            }
+        });
+    }
+
+    /** Also used by isolated SDK regression checks, with a listener that never invokes app actions. */
+    public static void repairLocationClient(Context context, Object client) {
+        if (client == null || VirtualLocationManager.get().getMode() == VirtualLocationManager.MODE_CLOSE) return;
+        try { new BaiduLocationAdapter(context).attachClient(client, false); }
+        catch (ReflectiveOperationException | RuntimeException error) { Log.w(TAG, "Unable to attach location client", error); }
     }
 
     static void repairLocalLocationClient(Context context, IBinder binder) {
@@ -44,7 +66,7 @@ final class BaiduLocationAdapter {
                     main.post(new Runnable() {
                         int remaining=20;
                         @Override public void run() {
-                            if(!adapter.attachFromService(owner) && --remaining>0)main.postDelayed(this,100);
+                            if(!adapter.attachOwnedClients(owner, true) && --remaining>0)main.postDelayed(this,100);
                         }
                     });
                 }
@@ -54,39 +76,45 @@ final class BaiduLocationAdapter {
         }
     }
 
-    private boolean attachFromService(Object service) {
+    private boolean attachOwnedClients(Object service, boolean refreshCache) {
         try {
-            for(Class<?> type=service.getClass();type!=null && type!=android.app.Service.class;type=type.getSuperclass()) {
+            for(Class<?> type=service.getClass();type!=null && !type.getName().startsWith("android.");type=type.getSuperclass()) {
                 for(Field field:type.getDeclaredFields()) {
                     if(!"com.baidu.location.LocationClient".equals(field.getType().getName()))continue;
                     field.setAccessible(true);Object client=field.get(service);
                     if(client==null)return false;
-                    Object option=client.getClass().getMethod("getLocOption").invoke(client);
-                    requestedCoordinateType=(String)option.getClass().getMethod("getCoorType").invoke(option);
-                    for(Field clientField:client.getClass().getDeclaredFields()) {
-                        if(!Handler.class.isAssignableFrom(clientField.getType()))continue;
-                        clientField.setAccessible(true); Handler handler=(Handler)clientField.get(client);
-                        if(handler!=null)attachHandler(handler);
-                    }
-                    if(VirtualLocationManager.get().getMode()!=VirtualLocationManager.MODE_CLOSE) {
-                        for(Field cached:client.getClass().getDeclaredFields()) {
-                            if(!"com.baidu.location.BDLocation".equals(cached.getType().getName()))continue;
-                            cached.setAccessible(true);
-                            Parcelable old=(Parcelable)cached.get(client);
-                            Parcelable updated=replace(old);
-                            if(updated!=old) {
-                                cached.set(client,updated);
-                                client.getClass().getMethod("onReceiveLocation",cached.getType()).invoke(client,updated);
-                                break;
-                            }
-                        }
-                    }
-                    return true;
+                    attachClient(client, refreshCache);
                 }
             }
             return true;
         }catch(ReflectiveOperationException | RuntimeException error) {
             Log.w(TAG,"Unable to attach owned location client",error);return true;
+        }
+    }
+
+    private void attachClient(Object client, boolean refreshCache) throws ReflectiveOperationException {
+        if (!"com.baidu.location.LocationClient".equals(client.getClass().getName())) return;
+        Object option=client.getClass().getMethod("getLocOption").invoke(client);
+        requestedCoordinateType=(String)option.getClass().getMethod("getCoorType").invoke(option);
+        for(Field clientField:client.getClass().getDeclaredFields()) {
+            if(!Handler.class.isAssignableFrom(clientField.getType()))continue;
+            clientField.setAccessible(true); Handler handler=(Handler)clientField.get(client);
+            if(handler!=null)attachHandler(handler);
+        }
+        // Activity ownership only adapts future SDK callbacks; it must never start a
+        // request or replay cached callbacks into a business action while opening a page.
+        if(refreshCache && VirtualLocationManager.get().getMode()!=VirtualLocationManager.MODE_CLOSE) {
+            for(Field cached:client.getClass().getDeclaredFields()) {
+                if(!"com.baidu.location.BDLocation".equals(cached.getType().getName()))continue;
+                cached.setAccessible(true);
+                Parcelable old=(Parcelable)cached.get(client);
+                Parcelable updated=replace(old);
+                if(updated!=old) {
+                    cached.set(client,updated);
+                    client.getClass().getMethod("onReceiveLocation",cached.getType()).invoke(client,updated);
+                    break;
+                }
+            }
         }
     }
 
@@ -124,10 +152,10 @@ final class BaiduLocationAdapter {
                     if(message.what==21) {
                         Bundle bundle=message.getData(); bundle.setClassLoader(context.getClassLoader());
                         Parcelable value=bundle.getParcelable("locStr");
-                        Parcelable replacement=replace(value);
+                        Parcelable replacement=replaceWithDiagnostics(value);
                         if(replacement!=value)bundle.putParcelable("locStr",replacement);
                     } else if(message.what==701 && message.obj instanceof Parcelable) {
-                        message.obj=replace((Parcelable)message.obj);
+                        message.obj=replaceWithDiagnostics((Parcelable)message.obj);
                     }
                 } catch(ReflectiveOperationException | RuntimeException error) {
                     Log.w(TAG,"Location result left unchanged",error);
@@ -137,8 +165,33 @@ final class BaiduLocationAdapter {
         }
     }
 
+    private Parcelable replaceWithDiagnostics(Parcelable value) throws ReflectiveOperationException {
+        Parcelable result = replace(value);
+        if (!"com.kingosoft.activity_kb_common".equals(MethodProxy.getAppPkg())
+                || !com.lody.virtual.helper.utils.LocationDiagnosticLog.isEnabled()) return result;
+        try {
+            if (value == null || !"com.baidu.location.BDLocation".equals(value.getClass().getName())) return result;
+            Class<?> type = value.getClass();
+            org.json.JSONObject row = new org.json.JSONObject();
+            row.put("event", "sdk_delivery");
+            row.put("package", MethodProxy.getAppPkg());
+            row.put("user", MethodProxy.getAppUserId());
+            row.put("originalStatus", type.getMethod("getLocType").invoke(value));
+            row.put("deliveredStatus", type.getMethod("getLocType").invoke(result));
+            row.put("coordinateType", type.getMethod("getCoorType").invoke(result));
+            row.put("adapted", result != value);
+            row.put("latitude", type.getMethod("getLatitude").invoke(result));
+            row.put("longitude", type.getMethod("getLongitude").invoke(result));
+            com.lody.virtual.helper.utils.LocationDiagnosticLog.record(row);
+        } catch (Exception ignored) { }
+        return result;
+    }
+
     private Parcelable replace(Parcelable value) throws ReflectiveOperationException {
         if(value==null || !value.getClass().getName().equals("com.baidu.location.BDLocation"))return value;
+        if (VirtualLocationManager.get().getMode() == VirtualLocationManager.MODE_CLOSE) return value;
+        if (context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                && context.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) return value;
         Class<?> type=value.getClass();
         int status=(Integer)type.getMethod("getLocType").invoke(value);
         String coordinateType=(String)type.getMethod("getCoorType").invoke(value);
@@ -146,6 +199,8 @@ final class BaiduLocationAdapter {
         if(status!=61 && status!=161 && status!=62)return value;
         VLocation point=VirtualLocationManager.get().getLocation();
         if(point==null)return value;
+        if (!Double.isFinite(point.latitude) || !Double.isFinite(point.longitude)
+                || Math.abs(point.latitude) > 90 || Math.abs(point.longitude) > 180) return value;
         if(coordinateType==null)coordinateType=requestedCoordinateType;
         double[] converted=coordinates(point.latitude,point.longitude,coordinateType);
         if(converted==null)return value;
@@ -158,11 +213,13 @@ final class BaiduLocationAdapter {
                 Thread.currentThread().interrupt();
             }catch(ExecutionException | TimeoutException ignored){}
         }
-        if(address==null || TextUtils.isEmpty(address.getLocality())) {
-            Log.w(TAG,"No matching city metadata; result left unchanged"); return value;
-        }
-        String adCode=administrativeCode(address);
-        if(TextUtils.isEmpty(adCode))return value;
+        boolean hasCity = address != null && !TextUtils.isEmpty(address.getLocality());
+        String adCode = hasCity ? administrativeCode(address) : null;
+        // A failed SDK result has no usable real address to preserve. A configured
+        // coordinate is still a valid simulated fix when reverse geocoding is unavailable.
+        // Keep the previous behavior for successful city results to avoid mismatching them.
+        if ((!hasCity || TextUtils.isEmpty(adCode)) && status != 62) return value;
+        if (!hasCity) address = new Address(Locale.SIMPLIFIED_CHINESE);
         Object copy=type.getConstructor(type).newInstance(value);
         // In virtual mode the SDK has no real Wi-Fi/cell input; supply the selected virtual fix.
         if(status==62)type.getMethod("setLocType",int.class).invoke(copy,161);

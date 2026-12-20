@@ -18,12 +18,11 @@ import io.virtualapp.ui.UiKit;
 public final class KongyeLogoView extends View {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path clipPath = new Path();
+    private Path clipPath;
     private final Path pinClip = new Path();
     private final Path starPath = new Path();
 
-    private int lastW = -1;
-    private int lastH = -1;
+    private float sx, sy;
     private boolean lastDark = true;
     private LinearGradient bgGrad;
     private LinearGradient leftFacetGrad;
@@ -37,6 +36,47 @@ public final class KongyeLogoView extends View {
     }
 
     @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (w <= 0 || h <= 0) return;
+
+        sx = w / 108f;
+        sy = h / 108f;
+        clipPath = UiKit.buildSmoothSquirclePath(w, h, Math.min(w, h) * 0.27f, false);
+        pinClip.reset();
+        pinClip.moveTo(54f * sx, 30.5f * sy);
+        pinClip.cubicTo(44.2f * sx, 30.5f * sy, 36.8f * sx, 38.0f * sy, 36.8f * sx, 47.4f * sy);
+        pinClip.cubicTo(36.8f * sx, 58.1f * sy, 54f * sx, 77.2f * sy, 54f * sx, 77.2f * sy);
+        pinClip.cubicTo(54f * sx, 77.2f * sy, 71.2f * sx, 58.1f * sy, 71.2f * sx, 47.4f * sy);
+        pinClip.cubicTo(71.2f * sx, 38.0f * sy, 63.8f * sx, 30.5f * sy, 54f * sx, 30.5f * sy);
+        pinClip.close();
+
+        starPath.reset();
+        starPath.moveTo(54f * sx, 42.0f * sy);
+        starPath.lineTo(55.35f * sx, 46.05f * sy);
+        starPath.lineTo(59.4f * sx, 47.4f * sy);
+        starPath.lineTo(55.35f * sx, 48.75f * sy);
+        starPath.lineTo(54f * sx, 52.8f * sy);
+        starPath.lineTo(52.65f * sx, 48.75f * sy);
+        starPath.lineTo(48.6f * sx, 47.4f * sy);
+        starPath.lineTo(52.65f * sx, 46.05f * sy);
+        starPath.close();
+        updateThemeShaders(UiKit.isDark());
+    }
+
+    private void updateThemeShaders(boolean dark) {
+        lastDark = dark;
+        bgGrad = dark
+                ? new LinearGradient(22f * sx, 16f * sy, 86f * sx, 92f * sy,
+                0xFF151827, 0xFF201D2F, Shader.TileMode.CLAMP)
+                : null;
+        leftFacetGrad = new LinearGradient(45f * sx, 31f * sy, 45f * sx, 77f * sy,
+                dark ? 0xFFFDE8B8 : 0xFFFAC898,
+                dark ? 0xFFEB8064 : 0xFFE8745A,
+                Shader.TileMode.CLAMP);
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         int w = getWidth();
@@ -44,43 +84,7 @@ public final class KongyeLogoView extends View {
         if (w <= 0 || h <= 0) return;
 
         boolean dark = UiKit.isDark();
-        float sx = w / 108f;
-        float sy = h / 108f;
-
-        if (w != lastW || h != lastH || dark != lastDark) {
-            lastW = w;
-            lastH = h;
-            lastDark = dark;
-            clipPath.reset();
-            clipPath.addPath(UiKit.buildSmoothSquirclePath(w, h, Math.min(w, h) * 0.27f, false));
-            bgGrad = dark
-                    ? new LinearGradient(22f * sx, 16f * sy, 86f * sx, 92f * sy,
-                    0xFF151827, 0xFF201D2F, Shader.TileMode.CLAMP)
-                    : null;
-            leftFacetGrad = new LinearGradient(45f * sx, 31f * sy, 45f * sx, 77f * sy,
-                    dark ? 0xFFFDE8B8 : 0xFFFAC898,
-                    dark ? 0xFFEB8064 : 0xFFE8745A,
-                    Shader.TileMode.CLAMP);
-
-            pinClip.reset();
-            pinClip.moveTo(54f * sx, 30.5f * sy);
-            pinClip.cubicTo(44.2f * sx, 30.5f * sy, 36.8f * sx, 38.0f * sy, 36.8f * sx, 47.4f * sy);
-            pinClip.cubicTo(36.8f * sx, 58.1f * sy, 54f * sx, 77.2f * sy, 54f * sx, 77.2f * sy);
-            pinClip.cubicTo(54f * sx, 77.2f * sy, 71.2f * sx, 58.1f * sy, 71.2f * sx, 47.4f * sy);
-            pinClip.cubicTo(71.2f * sx, 38.0f * sy, 63.8f * sx, 30.5f * sy, 54f * sx, 30.5f * sy);
-            pinClip.close();
-
-            starPath.reset();
-            starPath.moveTo(54f * sx, 42.0f * sy);
-            starPath.lineTo(55.35f * sx, 46.05f * sy);
-            starPath.lineTo(59.4f * sx, 47.4f * sy);
-            starPath.lineTo(55.35f * sx, 48.75f * sy);
-            starPath.lineTo(54f * sx, 52.8f * sy);
-            starPath.lineTo(52.65f * sx, 48.75f * sy);
-            starPath.lineTo(48.6f * sx, 47.4f * sy);
-            starPath.lineTo(52.65f * sx, 46.05f * sy);
-            starPath.close();
-        }
+        if (dark != lastDark) updateThemeShaders(dark);
 
         int save = canvas.save();
         canvas.clipPath(clipPath);

@@ -133,7 +133,7 @@ public class AppRepository implements AppDataSource {
                 result.addAll(andParseApkRecursively);
             }
 
-            if (!(f.isFile() && f.getName().toLowerCase().endsWith(".apk"))) {
+            if (!(f.isFile() && f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".apk"))) {
                 continue;
             }
 
@@ -161,7 +161,7 @@ public class AppRepository implements AppDataSource {
             if (dirFiles == null)
                 continue;
             for (File f : dirFiles) {
-                if (!f.getName().toLowerCase().endsWith(".apk"))
+                if (!f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".apk"))
                     continue;
                 PackageInfo pkgInfo = null;
                 try {

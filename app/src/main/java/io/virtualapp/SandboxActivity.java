@@ -44,8 +44,9 @@ import java.util.Locale;
 import java.util.Map;
 
 import io.virtualapp.home.LoadingActivity;
-import io.virtualapp.home.repo.PackageAppDataStorage;
 import io.virtualapp.location.AppLocationStore;
+import io.virtualapp.location.ClassroomLocationCheck;
+import io.virtualapp.location.XiqueLocationDiagnostics;
 import io.virtualapp.location.GeoPoint;
 import io.virtualapp.location.LocationPickerActivity;
 import io.virtualapp.settings.KongyeSettingsActivity;
@@ -77,8 +78,12 @@ public class SandboxActivity extends Activity {
     private static final int REQ_LOCATION_PERM = 103;
     private static final int REQ_NOTIFY_PERM = 104;
     private static final int REQ_SETTINGS = 105;
+    private static final int REQ_NEARBY_WIFI_PERM = 106;
+    private static final int REQ_MEDIA_PERM = 107;
+    private static final String KEY_MEDIA_PERMISSION_PROMPTED = "media_permission_prompted_v1";
+    private static final String KEY_INITIAL_NOTIFY_PENDING = "initial_notification_pending_v1";
+    private boolean mediaPermissionInFlight;
 
-    private static boolean sNotifyPermRequested = false;
     private static volatile List<DesktopEntry> sLastLoadedEntries = Collections.emptyList();
     private static volatile boolean sHasLoadedOnce = false;
 
@@ -121,25 +126,27 @@ public class SandboxActivity extends Activity {
     private LinearLayout emptyStateView;
     private BrandSplashView activeSplashView;
     private DesktopEntry pendingLaunchEntry;
+    private ClassroomLocationCheck classroomCheck;
     private boolean badgeReceiverRegistered;
     private boolean createdDarkState;
-    private boolean skipFirstOnResumeRefresh;
+    private boolean skipFirstOnResumeRefresh = true; // onCreate already posts the initial refresh.
     private boolean initialBackgroundTasksQueued;
+    private boolean badgeRefreshPending;
+    private final Runnable badgeRefresh = this::refreshDesktop;
 
     private final BroadcastReceiver badgeReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            mainHandler.postDelayed(() -> {
-                if (!isFinishing() && !isDestroyed()) {
-                    refreshDesktop();
-                }
-            }, 160);
+            if (!badgeRefreshPending) {
+                badgeRefreshPending = mainHandler.postDelayed(badgeRefresh, 160);
+            }
         }
     };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        mediaPermissionInFlight = savedInstanceState != null && savedInstanceState.getBoolean("media_permission_in_flight", false);
         UiKit.syncTheme(this);
         createdDarkState = UiKit.isDark();
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(UiKit.BG));
@@ -381,8 +388,12 @@ public class SandboxActivity extends Activity {
         }
         boolean playingSplash = (savedInstanceState == null && !skipSplash) || forceSplash;
         if (playingSplash) {
-            skipFirstOnResumeRefresh = true;
-            playOpeningSplash(this::afterHomeReady);
+            // Keep one still frame under the splash so its cross-fade has no blank backdrop.
+            scenicBg.setAnimationPaused(true);
+            playOpeningSplash(() -> {
+                scenicBg.setAnimationPaused(false);
+                afterHomeReady();
+            });
         }
 
         setContentView(rootScreen);
@@ -408,10 +419,15 @@ public class SandboxActivity extends Activity {
         if (isFinishing() || isDestroyed()) return;
         SharedPreferences uiPrefs = getSharedPreferences(UiKit.UI_PREFS, MODE_PRIVATE);
         if (!uiPrefs.getBoolean(UiKit.KEY_FIRST_GUIDE_SHOWN, false)) {
-            uiPrefs.edit().putBoolean(UiKit.KEY_FIRST_GUIDE_SHOWN, true).apply();
-            UsageGuideSheet.show(this, true, this::maybeRequestNotificationPermissionNow);
+            // Only a new installation schedules the prompt. Upgrades must respect earlier
+            // decisions, including denials made before the prompt state was persisted.
+            boolean needsNotificationPrompt = Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED;
+            uiPrefs.edit().putBoolean(UiKit.KEY_FIRST_GUIDE_SHOWN, true)
+                    .putBoolean(KEY_INITIAL_NOTIFY_PENDING, needsNotificationPrompt).apply();
+            UsageGuideSheet.show(this, true, this::maybeRequestInitialPermissions);
         } else {
-            maybeRequestNotificationPermissionNow();
+            maybeRequestInitialPermissions();
             checkAppUpdateSilently();
         }
     }
@@ -466,16 +482,45 @@ public class SandboxActivity extends Activity {
         }
     }
 
-    private void maybeRequestNotificationPermissionNow() {
-        if (sNotifyPermRequested || Build.VERSION.SDK_INT < 33) return;
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            sNotifyPermRequested = true;
-            mainHandler.postDelayed(() -> {
-                if (!isFinishing() && !isDestroyed()) {
-                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY_PERM);
-                }
-            }, 350);
+    private void maybeRequestInitialPermissions() {
+        if (isFinishing() || isDestroyed() || mediaPermissionInFlight) return;
+        SharedPreferences prefs = getSharedPreferences(UiKit.UI_PREFS, MODE_PRIVATE);
+        if (prefs.getBoolean(KEY_MEDIA_PERMISSION_PROMPTED, false)) {
+            maybeRequestNotificationPermissionNow();
+            return;
         }
+        if (io.virtualapp.ui.MediaPermissions.hasAnyAccess(this)) {
+            prefs.edit().putBoolean(KEY_MEDIA_PERMISSION_PROMPTED, true).apply();
+            maybeRequestNotificationPermissionNow();
+            return;
+        }
+        mainHandler.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            // Recheck because grants can change while returning from another system dialog.
+            if (!getSharedPreferences(UiKit.UI_PREFS, MODE_PRIVATE).getBoolean(KEY_MEDIA_PERMISSION_PROMPTED, false)) {
+                getSharedPreferences(UiKit.UI_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_MEDIA_PERMISSION_PROMPTED, true).apply();
+                if (!io.virtualapp.ui.MediaPermissions.hasAnyAccess(this)) {
+                    mediaPermissionInFlight = true;
+                    io.virtualapp.ui.MediaPermissions.request(this, REQ_MEDIA_PERM);
+                    return;
+                }
+            }
+            maybeRequestNotificationPermissionNow();
+        }, 350);
+    }
+
+    private void maybeRequestNotificationPermissionNow() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        SharedPreferences prefs = getSharedPreferences(UiKit.UI_PREFS, MODE_PRIVATE);
+        if (!prefs.getBoolean(KEY_INITIAL_NOTIFY_PENDING, false)) return;
+        mainHandler.postDelayed(() -> {
+            if (isFinishing() || isDestroyed() || !prefs.getBoolean(KEY_INITIAL_NOTIFY_PENDING, false)) return;
+            // A later revocation must not re-arm the first-run request.
+            prefs.edit().remove(KEY_INITIAL_NOTIFY_PENDING).apply();
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY_PERM);
+            }
+        }, 350);
     }
 
     @Override
@@ -555,6 +600,11 @@ public class SandboxActivity extends Activity {
     }
 
     private void refreshDesktop() {
+        if (isFinishing() || isDestroyed()) return;
+        if (badgeRefreshPending) {
+            mainHandler.removeCallbacks(badgeRefresh);
+            badgeRefreshPending = false;
+        }
         int favCount = AppLocationStore.getFavorites(this).size();
         favHeaderIcon.setIcon(
                 favCount > 0 ? KIconView.Type.HEART_FILLED : KIconView.Type.HEART,
@@ -586,6 +636,8 @@ public class SandboxActivity extends Activity {
                 }
             }
 
+            // A queued refresh can become obsolete while the executor is loading another snapshot.
+            if (seq != refreshSeq.get()) return;
             final Map<String, Integer> counts = UnreadBadgeHelper.queryActiveCounts(appCtx);
             UnreadBadgeHelper.syncLauncherBadge(appCtx, counts);
 
@@ -866,6 +918,11 @@ public class SandboxActivity extends Activity {
 
         KSheet sheet = new KSheet(this, fullName, sub);
 
+        if (XiqueLocationDiagnostics.PACKAGE.equals(entry.packageName)) {
+            sheet.addOption(KIconView.Type.TARGET, "课前定位检查", "获取手机新位置，查看精度并选择是否切换", false,
+                    () -> checkClassroomLocation(entry));
+        }
+
         sheet.addOption(KIconView.Type.PIN_FILLED, "设置虚拟位置", "高德地图检索或双指缩放选点", false,
                 () -> openLocationPicker(entry.packageName, entry.userId, fullName, false));
 
@@ -1020,34 +1077,74 @@ public class SandboxActivity extends Activity {
         }
     }
 
+    private void checkClassroomLocation(DesktopEntry entry) {
+        if (classroomCheck != null) classroomCheck.cancel();
+        classroomCheck = new ClassroomLocationCheck(this, entry.userId, desktopExecutor, () -> {
+            refreshDesktop();
+            requestNearbyWifiOrLaunch(entry);
+        });
+        classroomCheck.start();
+    }
+
     private void launchDesktopApp(DesktopEntry entry) {
         if (!VirtualCore.get().isStartup()) return;
+        if (XiqueLocationDiagnostics.PACKAGE.equals(entry.packageName)
+                && AppLocationStore.getEffectivePoint(this, entry.packageName, entry.userId) != null
+                && !VirtualCore.get().isAppRunning(entry.packageName, entry.userId)) {
+            KSheet sheet = new KSheet(this, "喜鹊儿当前使用虚拟位置",
+                    "发起课堂签到时，学生可能因与选点距离过远而无法签到。建议先检查教室里的手机定位。");
+            sheet.addOption(KIconView.Type.TARGET, "课前定位检查", "查看手机定位精度，再决定是否恢复真实位置", false,
+                    () -> checkClassroomLocation(entry));
+            sheet.addOption(KIconView.Type.CHEVRON_RIGHT, "按当前设置打开", "保留原有设置", false,
+                    () -> launchWithPermissions(entry));
+            sheet.show();
+            return;
+        }
+        launchWithPermissions(entry);
+    }
+
+    private void launchWithPermissions(DesktopEntry entry) {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestLocationPermissions(entry);
             return;
         }
-        AppLocationStore.syncToEngine(this, entry.packageName, entry.userId);
-        PackageAppDataStorage.get().acquire(entry.packageName);
-        if (!LoadingActivity.launch(this, entry.packageName, entry.userId)) {
+        requestNearbyWifiOrLaunch(entry);
+    }
+
+    private void requestNearbyWifiOrLaunch(DesktopEntry entry) {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED) {
+            try {
+                android.content.pm.PackageInfo guest = com.lody.virtual.client.ipc.VPackageManager.get()
+                        .getPackageInfo(entry.packageName, PackageManager.GET_PERMISSIONS, entry.userId);
+                if (guest != null && guest.requestedPermissions != null) {
+                    for (String permission : guest.requestedPermissions) {
+                        if (Manifest.permission.NEARBY_WIFI_DEVICES.equals(permission)) {
+                            pendingLaunchEntry = entry;
+                            requestPermissions(new String[]{Manifest.permission.NEARBY_WIFI_DEVICES}, REQ_NEARBY_WIFI_PERM);
+                            return;
+                        }
+                    }
+                }
+            } catch (RuntimeException error) {
+                android.util.Log.w("KongyePermissions", "Unable to inspect guest Wi-Fi permission", error);
+            }
+        }
+        launchDesktopAppAfterPermissions(entry);
+    }
+
+    private void launchDesktopAppAfterPermissions(DesktopEntry entry) {
+        if (!LoadingActivity.launchFromDesktop(this, entry.packageName, entry.userId, entry.label)) {
             Toast.makeText(this, "无法启动「" + entry.label + "」", Toast.LENGTH_SHORT).show();
         }
     }
 
     private void requestLocationPermissions(DesktopEntry afterGrantLaunch) {
         pendingLaunchEntry = afterGrantLaunch;
-        if (Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                    Manifest.permission.POST_NOTIFICATIONS
-            }, REQ_LOCATION_PERM);
-        } else {
-            requestPermissions(new String[]{
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-            }, REQ_LOCATION_PERM);
-        }
+        requestPermissions(new String[]{
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+        }, REQ_LOCATION_PERM);
     }
 
     private void openAppImporter() {
@@ -1083,14 +1180,43 @@ public class SandboxActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         updatePermissionBanner();
-        if (requestCode == REQ_LOCATION_PERM) {
+        if (requestCode == REQ_MEDIA_PERM) {
+            mediaPermissionInFlight = false;
+            if (grantResults.length > 0 && !io.virtualapp.ui.MediaPermissions.hasAnyAccess(this)) {
+                Toast.makeText(this, "未允许照片访问，可稍后在设置中的「照片和视频」开启", Toast.LENGTH_LONG).show();
+            }
+            maybeRequestNotificationPermissionNow();
+        } else if (requestCode == REQ_LOCATION_PERM) {
             DesktopEntry entry = pendingLaunchEntry;
             pendingLaunchEntry = null;
             if (entry != null) {
-                AppLocationStore.syncToEngine(this, entry.packageName, entry.userId);
-                LoadingActivity.launch(this, entry.packageName, entry.userId);
+                requestNearbyWifiOrLaunch(entry);
+            }
+        } else if (requestCode == REQ_NEARBY_WIFI_PERM) {
+            DesktopEntry entry = pendingLaunchEntry;
+            pendingLaunchEntry = null;
+            if (entry != null) {
+                if (checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED) {
+                    Toast.makeText(this, "未允许附近设备权限，部分应用的定位功能可能不可用", Toast.LENGTH_LONG).show();
+                }
+                launchDesktopAppAfterPermissions(entry);
             }
         }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean("media_permission_in_flight", mediaPermissionInFlight);
+        super.onSaveInstanceState(state);
+    }
+
+    @Override
+    protected void onStop() {
+        if (classroomCheck != null) {
+            classroomCheck.cancel();
+            classroomCheck = null;
+        }
+        super.onStop();
     }
 
     @Override

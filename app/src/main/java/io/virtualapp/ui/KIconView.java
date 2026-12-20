@@ -51,6 +51,54 @@ public final class KIconView extends View {
         GITHUB
     }
 
+    // These two 24-unit paths are immutable after construction. Only the canvas scales.
+    private static final Path SETTINGS_OUTLINE = createSettingsOutline();
+    private static final Path CRESCENT = createCrescent();
+
+    private static Path createSettingsOutline() {
+        Path path = new Path();
+        // Sleek ColorOS / modern Chinese UI Settings icon:
+        // Smooth quadratic-filleted rounded hexagon + crisp center ring (zero spiky rays!)
+        float cx = 12f;
+        float cy = 12f;
+        float r = 8.9f;
+        float[] vx = new float[6];
+        float[] vy = new float[6];
+        for (int i = 0; i < 6; i++) {
+            double rad = Math.toRadians(-90.0 + i * 60.0);
+            vx[i] = cx + (float) (r * Math.cos(rad));
+            vy[i] = cy + (float) (r * Math.sin(rad));
+        }
+        float t = 0.23f;
+        for (int i = 0; i < 6; i++) {
+            int next = (i + 1) % 6;
+            int next2 = (i + 2) % 6;
+            float sx = vx[i] + (vx[next] - vx[i]) * t;
+            float sy = vy[i] + (vy[next] - vy[i]) * t;
+            float ex = vx[i] + (vx[next] - vx[i]) * (1f - t);
+            float ey = vy[i] + (vy[next] - vy[i]) * (1f - t);
+            float nsx = vx[next] + (vx[next2] - vx[next]) * t;
+            float nsy = vy[next] + (vy[next2] - vy[next]) * t;
+            if (i == 0) {
+                path.moveTo(sx, sy);
+            }
+            path.lineTo(ex, ey);
+            path.quadTo(vx[next], vy[next], nsx, nsy);
+        }
+        path.close();
+        return path;
+    }
+
+    private static Path createCrescent() {
+        // Mathematically exact geometric filled crescent + delicate 4-point sparkle star
+        Path outer = new Path();
+        outer.addCircle(11.3f, 12.6f, 7.1f, Path.Direction.CW);
+        Path cutout = new Path();
+        cutout.addCircle(15.2f, 8.9f, 5.9f, Path.Direction.CW);
+        outer.op(cutout, Path.Op.DIFFERENCE);
+        return outer;
+    }
+
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final RectF oval = new RectF();
@@ -284,37 +332,8 @@ public final class KIconView extends View {
                 break;
             }
             case SETTINGS: {
-                // Sleek ColorOS / modern Chinese UI Settings icon:
-                // Smooth quadratic-filleted rounded hexagon + crisp center ring (zero spiky rays!)
-                float cx = 12f;
-                float cy = 12f;
-                float r = 8.9f;
-                float[] vx = new float[6];
-                float[] vy = new float[6];
-                for (int i = 0; i < 6; i++) {
-                    double rad = Math.toRadians(-90.0 + i * 60.0);
-                    vx[i] = cx + (float) (r * Math.cos(rad));
-                    vy[i] = cy + (float) (r * Math.sin(rad));
-                }
-                float t = 0.23f;
-                for (int i = 0; i < 6; i++) {
-                    int next = (i + 1) % 6;
-                    int next2 = (i + 2) % 6;
-                    float sx = vx[i] + (vx[next] - vx[i]) * t;
-                    float sy = vy[i] + (vy[next] - vy[i]) * t;
-                    float ex = vx[i] + (vx[next] - vx[i]) * (1f - t);
-                    float ey = vy[i] + (vy[next] - vy[i]) * (1f - t);
-                    float nsx = vx[next] + (vx[next2] - vx[next]) * t;
-                    float nsy = vy[next] + (vy[next2] - vy[next]) * t;
-                    if (i == 0) {
-                        path.moveTo(sx, sy);
-                    }
-                    path.lineTo(ex, ey);
-                    path.quadTo(vx[next], vy[next], nsx, nsy);
-                }
-                path.close();
-                canvas.drawPath(path, paint);
-                canvas.drawCircle(cx, cy, 2.85f, paint);
+                canvas.drawPath(SETTINGS_OUTLINE, paint);
+                canvas.drawCircle(12f, 12f, 2.85f, paint);
                 break;
             }
             case PORTAL: {
@@ -394,14 +413,8 @@ public final class KIconView extends View {
                 break;
             }
             case MOON: {
-                // Mathematically exact geometric filled crescent + delicate 4-point sparkle star
-                Path outer = new Path();
-                outer.addCircle(11.3f, 12.6f, 7.1f, Path.Direction.CW);
-                Path cutout = new Path();
-                cutout.addCircle(15.2f, 8.9f, 5.9f, Path.Direction.CW);
-                outer.op(cutout, Path.Op.DIFFERENCE);
                 paint.setStyle(Paint.Style.FILL);
-                canvas.drawPath(outer, paint);
+                canvas.drawPath(CRESCENT, paint);
 
                 // Tiny 4-point north star nestled inside the crescent curve
                 float sx = 17.5f, sy = 6.7f, sr = 2.25f, si = sr * 0.28f;

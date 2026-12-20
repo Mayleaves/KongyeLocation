@@ -41,13 +41,13 @@ public class FitTextView extends BaseTextView {
         super(context, attrs, defStyleAttr);
         mOriginalTextSize = getTextSize();
         if (attrs != null) {
-            TypedArray a = context.obtainStyledAttributes(attrs, new int[]{
-                    R.attr.ftMaxTextSize,
-                    R.attr.ftMinTextSize,
-                    });
-            mMaxTextSize = a.getDimension(0, mOriginalTextSize * 2.0f);
-            mMinTextSize = a.getDimension(1, mOriginalTextSize / 2.0f);
-            a.recycle();
+            TypedArray a = context.obtainStyledAttributes(attrs, R.styleable.FitTextView, defStyleAttr, 0);
+            try {
+                mMaxTextSize = a.getDimension(R.styleable.FitTextView_ftMaxTextSize, mOriginalTextSize * 2.0f);
+                mMinTextSize = a.getDimension(R.styleable.FitTextView_ftMinTextSize, mOriginalTextSize / 2.0f);
+            } finally {
+                a.recycle();
+            }
         } else {
             mMinTextSize = mOriginalTextSize;
             mMaxTextSize = mOriginalTextSize;

@@ -66,6 +66,12 @@ public class XApp extends Application {
     }
 
     private int startedActivityCount = 0;
+    private final android.os.Handler launcherIconHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable syncLauncherIcon = () -> {
+        if (startedActivityCount == 0) {
+            io.virtualapp.ui.UiKit.flushPendingLauncherIconSync(getApplicationContext());
+        }
+    };
 
     @Override
     public void onCreate() {
@@ -78,6 +84,7 @@ public class XApp extends Application {
                 @Override
                 public void onActivityStarted(android.app.Activity a) {
                     startedActivityCount++;
+                    launcherIconHandler.removeCallbacks(syncLauncherIcon);
                 }
                 @Override public void onActivityResumed(android.app.Activity a) {
                     io.virtualapp.ui.TaskAppearance.apply(a);
@@ -87,8 +94,9 @@ public class XApp extends Application {
                 public void onActivityStopped(android.app.Activity a) {
                     startedActivityCount = Math.max(0, startedActivityCount - 1);
                     if (startedActivityCount == 0 && !a.isChangingConfigurations()) {
-                        // App moved to background: safely switch desktop launcher icon alias without exiting!
-                        io.virtualapp.ui.UiKit.flushPendingLauncherIconSync(getApplicationContext());
+                        // Let the launcher finish its return animation before replacing its icon.
+                        launcherIconHandler.removeCallbacks(syncLauncherIcon);
+                        launcherIconHandler.postDelayed(syncLauncherIcon, 1200);
                     }
                 }
                 @Override public void onActivitySaveInstanceState(android.app.Activity a, android.os.Bundle out) {}

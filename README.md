@@ -1,14 +1,16 @@
 # 空叶定位
 
-[下载APK](https://github.com/Mayleaves/KongyeLocation/releases/latest) · [发行版列表](https://github.com/Mayleaves/KongyeLocation/releases)
+[下载最新版 APK](https://github.com/Mayleaves/KongyeLocation/releases/latest) · [软件截图](#软件截图) · [更新日志](docs/CHANGELOG.md) · [历史版本](https://github.com/Mayleaves/KongyeLocation/releases)
 
-推开任意门，瞬息穿越山海。
+空叶定位（KongyeLocation）是一款免 Root 的 Android 应用多开与虚拟定位工具。将已安装的应用或本地 APK 导入独立空间后，可以分别为每个应用和分身选择位置，也可以随时恢复真实位置。
 
-空叶定位（KongyeLocation）是一款免 Root 的 Android 应用独立虚拟定位与多开空间工具。支持将本机已安装应用或本地 APK 导入独立容器，为每个应用及分身单独指定虚拟坐标、自由切换真实位置，无需开启系统「模拟位置」或获取 Root 权限。
+## 软件截图
 
-- 支持 Android 8.0 及以上系统，已适配 Android 11–17 权限、存储重定向、系统分享桥接与通知角标机制。
-- 包名：`com.kongye.sandbox`。
-- 所有应用数据与位置配置保存在本机；云备份由用户自行配置 WebDAV 服务。
+| 浅色首页 | 深色首页 | 地图选点 | 设置与备份 |
+| :---: | :---: | :---: | :---: |
+| [![浅色模式下的应用卡片和位置状态](docs/screenshots/home-light.png)](docs/screenshots/home-light.png) | [![深色模式下的应用卡片和位置状态](docs/screenshots/home-dark.png)](docs/screenshots/home-dark.png) | [![在高德地图上选择上海虹桥站并查看收藏地址](docs/screenshots/location.png)](docs/screenshots/location.png) | [![外观、常用地址、本地备份和 WebDAV 设置](docs/screenshots/settings.png)](docs/screenshots/settings.png) |
+
+截图来自 v1.0.12 的 Android 模拟器演示环境。点击图片可查看原图。
 
 ## 核心功能
 
@@ -24,7 +26,11 @@
 
 ## 下载与安装
 
-在 [最新发行版](https://github.com/Mayleaves/KongyeLocation/releases/latest) 的附件中下载 APK 安装。
+在[最新发行版](https://github.com/Mayleaves/KongyeLocation/releases/latest)的附件中下载 `KongyeLocation-版本号.apk`。已安装同签名版本时可直接覆盖更新。校验文件与 APK 在同一页面。
+
+- 支持 Android 8.0 及以上系统，安装包包含 `arm64-v8a` 和 `x86_64` 两种架构。
+- 应用包名为 `com.kongye.sandbox`。不同设备和应用版本的兼容性可能有所不同。
+- 应用数据与位置配置默认保存在本机，云备份需要自行配置 WebDAV 服务。
 
 ## 从源码构建
 

@@ -492,6 +492,16 @@ public class ResolverActivity extends Activity implements AdapterView.OnItemClic
                 currentResolveList = mOrigResolveList = mPm.queryIntentActivities(
                         mIntent, PackageManager.MATCH_DEFAULT_ONLY
                                 | (mAlwaysUseOption ? PackageManager.GET_RESOLVED_FILTER : 0));
+                // Do not offer to import our own outgoing preview back into this space.
+                if (currentResolveList != null && Intent.ACTION_VIEW.equals(mIntent.getAction())
+                        && mIntent.getData() != null && ShadowFileProvider.authority(ResolverActivity.this)
+                                .equals(mIntent.getData().getAuthority())) {
+                    currentResolveList = new ArrayList<>(currentResolveList);
+                    currentResolveList.removeIf(item -> item.activityInfo != null
+                            && getPackageName().equals(item.activityInfo.packageName)
+                            && "io.virtualapp.sys.ShareBridgeActivity".equals(item.activityInfo.name));
+                    mOrigResolveList = currentResolveList;
+                }
                 // Filter out any activities that the launched uid does not
                 // have permission for.  We don't do this when we have an explicit
                 // list of resolved activities, because that only happens when

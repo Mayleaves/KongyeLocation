@@ -1,14 +1,26 @@
 apply plugin: 'com.android.library'
 def nativeRoot = providers.gradleProperty('kongye.nativeRoot').orElse(rootProject.projectDir.absolutePath).get()
+def windowsHost = System.getProperty('os.name').startsWith('Windows')
+def localNdk = nativeRoot + '/build/toolchains/android-ndk-r21e'
 layout.buildDirectory = file(nativeRoot + '/lib/build')
 android {
     namespace 'com.lody.virtual'
     compileSdk 37
     ndkVersion '21.4.7075529'
-    ndkPath nativeRoot + '/build/toolchains/android-ndk-r21e'
+    // Otherwise let AGP resolve the pinned NDK from the Android SDK.
+    if (windowsHost && file(localNdk).isDirectory()) {
+        ndkPath localNdk
+    }
     defaultConfig {
         minSdk 26
-        externalNativeBuild { ndkBuild { abiFilters 'arm64-v8a', 'x86_64'; arguments 'HOST_OS=windows', 'HOST_ARCH=x86_64' } }
+        externalNativeBuild {
+            ndkBuild {
+                abiFilters 'arm64-v8a', 'x86_64'
+                if (windowsHost) {
+                    arguments 'HOST_OS=windows', 'HOST_ARCH=x86_64'
+                }
+            }
+        }
     }
     buildFeatures { aidl true; buildConfig true }
     externalNativeBuild { ndkBuild { path file(nativeRoot + '/lib/src/main/jni/Android.mk') } }
@@ -24,4 +36,40 @@ dependencies {
     implementation 'me.weishu:epic:0.11.1'
     implementation 'me.weishu.exposed:exposed-xposedapi:0.4.6'
     implementation 'org.lsposed.hiddenapibypass:hiddenapibypass:6.1'
+}
+
+// Both standalone JVM checks run alongside the Android unit tests.
+def androidBoot = androidComponents.sdkComponents.bootClasspath
+['Debug', 'Release'].each { variant ->
+    def nativeClasses = layout.buildDirectory.dir("classes/nativeCheck/${variant}")
+    def compileCheck = tasks.register("compile${variant}NativeCheck", JavaCompile) {
+        def production = tasks.named("compile${variant}JavaWithJavac", JavaCompile)
+        source fileTree('src/nativeCheck/java') { include '**/*.java' }
+        source fileTree('src/fileCheck/java') { include '**/*.java' }
+        classpath = files(production.flatMap { it.destinationDirectory }, androidBoot)
+        destinationDirectory.set(nativeClasses)
+        options.encoding = 'UTF-8'
+        options.release.set(8)
+    }
+    def checkNative = tasks.register("check${variant}NativeExtraction", JavaExec) {
+        group = 'verification'
+        description = "Run the ${variant} native library extraction regression checks."
+        def production = tasks.named("compile${variant}JavaWithJavac", JavaCompile)
+        classpath = files(compileCheck.flatMap { it.destinationDirectory },
+                production.flatMap { it.destinationDirectory }, androidBoot)
+        mainClass.set('com.lody.virtual.helper.compat.NativeLibraryExtractionCheck')
+        args layout.buildDirectory.dir("tmp/nativeCheck/${variant}").get().asFile.absolutePath
+    }
+    def checkFiles = tasks.register("check${variant}SharedFiles", JavaExec) {
+        group = 'verification'
+        description = "Verify ${variant} shared file isolation and complete delivery."
+        def production = tasks.named("compile${variant}JavaWithJavac", JavaCompile)
+        classpath = files(compileCheck.flatMap { it.destinationDirectory },
+                production.flatMap { it.destinationDirectory })
+        mainClass.set('com.lody.virtual.client.stub.SharedFileCacheCheck')
+        args temporaryDir.absolutePath
+    }
+    tasks.withType(Test).matching { it.name == "test${variant}UnitTest" }.configureEach {
+        dependsOn checkNative, checkFiles
+    }
 }

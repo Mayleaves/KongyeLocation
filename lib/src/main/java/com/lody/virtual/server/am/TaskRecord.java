@@ -29,7 +29,7 @@ class TaskRecord {
 
     AppTaskInfo getAppTaskInfo() {
         int len = activities.size();
-        if (len <= 0) {
+        if (len <= 0 || taskRoot == null) {
             return null;
         }
         ComponentName top = activities.get(len - 1).component;
@@ -37,10 +37,11 @@ class TaskRecord {
     }
 
     public boolean isFinishing() {
-        boolean allFinish = true;
-        for (ActivityRecord r : activities) {
-            if (!r.marked) allFinish = false;
+        synchronized (activities) {
+            for (ActivityRecord r : activities) {
+                if (!r.marked) return false;
+            }
+            return true;
         }
-        return allFinish;
     }
 }

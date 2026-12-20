@@ -1,6 +1,5 @@
 package io.virtualapp.home;
 
-import android.app.ActivityManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
@@ -23,20 +22,16 @@ import com.lody.virtual.client.core.VirtualCore;
 import com.lody.virtual.client.env.Constants;
 import com.lody.virtual.client.ipc.VActivityManager;
 import com.lody.virtual.client.ipc.VPackageManager;
-import com.lody.virtual.helper.utils.VLog;
 import com.lody.virtual.server.pm.parser.VPackage;
 
 import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 import io.virtualapp.R;
 import io.virtualapp.abs.ui.VActivity;
 import io.virtualapp.abs.ui.VUiKit;
 import io.virtualapp.home.models.PackageAppData;
-import io.virtualapp.home.repo.PackageAppDataStorage;
-import io.virtualapp.widgets.EatBeansView;
+import io.virtualapp.location.AppLocationStore;
 import jonathanfinerty.once.Once;
 
 /**
@@ -47,53 +42,63 @@ public class LoadingActivity extends VActivity {
 
     private static final String TAG = "LoadingActivity";
 
-    private PackageAppData appModel;
-    private EatBeansView loadingView;
-
+    private static final String EXTRA_LABEL = "desktop_label";
     private static final int REQUEST_PERMISSION_CODE = 100;
 
     private Intent intentToLaunch;
     private int userToLaunch;
-
+    private String packageName;
+    private String appName;
     private long start;
+    private volatile boolean resumed;
+    private Runnable pendingAction;
 
     public static boolean launch(Context context, String packageName, int userId) {
+        // Older callers expect an immediate false for a missing launcher.
         Intent intent = VirtualCore.get().getLaunchIntent(packageName, userId);
-        if (intent != null) {
-            Intent loadingPageIntent = new Intent(context, LoadingActivity.class);
-            loadingPageIntent.putExtra(Constants.PASS_PKG_NAME_ARGUMENT, packageName);
-            loadingPageIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            loadingPageIntent.putExtra(Constants.PASS_KEY_INTENT, intent);
-            loadingPageIntent.putExtra(Constants.PASS_KEY_USER, userId);
-            context.startActivity(loadingPageIntent);
+        return intent != null && showLoading(context, packageName, userId, intent, null);
+    }
+
+    public static boolean launchFromDesktop(Context context, String packageName, int userId, String label) {
+        // Show feedback first. Package lookups can block on the virtual package service.
+        return showLoading(context, packageName, userId, null, label);
+    }
+
+    private static boolean showLoading(Context context, String packageName, int userId, Intent target, String label) {
+        Intent loading = new Intent(context, LoadingActivity.class);
+        loading.putExtra(Constants.PASS_PKG_NAME_ARGUMENT, packageName);
+        loading.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (target != null) loading.putExtra(Constants.PASS_KEY_INTENT, target);
+        loading.putExtra(Constants.PASS_KEY_USER, userId);
+        loading.putExtra(EXTRA_LABEL, label);
+        try {
+            context.startActivity(loading);
             return true;
-        } else {
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Unable to open loading page", error);
             return false;
         }
     }
-
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         io.virtualapp.ui.UiKit.syncTheme(this);
         start = SystemClock.elapsedRealtime();
-
-        setContentView(R.layout.activity_loading);
-        loadingView = (EatBeansView) findViewById(R.id.loading_anim);
-        int userId = getIntent().getIntExtra(Constants.PASS_KEY_USER, -1);
-        String pkg = getIntent().getStringExtra(Constants.PASS_PKG_NAME_ARGUMENT);
-        appModel = PackageAppDataStorage.get().acquire(pkg);
-        if (appModel == null) {
-            Toast.makeText(getApplicationContext(), "Open App:" + pkg + " failed.", Toast.LENGTH_SHORT).show();
+        userToLaunch = getIntent().getIntExtra(Constants.PASS_KEY_USER, -1);
+        packageName = getIntent().getStringExtra(Constants.PASS_PKG_NAME_ARGUMENT);
+        if (TextUtils.isEmpty(packageName) || userToLaunch < 0) {
             finish();
             return;
         }
-
-        ImageView iconView = (ImageView) findViewById(R.id.app_icon);
-        iconView.setImageDrawable(appModel.icon);
+        setContentView(R.layout.activity_loading);
         TextView nameView = (TextView) findViewById(R.id.app_name);
-        nameView.setText("正在打开 " + appModel.name);
+        appName = getIntent().getStringExtra(EXTRA_LABEL);
+        if (TextUtils.isEmpty(appName)) {
+            appName = packageName;
+        } else {
+            nameView.setText("正在打开 " + appName);
+        }
         nameView.setTextColor(io.virtualapp.ui.UiKit.INK);
         android.view.View cardView = findViewById(R.id.loading_card);
         if (cardView != null) {
@@ -102,248 +107,192 @@ public class LoadingActivity extends VActivity {
                     io.virtualapp.ui.UiKit.CARD_GRAY, io.virtualapp.ui.UiKit.LINE, 1f, r));
             io.virtualapp.ui.UiKit.applySoftShadow(cardView, r, io.virtualapp.ui.UiKit.dp(this, 12));
         }
-        TextView locBadgeView = (TextView) findViewById(R.id.loading_loc_badge);
-        if (locBadgeView != null) {
-            int resolvedUser = userId >= 0 ? userId : 0;
-            io.virtualapp.location.AppLocationStore.syncToEngine(this, pkg, resolvedUser);
-            io.virtualapp.location.AppLocationStore.LocationConfig cfg =
-                    io.virtualapp.location.AppLocationStore.getAppConfig(this, pkg, resolvedUser);
-            io.virtualapp.location.AppLocationStore.LocationConfig globalCfg =
-                    io.virtualapp.location.AppLocationStore.getGlobalConfig(this);
-            if (cfg.isVirtualActive(globalCfg)) {
-                locBadgeView.setText("虚拟位置 · " + cfg.displayLabel(globalCfg));
-                locBadgeView.setTextColor(io.virtualapp.ui.UiKit.ROSE_DARK);
-            } else {
-                locBadgeView.setText("真实位置");
-                locBadgeView.setTextColor(io.virtualapp.ui.UiKit.TEXT_2);
+        Intent supplied = getIntent().getParcelableExtra(Constants.PASS_KEY_INTENT);
+        VUiKit.defer().when(() -> {
+            try {
+                prepareLaunch(supplied);
+            } catch (RuntimeException error) {
+                Log.e(TAG, "Unable to prepare launch", error);
+                runOnUiThread(this::launchFailed);
             }
-        }
-        Intent intent = getIntent().getParcelableExtra(Constants.PASS_KEY_INTENT);
-        if (intent == null) {
-            finish();
+        });
+    }
+
+    private void prepareLaunch(Intent supplied) {
+        Context context = getApplicationContext();
+        Intent intent = supplied != null ? supplied : VirtualCore.get().getLaunchIntent(packageName, userToLaunch);
+        ApplicationInfo info = VPackageManager.get().getApplicationInfo(packageName, 0, userToLaunch);
+        if (intent == null || info == null) {
+            runOnUiThread(this::launchFailed);
             return;
         }
-        VirtualCore.get().setUiCallback(intent, mUiCallback);
+        PackageAppData model = new PackageAppData(context, info);
+        Set<String> missing = missingLegacyPermissions(context, info.targetSdkVersion);
+        AppLocationStore.syncToEngine(context, packageName, userToLaunch);
+        AppLocationStore.LocationConfig config = AppLocationStore.getAppConfig(context, packageName, userToLaunch);
+        AppLocationStore.LocationConfig global = AppLocationStore.getGlobalConfig(context);
+        runOnUiThread(() -> whenResumed(() -> {
+            if (!TextUtils.isEmpty(model.name)) appName = model.name;
+            ((TextView) findViewById(R.id.app_name)).setText("正在打开 " + appName);
+            ((ImageView) findViewById(R.id.app_icon)).setImageDrawable(model.icon);
+            TextView badge = (TextView) findViewById(R.id.loading_loc_badge);
+            if (config.isVirtualActive(global)) {
+                badge.setText("虚拟位置 · " + config.displayLabel(global));
+                badge.setTextColor(io.virtualapp.ui.UiKit.ROSE_DARK);
+            } else {
+                badge.setText("真实位置");
+                badge.setTextColor(io.virtualapp.ui.UiKit.TEXT_2);
+            }
+            intentToLaunch = intent;
+            VirtualCore.get().setUiCallback(intent, mUiCallback);
+            if (missing.isEmpty()) {
+                launchActivity();
+            } else {
+                requestLegacyPermissions(missing);
+            }
+        }));
+    }
 
-        try {
-            // 如果已经在运行了，那么直接拉起，不做任何检测。
-            boolean uiRunning = false;
-            ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-            if (am != null) {
-                List<ActivityManager.RunningAppProcessInfo> runningAppProcesses = am.getRunningAppProcesses();
-                for (ActivityManager.RunningAppProcessInfo runningAppProcess : runningAppProcesses) {
-                    String appProcessName = VActivityManager.get().getAppProcessName(runningAppProcess.pid);
-                    if (TextUtils.equals(appProcessName, pkg)) {
-                        uiRunning = true;
-                        break;
-                    }
+    private Set<String> missingLegacyPermissions(Context context, int targetSdk) {
+        Set<String> missing = new HashSet<>();
+        // Only legacy apps need the running-state check. Query exactly this space once.
+        if (android.os.Build.VERSION.SDK_INT < 23 || targetSdk >= 23
+                || VirtualCore.get().isAppRunning(packageName, userToLaunch)) {
+            return missing;
+        }
+        PackageInfo info = VPackageManager.get().getPackageInfo(packageName, PackageManager.GET_PERMISSIONS, userToLaunch);
+        if (info != null && info.requestedPermissions != null) {
+            for (String permission : info.requestedPermissions) {
+                if (VPackage.PermissionComponent.DANGEROUS_PERMISSION.contains(permission)
+                        && ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) {
+                    missing.add(permission);
                 }
             }
+        }
+        return missing;
+    }
 
-            VLog.i(TAG, pkg + "is running: " + uiRunning);
-            if (uiRunning) {
-                launchActivity(intent, userId);
+    private void requestLegacyPermissions(Set<String> missing) {
+        try {
+            new AlertDialog.Builder(this, R.style.Theme_AppCompat_DayNight_Dialog_Alert)
+                    .setTitle(R.string.permission_tip_title)
+                    .setMessage(getString(R.string.permission_tips_content, appName))
+                    .setOnCancelListener(dialog -> finish())
+                    .setPositiveButton(R.string.permission_tips_confirm, (dialog, which) -> {
+                        try {
+                            ActivityCompat.requestPermissions(this, missing.toArray(new String[0]), REQUEST_PERMISSION_CODE);
+                        } catch (RuntimeException error) {
+                            Log.e(TAG, "Permission request failed", error);
+                            launchFailed();
+                        }
+                    }).show();
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Unable to show permission prompt", error);
+            launchFailed();
+        }
+    }
+
+    private void launchActivity() {
+        if (intentToLaunch == null) {
+            launchFailed();
+            return;
+        }
+        VUiKit.defer().when(() -> {
+            if (!resumed) {
+                runOnUiThread(() -> whenResumed(this::launchActivity));
                 return;
             }
-        } catch (Throwable ignored) {
-            ignored.printStackTrace();
-        }
-
-        checkAndLaunch(intent, userId);
-    }
-
-    private void checkAndLaunch(Intent intent, int userId) {
-        final int RUNTIME_PERMISSION_API_LEVEL = android.os.Build.VERSION_CODES.M;
-
-        if (android.os.Build.VERSION.SDK_INT < RUNTIME_PERMISSION_API_LEVEL) {
-            // the device is below Android M, the permissions are granted when install, start directly
-            Log.i(TAG, "device's api level below Android M, do not need runtime permission.");
-            launchActivityWithDelay(intent, userId);
-            return;
-        }
-
-        // The device is above android M, support runtime permission.
-        String packageName = appModel.packageName;
-        String name = appModel.name;
-
-        // analyze permission
-        try {
-            ApplicationInfo applicationInfo = VPackageManager.get().getApplicationInfo(packageName, 0, 0);
-            int targetSdkVersion = applicationInfo.targetSdkVersion;
-            Log.i(TAG, "target package: " + packageName + " targetSdkVersion: " + targetSdkVersion);
-
-            if (targetSdkVersion >= RUNTIME_PERMISSION_API_LEVEL) {
-                Log.i(TAG, "target package support runtime permission, launch directly.");
-                launchActivityWithDelay(intent, userId);
-            } else {
-
-                intentToLaunch = intent;
-                userToLaunch = userId;
-
-                PackageInfo packageInfo = VPackageManager.get().getPackageInfo(packageName, PackageManager.GET_PERMISSIONS, 0);
-                String[] requestedPermissions = packageInfo.requestedPermissions;
-
-                Set<String> dangerousPermissions = new HashSet<>();
-                for (String requestedPermission : requestedPermissions) {
-                    if (VPackage.PermissionComponent.DANGEROUS_PERMISSION.contains(requestedPermission)) {
-                        // dangerous permission, check it
-                        if (ContextCompat.checkSelfPermission(this, requestedPermission) != PackageManager.PERMISSION_GRANTED) {
-                            dangerousPermissions.add(requestedPermission);
-                        } else {
-                            Log.i(TAG, "permission: " + requestedPermission + " is granted, ignore.");
-                        }
-                    }
-                }
-
-                if (dangerousPermissions.isEmpty()) {
-                    Log.i(TAG, "all permission are granted, launch directly.");
-                    // all permission are granted, launch directly.
-                    launchActivityWithDelay(intent, userId);
-                } else {
-                    // tell user that this app need that permission
-                    Log.i(TAG, "request permission: " + dangerousPermissions);
-
-                    AlertDialog alertDialog = new AlertDialog.Builder(this, R.style.Theme_AppCompat_DayNight_Dialog_Alert)
-                            .setTitle(R.string.permission_tip_title)
-                            .setMessage(getResources().getString(R.string.permission_tips_content, name))
-                            .setPositiveButton(R.string.permission_tips_confirm, (dialog, which) -> {
-                                String[] permissionToRequest = dangerousPermissions.toArray(new String[dangerousPermissions.size()]);
-                                try {
-                                    ActivityCompat.requestPermissions(this, permissionToRequest, REQUEST_PERMISSION_CODE);
-                                } catch (Throwable ignored) {
-                                }
-                            })
-                            .create();
-                    try {
-                        alertDialog.show();
-                    } catch (Throwable ignored) {
-                        // BadTokenException.
-                        finish();
-                        Toast.makeText(this, getResources().getString(R.string.start_app_failed, appModel.name), Toast.LENGTH_SHORT).show();
-                    }
-                }
+            long dispatchStart = SystemClock.elapsedRealtime();
+            try {
+                int result = VActivityManager.get().startActivity(intentToLaunch, userToLaunch);
+                Log.i(TAG, "Launch dispatched pkg=" + packageName + " user=" + userToLaunch
+                        + " elapsedMs=" + (SystemClock.elapsedRealtime() - start)
+                        + " dispatchMs=" + (SystemClock.elapsedRealtime() - dispatchStart) + " result=" + result);
+                if (result < 0) runOnUiThread(this::launchFailed);
+            } catch (RuntimeException error) {
+                Log.e(TAG, "Start activity failed", error);
+                runOnUiThread(this::launchFailed);
             }
-        } catch (Throwable e) {
-            Log.e(TAG, "check permission failed: ", e);
-            launchActivityWithDelay(intent, userId);
-        }
+        });
     }
 
-    private void launchActivityWithDelay(Intent intent, int userId) {
-        final int MAX_WAIT = 280;
-        long delta = SystemClock.elapsedRealtime() - start;
-        long waitTime = MAX_WAIT - delta;
-
-        if (waitTime <= 0) {
-            launchActivity(intent, userId);
-        } else {
-            loadingView.postDelayed(() -> launchActivity(intent, userId), waitTime);
-        }
-    }
-
-    private void launchActivity(Intent intent, int userId) {
-        long dispatchStart = SystemClock.elapsedRealtime();
-        try {
-            int result = VActivityManager.get().startActivity(intent, userId);
-            Log.i(TAG, "Launch dispatched pkg=" + appModel.packageName + " user=" + userId
-                    + " elapsedMs=" + (SystemClock.elapsedRealtime() - start)
-                    + " dispatchMs=" + (SystemClock.elapsedRealtime() - dispatchStart) + " result=" + result);
-        } catch (Throwable e) {
-            VLog.e(TAG, "start activity failed:", e);
-            Toast.makeText(getApplicationContext(), getResources().getString(R.string.start_app_failed, appModel.name), Toast.LENGTH_SHORT).show();
-            finish();
-        }
+    private void launchFailed() {
+        if (isFinishing() || isDestroyed()) return;
+        Toast.makeText(getApplicationContext(), getString(R.string.start_app_failed, appName), Toast.LENGTH_SHORT).show();
+        finish();
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQUEST_PERMISSION_CODE) {
-            boolean allGranted = true;
-            for (int grantResult : grantResults) {
-                if (grantResult == PackageManager.PERMISSION_DENIED) {
-                    allGranted = false;
-                    break;
-                }
+        if (requestCode != REQUEST_PERMISSION_CODE) return;
+        if (grantResults.length == 0) {
+            finish();
+            return;
+        }
+        for (int result : grantResults) {
+            if (result != PackageManager.PERMISSION_GRANTED) {
+                whenResumed(this::showPermissionWarning);
+                return;
             }
+        }
+        whenResumed(this::launchActivity);
+    }
 
-            if (allGranted) {
-                if (intentToLaunch == null) {
-                    Toast.makeText(this, getResources().getString(R.string.start_app_failed, appModel.name), Toast.LENGTH_SHORT).show();
-                    finish();
-                } else {
-                    launchActivityWithDelay(intentToLaunch, userToLaunch);
-                }
-            } else {
-                // 提示用户，targetSdkVersion < 23 无法使用运行时权限
-                Log.i(TAG, "can not use runtime permission, you must grant all permission, otherwise the app may not work!");
-
-                final String tag = "permission_tips_" + appModel.packageName.replaceAll("\\.", "_");
-                // TODO find a device figuring out why some permissions are not detected.
-                if (!Once.beenDone(tag)) {
-                    AlertDialog alertDialog = new AlertDialog.Builder(this, R.style.Theme_AppCompat_DayNight_Dialog_Alert)
-                            .setTitle(android.R.string.dialog_alert_title)
-                            .setMessage(getResources().getString(R.string.permission_denied_tips_content, appModel.name))
-                            .setPositiveButton(R.string.permission_tips_confirm, (dialog, which) -> {
-                                finish();
-                                Once.markDone(tag);
-                                launchActivityWithDelay(intentToLaunch, userToLaunch);
-                            })
-                            .create();
-                    try {
-                        alertDialog.show();
-                    } catch (Throwable ignored) {
-                        // BadTokenException.
-                        Toast.makeText(this, getResources().getString(R.string.start_app_failed, appModel.name), Toast.LENGTH_SHORT).show();
-                    }
-                } else {
-                    launchActivityWithDelay(intentToLaunch, userToLaunch);
-                    finish();
-                }
-            }
+    private void showPermissionWarning() {
+        String tag = "permission_tips_" + packageName.replace('.', '_');
+        if (Once.beenDone(tag)) {
+            launchActivity();
+            return;
+        }
+        try {
+            new AlertDialog.Builder(this, R.style.Theme_AppCompat_DayNight_Dialog_Alert)
+                    .setTitle(android.R.string.dialog_alert_title)
+                    .setMessage(getString(R.string.permission_denied_tips_content, appName))
+                    .setOnCancelListener(dialog -> finish())
+                    .setPositiveButton(R.string.permission_tips_confirm, (dialog, which) -> {
+                        Once.markDone(tag);
+                        launchActivity();
+                    }).show();
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Unable to show permission warning", error);
+            launchFailed();
         }
     }
 
     private final VirtualCore.UiCallback mUiCallback = new VirtualCore.UiCallback() {
-
         @Override
         public void onAppOpened(String packageName, int userId) throws RemoteException {
             Log.i(TAG, "Guest opened pkg=" + packageName + " user=" + userId
                     + " elapsedMs=" + (SystemClock.elapsedRealtime() - start));
-            finish();
+            runOnUiThread(LoadingActivity.this::finish);
         }
 
         @Override
         public void onOpenFailed(String packageName, int userId) throws RemoteException {
-            VUiKit.defer().when(() -> {
-            }).done((v) -> {
-                if (!isFinishing()) {
-                    Toast.makeText(getApplicationContext(), getResources().getString(R.string.start_app_failed, packageName),
-                            Toast.LENGTH_SHORT).show();
-                }
-            });
-
-            finish();
+            runOnUiThread(LoadingActivity.this::launchFailed);
         }
     };
+
+    // Never bring a guest to the foreground after Home, Back, or a screen lock during preparation.
+    private void whenResumed(Runnable action) {
+        if (isFinishing() || isDestroyed()) return;
+        if (resumed) action.run();
+        else pendingAction = action;
+    }
 
     @Override
     protected void onResume() {
         super.onResume();
-        startAnim();
-    }
-
-    private void startAnim() {
-        if (loadingView != null) {
-            loadingView.startAnim();
-        }
+        resumed = true;
+        Runnable action = pendingAction;
+        pendingAction = null;
+        if (action != null) whenResumed(action);
     }
 
     @Override
-    protected void onStop() {
-        super.onStop();
-        if (loadingView != null) {
-            loadingView.stopAnim();
-        }
+    protected void onPause() {
+        resumed = false;
+        super.onPause();
     }
 }

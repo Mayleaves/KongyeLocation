@@ -18,11 +18,19 @@ import java.nio.file.Files;
 /** Synthetic, private source in a separate native UID for end-to-end grant testing. */
 public final class ShareSourceProvider extends ContentProvider {
     @Override public boolean onCreate() { return true; }
-    @Override public String getType(Uri uri) { return "text/plain"; }
+    @Override public String getType(Uri uri) { return "3".equals(uri.getLastPathSegment()) ? "application/zip" : "text/plain"; }
     private File file(Uri uri) throws FileNotFoundException {
         String id = uri.getLastPathSegment();
-        if (!"1".equals(id) && !"2".equals(id)) throw new FileNotFoundException();
+        if (!"1".equals(id) && !"2".equals(id) && !"3".equals(id)) throw new FileNotFoundException();
         try {
+            if ("3".equals(id)) {
+                File zip=new File(getContext().getCacheDir(),"kongye-outgoing-selftest.zip");
+                if(!zip.isFile())try(java.util.zip.ZipOutputStream output=new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(zip))){
+                    output.putNextEntry(new java.util.zip.ZipEntry("kongye-selftest.txt"));
+                    output.write("KONGYE_SYNTHETIC_ZIP".getBytes(StandardCharsets.UTF_8));output.closeEntry();
+                }
+                return zip;
+            }
             File file = new File(getContext().getCacheDir(), "share-probe-" + id + ".txt");
             Files.write(file.toPath(), ("KONGYE_SYNTHETIC_SHARE_" + id).getBytes(StandardCharsets.UTF_8));
             return file;
@@ -35,7 +43,7 @@ public final class ShareSourceProvider extends ContentProvider {
             MatrixCursor cursor = new MatrixCursor(columns);
             Object[] row = new Object[columns.length];
             for (int i = 0; i < columns.length; i++) {
-                if (OpenableColumns.DISPLAY_NAME.equals(columns[i])) row[i] = "空叶分享测试.txt";
+                if (OpenableColumns.DISPLAY_NAME.equals(columns[i])) row[i] = "3".equals(uri.getLastPathSegment()) ? "kongye-outgoing-selftest.zip" : "空叶分享测试.txt";
                 if (OpenableColumns.SIZE.equals(columns[i])) row[i] = file.length();
             }
             cursor.addRow(row); return cursor;

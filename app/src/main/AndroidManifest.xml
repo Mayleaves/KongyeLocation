@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Android 13+ requires POST_NOTIFICATIONS & granular media permissions -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Guests may require Wi-Fi access as part of their foreground location checks. -->
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
     <uses-permission android:name="com.sonymobile.home.permission.PROVIDER_INSERT_BADGE" />
     <uses-permission android:name="com.oplus.notification.permission.BADGE_DIGITAL" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
@@ -90,6 +92,20 @@
             android:theme="@style/KongyeSplashLight"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name=".LauncherHomeActivity"
+            android:exported="false"
+            android:taskAffinity="${applicationId}.home"
+            android:theme="@style/KongyeLauncherHome"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".LauncherEntryActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="${applicationId}.launcher"
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <!-- Dynamic Day / Night / System Launcher Aliases (Default: Dark Mode) -->
         <activity-alias
             android:name="io.virtualapp.LauncherDark"
@@ -98,7 +114,7 @@
             android:icon="@mipmap/ic_launcher_dark"
             android:label="${kongyeAppLabel}"
             android:roundIcon="@mipmap/ic_launcher_dark_round"
-            android:targetActivity=".SandboxDarkActivity">
+            android:targetActivity=".LauncherEntryActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -112,7 +128,7 @@
             android:icon="@mipmap/ic_launcher_light"
             android:label="${kongyeAppLabel}"
             android:roundIcon="@mipmap/ic_launcher_light_round"
-            android:targetActivity=".SandboxLightActivity">
+            android:targetActivity=".LauncherEntryActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -126,7 +142,7 @@
             android:icon="@mipmap/ic_launcher"
             android:label="${kongyeAppLabel}"
             android:roundIcon="@mipmap/ic_launcher_round"
-            android:targetActivity=".SandboxActivity">
+            android:targetActivity=".LauncherEntryActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

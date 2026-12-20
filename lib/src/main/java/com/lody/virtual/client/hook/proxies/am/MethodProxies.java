@@ -453,6 +453,11 @@ class MethodProxies {
                 resultWho = (String) args[resultToIndex + 1];
                 requestCode = (int) args[resultToIndex + 2];
             }
+            // On newer Android versions callingFeatureId sits between callingPackage
+            // and the intent. Preserve that attribution for external previews as well.
+            if (intentIndex > 1 && method.getParameterTypes()[1] == String.class) {
+                args[1] = getHostPkg();
+            }
             // chooser
             if (ChooserActivity.check(intent)) {
                 com.lody.virtual.client.stub.ShadowFileProvider.bridgeExternalIntent(getHostContext(), intent, userId);
@@ -464,9 +469,6 @@ class MethodProxies {
                 return method.invoke(who, args);
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR2) {
-                args[intentIndex - 1] = getHostPkg();
-            }
             if (intent.getScheme() != null && intent.getScheme().equals(SCHEME_PACKAGE) && intent.getData() != null) {
                 if (intent.getAction() != null && intent.getAction().startsWith("android.settings.")) {
                     intent.setData(Uri.parse("package:" + getHostPkg()));
@@ -480,9 +482,7 @@ class MethodProxies {
                     return ActivityManagerCompat.START_INTENT_NOT_RESOLVED;
                 }
                 com.lody.virtual.client.stub.ShadowFileProvider.bridgeExternalIntent(getHostContext(), intent, userId);
-                if (Build.VERSION.SDK_INT >= 30) {
-                    args[1] = VirtualCore.get().getContext().getPackageName();
-                }
+                args[intentIndex + 1] = intent.getType();
 
                 return method.invoke(who, args);
             }
@@ -837,9 +837,11 @@ class MethodProxies {
         public Object call(Object who, Method method, Object... args) throws Throwable {
             IBinder token = (IBinder) args[0];
             if (!VActivityManager.get().isVAServiceToken(token)) return method.invoke(who, args);
-            boolean modern = Build.VERSION.SDK_INT >= 37 && args[1] instanceof IBinder;
+            boolean modern = args.length > 1 && args[1] instanceof IBinder;
             Intent service = modern ? com.lody.virtual.helper.compat.ServiceLifecycleDispatcher.bindingIntent((IBinder)args[1]) : (Intent) args[1];
-            boolean doRebind = modern || (boolean) args[2];
+            // Android 16 removed doRebind and calls this only for rebind=true;
+            // later releases also replace Intent with a binding token.
+            boolean doRebind = modern || args.length < 3 || Boolean.TRUE.equals(args[2]);
             if (service == null) throw new IllegalStateException("Unknown virtual service binding token");
             VActivityManager.get().unbindFinished(token, service, doRebind);
             return 0;
@@ -1687,6 +1689,12 @@ class MethodProxies {
             int index = ArrayUtils.indexOfObject(args, Intent.class, 1);
             if (index >= 0) {
                 Intent intent = (Intent) args[index];
+                if (Intent.ACTION_MEDIA_SCANNER_SCAN_FILE.equals(intent.getAction()) && intent.getData() != null
+                        && "file".equalsIgnoreCase(intent.getData().getScheme())) {
+                    final String mediaPath = intent.getData().getPath();
+                    final int mediaUser = VUserHandle.myUserId();
+                    com.lody.virtual.helper.compat.PublicMediaBridge.publishAsync(mediaPath, mediaUser);
+                }
                 if (BadgerManager.handleBadger(intent)) return 0;
                 String currentPackage = VClientImpl.get().getCurrentPackage();
                 ComponentName component = intent.getComponent();
@@ -1773,6 +1781,8 @@ class MethodProxies {
                 return intent;
             }
             String newPath = NativeEngine.getRedirectedPath(path);
+            final int mediaUser = VUserHandle.myUserId();
+            com.lody.virtual.helper.compat.PublicMediaBridge.publishAsync(path, mediaUser);
             File newFile = new File(newPath);
             if (!newFile.exists()) {
                 return intent;

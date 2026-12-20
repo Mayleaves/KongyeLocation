@@ -365,6 +365,10 @@ public final class UpdateDialogHelper {
             });
         };
 
+        final Runnable openUpdateHistory = () -> {
+            dialog.dismiss();
+            activity.startActivity(new android.content.Intent(activity, UpdateHistoryActivity.class));
+        };
         final AppUpdateManager.CheckCallback bindResult = (latest, errorMessage) -> {
             if (!dialog.isShowing() || activity.isFinishing()) return;
             loadingRow.setVisibility(View.GONE);
@@ -374,10 +378,9 @@ public final class UpdateDialogHelper {
                 subtitleView.setText("当前版本 v" + BuildConfig.VERSION_NAME);
                 statusPill.setText("网络异常");
                 notesScroll.setVisibility(View.VISIBLE);
-                notesText.setText(errorMessage != null ? errorMessage : "无法获取 GitHub 发行版信息，请稍后再试。");
-                secondaryBtn.setText("去 GitHub 查看");
-                UiKit.bindPressScale(secondaryBtn, 0.96f, () ->
-                        AppUpdateManager.openUrl(activity, AppUpdateManager.RELEASES_PAGE_URL), null);
+                notesText.setText(errorMessage != null ? errorMessage : "无法获取版本信息，请稍后再试。");
+                secondaryBtn.setText("更新历史");
+                UiKit.bindPressScale(secondaryBtn, 0.96f, openUpdateHistory, null);
                 primaryBtn.setText("重试");
                 primaryBtn.setVisibility(View.VISIBLE);
                 UiKit.bindPressScale(primaryBtn, 0.96f, () -> {
@@ -458,10 +461,7 @@ public final class UpdateDialogHelper {
                         : "当前安装版本高于已发布版本，暂无需要安装的更新。");
 
                 secondaryBtn.setText("更新历史");
-                UiKit.bindPressScale(secondaryBtn, 0.96f, () -> {
-                    dialog.dismiss();
-                    activity.startActivity(new android.content.Intent(activity, UpdateHistoryActivity.class));
-                }, null);
+                UiKit.bindPressScale(secondaryBtn, 0.96f, openUpdateHistory, null);
                 primaryBtn.setText("知道了");
                 primaryBtn.setVisibility(View.VISIBLE);
                 UiKit.bindPressScale(primaryBtn, 0.96f, dialog::dismiss, null);

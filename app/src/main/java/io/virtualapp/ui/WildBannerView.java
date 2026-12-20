@@ -47,7 +47,21 @@ public final class WildBannerView extends View {
     private RadialGradient doorGlowShader;
 
     private long baseTimeMs;
-    private boolean windowVisible = true;
+    private boolean framePending;
+    private boolean animationPaused;
+
+    public void setAnimationPaused(boolean paused) {
+        animationPaused = paused;
+        if (!paused) postInvalidateOnAnimation();
+    }
+    private final Runnable nextFrame = () -> {
+        framePending = false;
+        if (hasWindowFocus() && isShown()) invalidate();
+    };
+    private static final float[][] STARS = {
+            {0.11f, 0.22f, 1.3f}, {0.26f, 0.16f, 1.0f},
+            {0.40f, 0.27f, 1.2f}, {0.18f, 0.36f, 0.9f}, {0.33f, 0.38f, 1.1f}
+    };
 
     // Normalized portal motes (xOffsetRatio, speedY, phaseOffset, radiusDp)
     private static final float[][] MOTES = new float[][]{
@@ -71,21 +85,22 @@ public final class WildBannerView extends View {
     }
 
     @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        windowVisible = getWindowVisibility() == VISIBLE;
-        if (windowVisible && animEnabled) {
-            postInvalidateOnAnimation();
-        }
+    protected void onDetachedFromWindow() {
+        removeCallbacks(nextFrame);
+        framePending = false;
+        super.onDetachedFromWindow();
     }
 
     @Override
-    protected void onWindowVisibilityChanged(int visibility) {
-        super.onWindowVisibilityChanged(visibility);
-        windowVisible = (visibility == VISIBLE);
-        if (windowVisible && animEnabled) {
-            postInvalidateOnAnimation();
-        }
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && animEnabled) postInvalidateOnAnimation();
+    }
+
+    @Override
+    public void onVisibilityAggregated(boolean visible) {
+        super.onVisibilityAggregated(visible);
+        if (visible && animEnabled && hasWindowFocus()) postInvalidateOnAnimation();
     }
 
     @Override
@@ -111,8 +126,9 @@ public final class WildBannerView extends View {
 
         drawAnimatedPortalHero(canvas, w, h, tSec, dark);
 
-        if (windowVisible && animEnabled && isAttachedToWindow()) {
-            postInvalidateOnAnimation();
+        // Leave the render thread free during task switches, dialogs and system prompts.
+        if (!animationPaused && !framePending && animEnabled && hasWindowFocus() && getWindowVisibility() == VISIBLE && isShown()) {
+            framePending = postDelayed(nextFrame, 30L);
         }
     }
 
@@ -194,18 +210,14 @@ public final class WildBannerView extends View {
         paint.setShader(null);
 
         // 1. Twinkling upper-left constellation stars / sunlit sparkles
-        float[][] stars = new float[][]{
-                {0.11f, 0.22f, 1.3f}, {0.26f, 0.16f, 1.0f},
-                {0.40f, 0.27f, 1.2f}, {0.18f, 0.36f, 0.9f}, {0.33f, 0.38f, 1.1f}
-        };
-        for (int i = 0; i < stars.length; i++) {
+        for (int i = 0; i < STARS.length; i++) {
             float tw = 0.55f + 0.45f * (float) Math.sin(tSec * 2.2f + i * 1.6f);
             if (dark) {
                 paint.setColor(Color.argb(Math.round(175f * tw), 255, 245, 230));
             } else {
                 paint.setColor(Color.argb(Math.round(115f * tw), 228, 128, 102));
             }
-            canvas.drawCircle(w * stars[i][0], h * stars[i][1], stars[i][2] * density, paint);
+            canvas.drawCircle(w * STARS[i][0], h * STARS[i][1], STARS[i][2] * density, paint);
         }
 
         // Periodic gliding shooting meteor across upper-left sky (every 4.8s cycle)
