@@ -195,6 +195,11 @@ public class VActivityManagerService extends IActivityManager.Stub {
     }
 
     @Override
+    public void onMeetingClosing(int userId, IBinder token) {
+        mMainStack.onMeetingClosing(userId, token, Binder.getCallingPid());
+    }
+
+    @Override
     public boolean onActivityDestroyed(int userId, IBinder token) {
         ActivityRecord r = mMainStack.onActivityDestroyed(userId, token);
         return r != null;

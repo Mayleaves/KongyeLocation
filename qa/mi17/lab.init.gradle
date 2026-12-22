@@ -1,0 +1,28 @@
+gradle.beforeProject { p ->
+    if (p.path != ':app') return
+    if (p.providers.gradleProperty('kongye.labBuild').orNull != 'true') {
+        throw new GradleException('This test requires -Pkongye.labBuild=true')
+    }
+    def phone = p.providers.gradleProperty('kongye.phoneLab').orNull == 'true'
+    def meeting = p.providers.gradleProperty('kongye.meetingLab').orNull == 'true'
+    if (phone && meeting) throw new GradleException('Select only one test variant')
+    def output = new File(p.rootDir, meeting ? 'build/qa-mi17/meeting' :
+            (phone ? 'build/qa-mi17/phone' : 'build/qa-mi17/app'))
+    p.layout.buildDirectory.set(output)
+    p.pluginManager.withPlugin('com.android.application') {
+        p.androidComponents.finalizeDsl { android ->
+            if (android.defaultConfig.applicationId != 'com.kongye.sandbox.lab') throw new GradleException('Wrong package')
+            android.defaultConfig.ndk.abiFilters.clear()
+            android.defaultConfig.ndk.abiFilters.add('arm64-v8a')
+            if (meeting) {
+                android.defaultConfig.applicationId = 'com.kongye.sandbox.meetinglab'
+                android.defaultConfig.manifestPlaceholders.kongyeAppLabel = '空叶定位（会议测试）'
+                android.defaultConfig.manifestPlaceholders.kongyeMeetingPip = 'true'
+            } else if (phone) {
+                android.defaultConfig.applicationId = 'com.kongye.sandbox.phonelab'
+                android.defaultConfig.manifestPlaceholders.kongyeAppLabel = '空叶定位（手机号测试）'
+            }
+            android.defaultConfig.versionNameSuffix = meeting ? '-meeting.1' : (phone ? '-mi17.2' : '-mi17.1')
+        }
+    }
+}

@@ -19,6 +19,7 @@ import android.view.SurfaceControl;
 import com.lody.virtual.client.VClientImpl;
 import com.lody.virtual.client.core.VirtualCore;
 import com.lody.virtual.client.ipc.VActivityManager;
+import com.lody.virtual.client.stub.MeetingShareReceipt;
 import com.lody.virtual.helper.utils.ComponentUtils;
 import com.lody.virtual.remote.InstalledAppInfo;
 import com.lody.virtual.remote.StubActivityRecord;
@@ -40,6 +41,7 @@ public class TransactionHandlerProxy extends ClientTransactionHandler {
     private static final String TAG = "TransactionHandlerProxy";
 
     private ClientTransactionHandler originalHandler;
+    private MeetingShareReceipt meetingReceipt;
 
     public TransactionHandlerProxy(ClientTransactionHandler originalHandler) {
         this.originalHandler = originalHandler;
@@ -165,21 +167,11 @@ public class TransactionHandlerProxy extends ClientTransactionHandler {
         originalHandler.handleActivityConfigurationChanged(r, overrideConfig, displayId);
     }
 
-    // Android 16: handleActivityConfigurationChanged(ACR, Configuration, int, ActivityWindowInfo)
-    // Cannot use @Override since compileSdk 30 doesn't have this method
-    public void handleActivityConfigurationChanged(ActivityClientRecord r, Configuration overrideConfig, int displayId, Object activityWindowInfo) {
-        try {
-            java.lang.reflect.Method m = originalHandler.getClass().getMethod(
-                    "handleActivityConfigurationChanged",
-                    ActivityClientRecord.class, Configuration.class, int.class, activityWindowInfo.getClass());
-            m.invoke(originalHandler, r, overrideConfig, displayId, activityWindowInfo);
-        } catch (NoSuchMethodException e) {
-            // Fallback: call 3-arg version without ActivityWindowInfo
-            originalHandler.handleActivityConfigurationChanged(r, overrideConfig, displayId);
-        } catch (Throwable e) {
-            Log.w(TAG, "handleActivityConfigurationChanged 4-arg failed", e);
-            originalHandler.handleActivityConfigurationChanged(r, overrideConfig, displayId);
-        }
+    // The framework dispatches by exact signature, including the window info type.
+    @Override
+    public void handleActivityConfigurationChanged(ActivityClientRecord r, Configuration overrideConfig,
+            int displayId, android.window.ActivityWindowInfo activityWindowInfo) {
+        originalHandler.handleActivityConfigurationChanged(r, overrideConfig, displayId, activityWindowInfo);
     }
 
     @Override
@@ -189,7 +181,33 @@ public class TransactionHandlerProxy extends ClientTransactionHandler {
 
     @Override
     public void handleSendResult(ActivityClientRecord r, List results, String reason) {
+        if (meetingReceipt != null && meetingReceipt.belongsTo(
+                mirror.android.app.ActivityThread.ActivityClientRecord.token.get(r))) {
+            List filtered = meetingReceipt.withoutDuplicate(results);
+            if (filtered != results) {
+                meetingReceipt = null;
+                if (filtered.isEmpty()) return;
+                results = filtered;
+            }
+        }
         originalHandler.handleSendResult(r, results, reason);
+    }
+
+    // Already on the meeting main thread. Use the same framework dispatcher
+    // without scheduling a resume or bringing the meeting task to the front.
+    public void deliverMeetingResult(IBinder token, String who, int code, Intent tagged) {
+        try {
+            ActivityClientRecord record = originalHandler.getActivityClient(token);
+            if (record == null) return;
+            MeetingShareReceipt receipt = new MeetingShareReceipt(token, tagged);
+            Object info = receipt.prepare(who, code, tagged);
+            meetingReceipt = receipt;
+            originalHandler.handleSendResult(record, java.util.Collections.singletonList(info),
+                    "ACTIVITY_RESULT");
+            Log.i("KongyeShare", "Picker result dispatched while meeting paused");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            Log.w("KongyeShare", "Background delivery failed: " + e.getClass().getSimpleName());
+        }
     }
 
     @Override
@@ -215,6 +233,11 @@ public class TransactionHandlerProxy extends ClientTransactionHandler {
     @Override
     public void handlePictureInPictureRequested(ActivityClientRecord r) {
         originalHandler.handlePictureInPictureRequested(r);
+    }
+
+    @Override
+    public void handlePictureInPictureStateChanged(ActivityClientRecord r, PictureInPictureUiState pipState) {
+        originalHandler.handlePictureInPictureStateChanged(r, pipState);
     }
 
     @Override
@@ -472,6 +495,18 @@ public class TransactionHandlerProxy extends ClientTransactionHandler {
         return originalHandler.getActivity(token);
     }
 
+    // API 37 can stage the complete resize before dispatching just the activity record.
+    @Override
+    public void updatePendingActivityConfiguration(IBinder token, Configuration config,
+            android.window.ActivityWindowInfo info, int displayId) {
+        originalHandler.updatePendingActivityConfiguration(token, config, info, displayId);
+    }
+
+    @Override
+    public void handleActivityConfigurationChanged(ActivityClientRecord record) {
+        originalHandler.handleActivityConfigurationChanged(record);
+    }
+
     @Override
     public void updatePendingActivityConfiguration(IBinder arg1, Configuration arg2) {
         originalHandler.updatePendingActivityConfiguration(arg1, arg2);
@@ -534,25 +569,19 @@ public class TransactionHandlerProxy extends ClientTransactionHandler {
         }
     }
 
-    // Android 16: prepareRelaunchActivity with ActivityWindowInfo
-    // Cannot use @Override since compileSdk 30 doesn't have this method
-    public ActivityClientRecord prepareRelaunchActivity(IBinder token, List pendingResults,
-            List pendingNewIntents, int configChanges, MergedConfiguration config,
-            boolean preserveWindow, Object activityWindowInfo) {
-        try {
-            java.lang.reflect.Method[] methods = originalHandler.getClass().getMethods();
-            for (java.lang.reflect.Method m : methods) {
-                if (m.getName().equals("prepareRelaunchActivity") && m.getParameterTypes().length == 7) {
-                    return (ActivityClientRecord) m.invoke(originalHandler, token, pendingResults,
-                            pendingNewIntents, configChanges, config, preserveWindow, activityWindowInfo);
-                }
-            }
-        } catch (Throwable e) {
-            Log.w(TAG, "prepareRelaunchActivity 7-arg not available", e);
-        }
-        // Fallback to 6-arg version
-        return originalHandler.prepareRelaunchActivity(token, pendingResults, pendingNewIntents,
-                configChanges, config, preserveWindow);
+    @Override
+    public ActivityClientRecord prepareRelaunchActivity(IBinder token, List results, List intents,
+            int changes, MergedConfiguration config, boolean preserveWindow,
+            android.window.ActivityWindowInfo info) {
+        return originalHandler.prepareRelaunchActivity(token, results, intents, changes, config,
+                preserveWindow, info);
     }
 
+    @Override
+    public ActivityClientRecord prepareRelaunchActivity(IBinder token, List results, List intents,
+            int changes, MergedConfiguration config, boolean preserveWindow,
+            android.window.ActivityWindowInfo info, int displayId) {
+        return originalHandler.prepareRelaunchActivity(token, results, intents, changes, config,
+                preserveWindow, info, displayId);
+    }
 }

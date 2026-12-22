@@ -50,7 +50,20 @@ public final class GuestActivityLifecycle implements Application.ActivityLifecyc
         return mirror.android.app.Activity.mToken.get(activity);
     }
     @Override public void onActivityStarted(Activity activity) { }
-    @Override public void onActivityPaused(Activity activity) { }
+    @Override public void onActivityPaused(Activity activity) {
+        // A foreground finish is already marked when Android calls onPause.
+        // onDestroy also runs for background cleanup and must never steal focus.
+        if (!activity.isFinishing() || activity.isChangingConfigurations()
+                || !"com.tencent.wemeet.sdk.meeting.inmeeting.InMeetingActivity".equals(activity.getClass().getName())
+                || !"com.tencent.wework".equals(activity.getPackageName())
+                || activity.isInPictureInPictureMode() || activity.isInMultiWindowMode()) return;
+        try {
+            VActivityManager.get().getService().onMeetingClosing(
+                    com.lody.virtual.os.VUserHandle.myUserId(), token(activity));
+        } catch (android.os.RemoteException | RuntimeException unavailable) {
+            Log.w("KongyeTaskRoute", "Meeting return skipped: " + unavailable.getClass().getSimpleName());
+        }
+    }
     @Override public void onActivityStopped(Activity activity) { }
     @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) { }
 }

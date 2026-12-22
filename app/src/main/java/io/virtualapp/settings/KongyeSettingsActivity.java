@@ -60,9 +60,11 @@ public final class KongyeSettingsActivity extends Activity {
     private static final int REQ_LOCAL_BACKUP_DELETE = 304;
     private static final int REQ_LOCATION_DIAGNOSTIC_EXPORT = 305;
     private static final int REQ_MEDIA_PERMISSION = 306;
+    private static final int REQ_BATTERY_WHITELIST = 307;
 
     private final ExecutorService bgWorker = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable batteryRecheck = this::refreshBatteryStatus;
 
     private TextView defaultLocValueView;
     private TextView favCountValueView;
@@ -385,6 +387,19 @@ public final class KongyeSettingsActivity extends Activity {
         refreshValues();
     }
 
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        // Some system confirmation dialogs only return window focus.
+        if (hasFocus && batteryValueView != null) refreshBatteryStatus();
+    }
+
+    @Override
+    protected void onPause() {
+        mainHandler.removeCallbacks(batteryRecheck);
+        super.onPause();
+    }
+
     private void refreshValues() {
         mediaPermissionValueView.setText(io.virtualapp.ui.MediaPermissions.description(this));
         AppLocationStore.LocationConfig globalCfg = AppLocationStore.getGlobalConfig(this);
@@ -424,12 +439,7 @@ public final class KongyeSettingsActivity extends Activity {
         notifyValueView.setTextColor(notifyOk ? UiKit.TEXT_2 : UiKit.ROSE_DARK);
         notifyValueView.setVisibility(View.VISIBLE);
 
-        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        boolean ignoring = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
-        batteryValueView.setText(ignoring ? "已保活" : "去开启");
-        batteryValueView.setTextColor(ignoring ? UiKit.TEXT_2 : UiKit.ROSE_DARK);
-        batteryValueView.setVisibility(View.VISIBLE);
-
+        refreshBatteryStatus();
         refreshUpdateCard();
     }
 
@@ -963,20 +973,30 @@ public final class KongyeSettingsActivity extends Activity {
         }
     }
 
+    private boolean refreshBatteryStatus() {
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        boolean allowed = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        batteryValueView.setText(allowed ? "已保活" : "去开启");
+        batteryValueView.setTextColor(allowed ? UiKit.TEXT_2 : UiKit.ROSE_DARK);
+        if (allowed) mainHandler.removeCallbacks(batteryRecheck);
+        return allowed;
+    }
+
     private void requestBatteryWhitelist() {
+        if (refreshBatteryStatus()) {
+            Toast.makeText(this, "当前已允许后台无限制运行", Toast.LENGTH_SHORT).show();
+            return;
+        }
         try {
-            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-            if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
-                Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
-                intent.setData(Uri.parse("package:" + getPackageName()));
-                startActivity(intent);
-            } else {
-                Toast.makeText(this, "当前已允许后台无限制运行", Toast.LENGTH_SHORT).show();
-            }
-        } catch (Throwable e) {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            intent.setData(Uri.parse("package:" + getPackageName()));
+            startActivityForResult(intent, REQ_BATTERY_WHITELIST);
+        } catch (RuntimeException e) {
             try {
-                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-            } catch (Throwable ignored) {
+                startActivityForResult(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                        REQ_BATTERY_WHITELIST);
+            } catch (RuntimeException unavailable) {
+                Toast.makeText(this, "无法打开电池优化设置，请在系统设置中查看", Toast.LENGTH_SHORT).show();
             }
         }
     }
@@ -1113,6 +1133,17 @@ public final class KongyeSettingsActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_BATTERY_WHITELIST) {
+            // Settings may return RESULT_CANCELED even after granting the exemption.
+            // Only trust PowerManager, allowing for a short delay in applying the change.
+            mainHandler.removeCallbacks(batteryRecheck);
+            if (!refreshBatteryStatus()) {
+                for (long delay : new long[]{150, 500, 1500, 3000}) {
+                    mainHandler.postDelayed(batteryRecheck, delay);
+                }
+            }
+            return;
+        }
         if (requestCode == REQ_LOCATION_DIAGNOSTIC_EXPORT && resultCode == RESULT_OK && data != null && data.getData() != null) {
             Uri uri = data.getData();
             bgWorker.execute(() -> {

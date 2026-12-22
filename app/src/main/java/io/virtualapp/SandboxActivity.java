@@ -126,6 +126,7 @@ public class SandboxActivity extends Activity {
     private LinearLayout emptyStateView;
     private BrandSplashView activeSplashView;
     private DesktopEntry pendingLaunchEntry;
+    private final MeetingPermissions meetingPermissions = new MeetingPermissions(this);
     private ClassroomLocationCheck classroomCheck;
     private boolean badgeReceiverRegistered;
     private boolean createdDarkState;
@@ -535,6 +536,7 @@ public class SandboxActivity extends Activity {
             return;
         }
         updatePermissionBanner();
+        meetingPermissions.refresh();
         if (settingsUpdateDot != null) {
             settingsUpdateDot.setVisibility(AppUpdateManager.hasAvailableUpdate(this) ? View.VISIBLE : View.GONE);
         }
@@ -918,6 +920,11 @@ public class SandboxActivity extends Activity {
 
         KSheet sheet = new KSheet(this, fullName, sub);
 
+        if (MeetingPermissions.WECOM.equals(entry.packageName)) {
+            sheet.addOption(KIconView.Type.SHIELD, "相机与会议权限", "人脸识别、拍照、扫一扫、麦克风和悬浮窗", false,
+                    () -> meetingPermissions.show(null));
+        }
+
         if (XiqueLocationDiagnostics.PACKAGE.equals(entry.packageName)) {
             sheet.addOption(KIconView.Type.TARGET, "课前定位检查", "获取手机新位置，查看精度并选择是否切换", false,
                     () -> checkClassroomLocation(entry));
@@ -1088,6 +1095,8 @@ public class SandboxActivity extends Activity {
 
     private void launchDesktopApp(DesktopEntry entry) {
         if (!VirtualCore.get().isStartup()) return;
+        if (MeetingPermissions.WECOM.equals(entry.packageName)
+                && meetingPermissions.offerOnce(() -> launchWithPermissions(entry))) return;
         if (XiqueLocationDiagnostics.PACKAGE.equals(entry.packageName)
                 && AppLocationStore.getEffectivePoint(this, entry.packageName, entry.userId) != null
                 && !VirtualCore.get().isAppRunning(entry.packageName, entry.userId)) {
@@ -1179,6 +1188,10 @@ public class SandboxActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == MeetingPermissions.REQUEST_CODE) {
+            meetingPermissions.refresh();
+            return;
+        }
         updatePermissionBanner();
         if (requestCode == REQ_MEDIA_PERM) {
             mediaPermissionInFlight = false;
@@ -1221,6 +1234,7 @@ public class SandboxActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        meetingPermissions.dismiss();
         if (badgeReceiverRegistered) {
             try {
                 unregisterReceiver(badgeReceiver);

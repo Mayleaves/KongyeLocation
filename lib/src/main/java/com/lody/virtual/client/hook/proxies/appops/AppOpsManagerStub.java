@@ -36,6 +36,27 @@ public class AppOpsManagerStub extends BinderInvocationProxy {
         addMethodProxy(new BaseMethodProxy("checkOperation", 1, 2));
         addMethodProxy(new BaseMethodProxy("checkOperationForDevice", 1, 2));
         addMethodProxy(new BaseMethodProxy("checkOperationRaw", 1, 2));
+        // Android 17 AppOpsManager uses the device-aware raw query for its
+        // cache, including Settings.canDrawOverlays. Always return the OS mode.
+        addMethodProxy(new StaticMethodProxy("checkOperationRawForDevice") {
+            @Override public Object call(Object who, Method method, Object... args) throws Throwable {
+                if (args != null && args.length >= 3 && args[0] instanceof Integer
+                        && args[1] instanceof Integer && args[2] instanceof String
+                        && isAppProcess()) {
+                    android.content.pm.ApplicationInfo guest =
+                            com.lody.virtual.client.VClientImpl.get().getCurrentApplicationInfo();
+                    if (guest != null && MeetingAppOps.isSelfQuery((int) args[0], (int) args[1],
+                            (String) args[2], guest.packageName, getHostPkg(), getRealUid(),
+                            getVUid(), getBaseVUid())) {
+                        args[1] = getRealUid();
+                        args[2] = getHostPkg();
+                        // Guest attribution tags are not declared by the host.
+                        if (args.length >= 5 && args[3] instanceof String) args[3] = null;
+                    }
+                }
+                return method.invoke(who, args);
+            }
+        });
         addMethodProxy(new BaseMethodProxy("noteOperation", 1, 2));
         addMethodProxy(new BaseMethodProxy("startOperation", 2, 3));
         addMethodProxy(new BaseMethodProxy("finishOperation", 2, 3));

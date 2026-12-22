@@ -32,6 +32,40 @@ public final class AppInstrumentation extends InstrumentationDelegate implements
 
     private static final String TAG = AppInstrumentation.class.getSimpleName();
 
+    // Some ROMs check cross-app launches in Instrumentation before the task service.
+    // Dispatch explicit, same-guest screens with their original caller and virtual user.
+    public ActivityResult execStartActivity(Context who, IBinder thread, IBinder token,
+            Activity target, Intent intent, int requestCode, Bundle options) throws Throwable {
+        final String guest = "com.tencent.wework";
+        if (intent != null && intent.getComponent() != null
+                && guest.equals(intent.getComponent().getPackageName())
+                && guest.equals(VClientImpl.get().getCurrentPackage())
+                && (intent.getPackage() == null || guest.equals(intent.getPackage()))) {
+            int user = VUserHandle.myUserId();
+            Intent pending = new Intent(intent);
+            ActivityInfo info = VirtualCore.get().resolveActivityInfo(pending, user);
+            if (info == null || !guest.equals(info.packageName)) {
+                throw new android.content.ActivityNotFoundException("Missing guest activity");
+            }
+            String resultWho = target == null ? null : mirror.android.app.Activity.mEmbeddedID.get(target);
+            if (com.lody.virtual.client.stub.CameraPermissionActivity.deferIfNeeded(
+                    pending, info, token, options, resultWho, requestCode, user)) return null;
+            int result = VActivityManager.get().startActivity(
+                    pending, info, token, options, resultWho, requestCode, user);
+            if (result < 0) return new ActivityResult(Activity.RESULT_CANCELED, null);
+            return null;
+        }
+        // This framework overload is absent from the public SDK.
+        java.lang.reflect.Method start = Instrumentation.class.getDeclaredMethod("execStartActivity",
+                Context.class, IBinder.class, IBinder.class, Activity.class,
+                Intent.class, int.class, Bundle.class);
+        try {
+            return (ActivityResult) start.invoke(base, who, thread, token, target, intent, requestCode, options);
+        } catch (java.lang.reflect.InvocationTargetException error) {
+            throw error.getCause();
+        }
+    }
+
     private static AppInstrumentation gDefault;
 
     private AppInstrumentation(Instrumentation base) {
@@ -155,6 +189,7 @@ public final class AppInstrumentation extends InstrumentationDelegate implements
 
     @Override
     public void callActivityOnResume(Activity activity) {
+        com.lody.virtual.client.stub.MeetingShareActivity.onMeetingResumed(activity);
         VirtualCore.get().getComponentDelegate().beforeActivityResume(activity);
         VActivityManager.get().onActivityResumed(activity);
         super.callActivityOnResume(activity);
@@ -168,6 +203,7 @@ public final class AppInstrumentation extends InstrumentationDelegate implements
     @Override
     public void callActivityOnDestroy(Activity activity) {
         VirtualCore.get().getComponentDelegate().beforeActivityDestroy(activity);
+        com.lody.virtual.client.stub.MeetingShareActivity.onMeetingDestroyed(activity);
         super.callActivityOnDestroy(activity);
         VirtualCore.get().getComponentDelegate().afterActivityDestroy(activity);
     }

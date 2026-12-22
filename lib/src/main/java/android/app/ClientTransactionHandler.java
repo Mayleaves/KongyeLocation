@@ -156,6 +156,9 @@ public abstract class ClientTransactionHandler {
     public abstract void handleActivityConfigurationChanged(ActivityThread.ActivityClientRecord r,
                                                             Configuration overrideConfig, int displayId);
 
+    public abstract void handleActivityConfigurationChanged(ActivityThread.ActivityClientRecord r,
+            Configuration overrideConfig, int displayId, android.window.ActivityWindowInfo activityWindowInfo);
+
     public abstract void handleWindowContextInfoChanged(IBinder clientToken,
             android.window.WindowContextInfo info);
 
@@ -284,6 +287,12 @@ public abstract class ClientTransactionHandler {
     public abstract ActivityThread.ActivityClientRecord prepareRelaunchActivity(IBinder token,
             List pendingResults, List pendingNewIntents,
             int configChanges, MergedConfiguration config, boolean preserveWindow);
+    public abstract ActivityThread.ActivityClientRecord prepareRelaunchActivity(IBinder token,
+            List results, List intents, int changes, MergedConfiguration config,
+            boolean preserveWindow, android.window.ActivityWindowInfo info);
+    public abstract ActivityThread.ActivityClientRecord prepareRelaunchActivity(IBinder token,
+            List results, List intents, int changes, MergedConfiguration config,
+            boolean preserveWindow, android.window.ActivityWindowInfo info, int displayId);
     /**
      * Perform activity relaunch.
      * @param r Activity client record prepared for relaunch.
@@ -308,6 +317,11 @@ public abstract class ClientTransactionHandler {
     public abstract Activity getActivity(IBinder token);
 
     public abstract void updatePendingActivityConfiguration(IBinder arg1, Configuration arg2);
+    public abstract void updatePendingActivityConfiguration(IBinder token, Configuration config,
+            android.window.ActivityWindowInfo info, int displayId);
+    public abstract void handleActivityConfigurationChanged(ActivityThread.ActivityClientRecord record);
+    public abstract void handlePictureInPictureStateChanged(ActivityThread.ActivityClientRecord record,
+            PictureInPictureUiState state);
 
     public abstract void handleTopResumedActivityChanged(IBinder arg1, boolean arg2, String arg3);
 

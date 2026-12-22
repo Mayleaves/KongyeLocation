@@ -2,6 +2,8 @@ package com.lody.virtual.client.hook.proxies.am;
 
 import android.app.ClientTransactionHandler;
 import android.app.TransactionHandlerProxy;
+import android.content.Intent;
+import android.os.IBinder;
 import android.util.Log;
 
 import com.lody.virtual.client.interfaces.IInjector;
@@ -16,6 +18,12 @@ import mirror.android.app.ActivityThread;
  */
 public class TransactionHandlerStub implements IInjector {
     private static final String TAG = "TransactionHandlerStub";
+    private static volatile TransactionHandlerProxy installed;
+
+    public static void deliverMeetingResult(IBinder token, String who, int code, Intent data) {
+        TransactionHandlerProxy proxy = installed;
+        if (proxy != null) proxy.deliverMeetingResult(token, who, code, data);
+    }
 
     @Override
     public void inject() throws Throwable {
@@ -54,6 +62,7 @@ public class TransactionHandlerStub implements IInjector {
         TransactionHandlerProxy proxy = new TransactionHandlerProxy(original);
 
         mTransactionHandlerField.set(transactionExecutor, proxy);
+        installed = proxy;
         Log.i(TAG, "executor's handler: " + mTransactionHandlerField.get(transactionExecutor));
     }
 

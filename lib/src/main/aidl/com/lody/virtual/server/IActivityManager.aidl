@@ -113,4 +113,6 @@ interface IActivityManager {
     void broadcastFinish(in PendingResultData res);
 
     void notifyBadgerChange(in BadgerInfo info);
+
+    void onMeetingClosing(int userId, in IBinder token);
 }

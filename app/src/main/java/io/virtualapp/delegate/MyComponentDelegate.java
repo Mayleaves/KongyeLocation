@@ -14,6 +14,7 @@ public class MyComponentDelegate implements ComponentDelegate {
 
     @Override
     public void beforeApplicationCreate(Application application) {
+        WeComStorage.install(application);
         io.virtualapp.dev.GuestFilePaths.install(application);
         com.lody.virtual.client.hook.LocationServiceBinding.repair(application);
     }
@@ -35,7 +36,7 @@ public class MyComponentDelegate implements ComponentDelegate {
 
     @Override
     public void beforeActivityPause(Activity activity) {
-
+        io.virtualapp.MeetingWindow.onPause(activity);
     }
 
     @Override
@@ -51,6 +52,8 @@ public class MyComponentDelegate implements ComponentDelegate {
 
     @Override
     public void afterActivityResume(Activity activity) {
+        com.lody.virtual.client.stub.CameraPermissionActivity.onGuestResume(activity);
+        io.virtualapp.MeetingWindow.onResume(activity);
         io.virtualapp.ui.TaskAppearance.apply(activity);
         com.lody.virtual.client.hook.secondary.BaiduLocationAdapter.repairActivityLocationClients(activity);
         io.virtualapp.location.XiqueLocationDiagnostics.resumed(activity);

@@ -244,6 +244,21 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <activity
+            android:name=".client.stub.MeetingShareActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".client.stub.MeetingShareService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <activity
+            android:name=".client.stub.CameraPermissionActivity"
+            android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar"
+            android:exported="false" />
+
+        <activity
             android:name=".client.stub.StubPendingActivity"
             android:exported="false"
             android:process="@string/engine_process_name" />

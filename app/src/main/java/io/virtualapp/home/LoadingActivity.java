@@ -6,6 +6,8 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.support.annotation.NonNull;
@@ -44,6 +46,7 @@ public class LoadingActivity extends VActivity {
 
     private static final String EXTRA_LABEL = "desktop_label";
     private static final int REQUEST_PERMISSION_CODE = 100;
+    private static final long OPEN_TIMEOUT_MS = 12_000L;
 
     private Intent intentToLaunch;
     private int userToLaunch;
@@ -52,6 +55,10 @@ public class LoadingActivity extends VActivity {
     private long start;
     private volatile boolean resumed;
     private Runnable pendingAction;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable openTimeout = this::onOpenTimeout;
+    private long waitRemainingMs = -1;
+    private long waitDeadline;
 
     public static boolean launch(Context context, String packageName, int userId) {
         // Older callers expect an immediate false for a missing launcher.
@@ -208,12 +215,34 @@ public class LoadingActivity extends VActivity {
                 Log.i(TAG, "Launch dispatched pkg=" + packageName + " user=" + userToLaunch
                         + " elapsedMs=" + (SystemClock.elapsedRealtime() - start)
                         + " dispatchMs=" + (SystemClock.elapsedRealtime() - dispatchStart) + " result=" + result);
-                if (result < 0) runOnUiThread(this::launchFailed);
+                if (result < 0) {
+                    runOnUiThread(this::launchFailed);
+                } else {
+                    runOnUiThread(() -> {
+                        waitRemainingMs = OPEN_TIMEOUT_MS;
+                        resumeOpenTimeout();
+                    });
+                }
             } catch (RuntimeException error) {
                 Log.e(TAG, "Start activity failed", error);
                 runOnUiThread(this::launchFailed);
             }
         });
+    }
+
+    // A guest splash can finish before onResume, leaving the launch callback undelivered.
+    // Count only time spent back on this loading page after a successful dispatch.
+    private void resumeOpenTimeout() {
+        if (waitRemainingMs < 0 || !resumed || isFinishing() || isDestroyed()) return;
+        waitDeadline = SystemClock.uptimeMillis() + waitRemainingMs;
+        main.postAtTime(openTimeout, waitDeadline);
+    }
+
+    private void onOpenTimeout() {
+        if (!resumed || isFinishing() || isDestroyed()) return;
+        Log.w(TAG, "Guest open timeout pkg=" + packageName + " user=" + userToLaunch);
+        Toast.makeText(getApplicationContext(), "打开「" + appName + "」超时，请重试", Toast.LENGTH_SHORT).show();
+        finish();
     }
 
     private void launchFailed() {
@@ -285,6 +314,7 @@ public class LoadingActivity extends VActivity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        resumeOpenTimeout();
         Runnable action = pendingAction;
         pendingAction = null;
         if (action != null) whenResumed(action);
@@ -293,6 +323,17 @@ public class LoadingActivity extends VActivity {
     @Override
     protected void onPause() {
         resumed = false;
+        main.removeCallbacks(openTimeout);
+        if (waitRemainingMs >= 0) {
+            waitRemainingMs = Math.max(0L, waitDeadline - SystemClock.uptimeMillis());
+        }
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        main.removeCallbacks(openTimeout);
+        pendingAction = null;
+        super.onDestroy();
     }
 }

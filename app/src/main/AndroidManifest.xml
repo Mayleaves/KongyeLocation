@@ -48,7 +48,7 @@
         android:name=".XApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="${kongyeAppLabel}"
+        android:label="#${kongyeAppLabel}"
         android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/AppTheme"
@@ -63,6 +63,11 @@
             android:name="android.support.VERSION"
             android:value="com.android.support:design:25.4.0"
             tools:replace="android:value" />
+
+        <activity
+            android:name=".MeetingMicrophoneActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
 
         <activity
             android:name=".SandboxActivity"
@@ -306,56 +311,56 @@
             </intent-filter>
         </receiver>
         <!-- Keep native recents icons aligned even on launchers ignoring task-description icons. -->
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C0" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C1" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C2" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C3" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C4" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C5" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C6" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C7" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C8" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C9" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C10" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C11" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C12" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C13" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C14" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C15" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C16" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C17" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C18" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C19" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C20" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C21" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C22" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C23" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C24" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C25" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C26" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C27" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C28" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C29" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C30" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C31" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C32" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C33" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C34" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C35" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C36" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C37" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C38" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C39" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C40" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C41" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C42" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C43" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C44" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C45" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C46" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C47" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C48" />
-        <activity android:name="com.lody.virtual.client.stub.StubActivity$C49" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C0" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C1" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C2" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C3" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C4" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C5" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C6" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C7" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C8" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C9" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C10" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C11" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C12" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C13" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C14" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C15" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C16" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C17" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C18" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C19" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C20" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C21" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C22" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C23" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C24" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C25" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C26" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C27" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C28" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C29" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C30" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C31" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C32" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C33" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C34" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C35" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C36" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C37" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C38" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C39" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C40" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C41" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C42" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C43" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C44" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C45" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C46" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C47" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C48" android:supportsPictureInPicture="${kongyeMeetingPip}" />
+        <activity android:name="com.lody.virtual.client.stub.StubActivity$C49" android:supportsPictureInPicture="${kongyeMeetingPip}" />
         <activity android:name="com.lody.virtual.client.stub.StubDialog$C0" />
         <activity android:name="com.lody.virtual.client.stub.StubDialog$C1" />
         <activity android:name="com.lody.virtual.client.stub.StubDialog$C2" />

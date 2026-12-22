@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
+import android.os.Binder;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -41,6 +42,14 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
  */
 
 /* package */ class ActivityStack {
+
+    private static final String WECOM = "com.tencent.wework";
+    private static final ComponentName MEETING = new ComponentName(WECOM,
+            "com.tencent.wemeet.sdk.meeting.inmeeting.InMeetingActivity");
+    private static final ComponentName MEETING_RELAY = new ComponentName(WECOM,
+            "com.tencent.mm.api.ActivityTransitionUtil");
+    private static final ComponentName WECOM_PERMISSION = new ComponentName(WECOM,
+            "com.tencent.wework.permissionutil.PermissionActivity");
 
     private final ActivityManager mAM;
     private final VActivityManagerService mService;
@@ -154,6 +163,44 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
             }
             return target;
         }
+    }
+
+    // The WeCom relay is in the main process but is started on top of the meeting.
+    // A permission launch from its application context has no activity token. Falling
+    // back to the permission activity's default affinity would foreground the chat task.
+    static boolean canAttachMeetingPermission(int flags) {
+        int separate = Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NEW_TASK;
+        int incompatible = Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_CLEAR_TASK
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT;
+        return (flags & separate) != separate && (flags & incompatible) == 0;
+    }
+
+    private ActivityRecord findMeetingRelay(int userId, int callingPid) {
+        ActivityRecord match = null;
+        synchronized (mHistory) {
+            for (int i = 0; i < mHistory.size(); i++) {
+                TaskRecord task = mHistory.valueAt(i);
+                if (task.userId != userId) continue;
+                synchronized (task.activities) {
+                    ActivityRecord relay = topActivityInTask(task);
+                    if (relay == null || relay.process.pid != callingPid
+                            || !MEETING_RELAY.equals(relay.component)
+                            || (relay.caller != null && !MEETING.equals(relay.caller))) {
+                        continue;
+                    }
+                    for (int j = task.activities.size() - 1; j >= 0; j--) {
+                        ActivityRecord below = task.activities.get(j);
+                        if (below == relay || below.marked) continue;
+                        if (MEETING.equals(below.component) && (WECOM + ":wemeet").equals(below.process.processName)) {
+                            if (match != null) return null; // No unique caller.
+                            match = relay;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        return match;
     }
 
     private boolean markTaskByClearTarget(TaskRecord task, ClearTarget clearTarget, ComponentName component) {
@@ -298,6 +345,20 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
 
         Intent destIntent;
         ActivityRecord sourceRecord = findActivityByToken(userId, resultTo);
+        if ((sourceRecord == null || (requestCode < 0 && WECOM.equals(sourceRecord.component.getPackageName())
+                && sourceRecord.process.pid == Binder.getCallingPid()))
+                && WECOM_PERMISSION.getClassName().equals(info.name)
+                && WECOM.equals(info.packageName) && info.launchMode == ActivityInfo.LAUNCH_MULTIPLE
+                && info.documentLaunchMode == ActivityInfo.DOCUMENT_LAUNCH_NONE
+                && (intent.getComponent() == null || WECOM_PERMISSION.equals(intent.getComponent()))
+                // 0x08800000 from WeCom includes MULTIPLE_TASK without NEW_TASK.
+                // It does not request a separate task in that combination.
+                && canAttachMeetingPermission(intent.getFlags())) {
+            ActivityRecord relay = findMeetingRelay(userId, Binder.getCallingPid());
+            if (relay != null) sourceRecord = relay;
+            android.util.Log.i("KongyeTaskRoute", "Permission relay task="
+                    + (relay == null ? -1 : relay.task.taskId));
+        }
         TaskRecord sourceTask = sourceRecord != null ? sourceRecord.task : null;
 
         ReuseTarget reuseTarget = ReuseTarget.CURRENT;
@@ -664,6 +725,12 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
             TaskRecord task = mHistory.get(taskId);
             if (task == null || task.userId != targetApp.userId) {
                 task = new TaskRecord(taskId, targetApp.userId, affinity, taskRoot);
+                if (MEETING.equals(component) && (WECOM + ":wemeet").equals(targetApp.processName)) {
+                    // Sharing can reorder Recents. Remember the existing clone, not the
+                    // most recent task at exit (which may be a completely different app).
+                    TaskRecord main = findLauncherTaskLocked(targetApp.userId, WECOM);
+                    if (main != null && main.taskId != taskId) task.meetingReturnTaskId = main.taskId;
+                }
                 mHistory.put(taskId, task);
             }
             ActivityRecord record = new ActivityRecord(task, component, caller, token, targetApp.userId, targetApp,
@@ -686,6 +753,39 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
                     r.task.activities.add(r);
                 }
             }
+        }
+    }
+
+    void onMeetingClosing(int userId, IBinder token, int callingPid) {
+        final int returnId;
+        synchronized (mHistory) {
+            ActivityRecord meeting = findActivityByToken(userId, token);
+            if (meeting == null || meeting.process.pid != callingPid || meeting.marked
+                    || !MEETING.equals(meeting.component) || !(WECOM + ":wemeet").equals(meeting.process.processName)
+                    || topActivityInTask(meeting.task) != meeting) return;
+            returnId = meeting.task.meetingReturnTaskId;
+            if (returnId < 0) return;
+            meeting.task.meetingReturnTaskId = -1;
+            TaskRecord main = mHistory.get(returnId);
+            if (main == null || main.userId != userId || main == meeting.task
+                    || main != findLauncherTaskLocked(userId, WECOM)) return;
+            ActivityRecord top = topActivityInTask(main);
+            if (top == null || !WECOM.equals(top.component.getPackageName())
+                    || MEETING.equals(top.component) || top.process.vuid != meeting.process.vuid) return;
+        }
+        // Only move a live, host-owned task. Do not relaunch the app or send
+        // another launcher intent, which can clear the user's previous page.
+        try {
+            for (ActivityManager.AppTask candidate : mAM.getAppTasks()) {
+                ActivityManager.RecentTaskInfo info = candidate.getTaskInfo();
+                if (info == null || info.id != returnId) continue;
+                candidate.moveToFront();
+                android.util.Log.i("KongyeTaskRoute", "Meeting return requested task=" + returnId);
+                return;
+            }
+        } catch (RuntimeException unavailable) {
+            android.util.Log.w("KongyeTaskRoute", "Meeting return unavailable: "
+                    + unavailable.getClass().getSimpleName());
         }
     }
 

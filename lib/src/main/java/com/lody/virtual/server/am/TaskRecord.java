@@ -19,6 +19,7 @@ class TaskRecord {
     public int userId;
     public String affinity;
     public Intent taskRoot;
+    int meetingReturnTaskId = -1;
 
     TaskRecord(int taskId, int userId, String affinity, Intent intent) {
         this.taskId = taskId;

@@ -475,8 +475,21 @@ class MethodProxies {
                 }
             }
 
+            Intent share = com.lody.virtual.client.stub.MeetingShareActivity.route(
+                    intent, resultTo, requestCode, resultWho);
+            if (share != null) {
+                args[intentIndex] = share;
+                args[intentIndex + 1] = null;
+                return method.invoke(who, args);
+            }
             ActivityInfo activityInfo = VirtualCore.get().resolveActivityInfo(intent, userId);
             if (activityInfo == null) {
+                ComponentName target = intent.getComponent();
+                if (target != null && "com.tencent.wework".equals(target.getPackageName())
+                        && target.getPackageName().equals(VClientImpl.get().getCurrentPackage())) {
+                    // Do not forward unresolved internal intents to the installed app.
+                    return ActivityManagerCompat.START_INTENT_NOT_RESOLVED;
+                }
                 VLog.e("VActivityManager", "Unable to resolve activityInfo : %s", intent);
                 if (intent.getPackage() != null && isAppPkg(intent.getPackage())) {
                     return ActivityManagerCompat.START_INTENT_NOT_RESOLVED;
@@ -485,6 +498,10 @@ class MethodProxies {
                 args[intentIndex + 1] = intent.getType();
 
                 return method.invoke(who, args);
+            }
+            if (com.lody.virtual.client.stub.CameraPermissionActivity.deferIfNeeded(
+                    intent, activityInfo, resultTo, options, resultWho, requestCode, userId)) {
+                return 0;
             }
             int res = VActivityManager.get().startActivity(intent, activityInfo, resultTo, options, resultWho, requestCode, VUserHandle.myUserId());
             if (res != 0 && resultTo != null && requestCode > 0) {
