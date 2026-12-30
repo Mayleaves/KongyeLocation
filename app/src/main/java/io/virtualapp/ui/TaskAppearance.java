@@ -18,6 +18,7 @@ import com.lody.virtual.os.VUserHandle;
 import java.util.WeakHashMap;
 
 import io.virtualapp.R;
+import io.virtualapp.home.AppNames;
 
 /** Recents always use the host's current launcher palette, including guest-owned tasks. */
 public final class TaskAppearance {
@@ -40,12 +41,14 @@ public final class TaskAppearance {
         String owner = "空叶定位";
         if (host.getPackageName().endsWith(".lab")) owner += "（测试）";
         if (!VirtualCore.get().isVAppProcess()) return owner;
-        String app = VClientImpl.get().getCurrentPackage();
+        String packageName = VClientImpl.get().getCurrentPackage();
+        if (packageName == null || packageName.isEmpty()) return owner;
+        String app = packageName;
         try {
             android.app.Application guest = VClientImpl.get().getCurrentApplication();
             if (guest != null) app = guest.getApplicationInfo().loadLabel(guest.getPackageManager()).toString();
         } catch (RuntimeException ignored) { }
-        return app + " · " + owner + (VUserHandle.myUserId() > 0 ? " · 分身" + VUserHandle.myUserId() : "");
+        return AppNames.displayName(host, packageName, VUserHandle.myUserId(), app) + " · " + owner;
     }
     @SuppressWarnings("deprecation")
     public static ActivityManager.TaskDescription description(ActivityManager.TaskDescription previous) {

@@ -193,6 +193,11 @@ public final class KSheet {
     }
 
     public void addPrimaryButton(String label, final Runnable onClick) {
+        addPrimaryButton(label, onClick, true);
+    }
+
+    /** Keep an input sheet open until validation and asynchronous saving have succeeded. */
+    public void addPrimaryButton(String label, final Runnable onClick, boolean dismissOnClick) {
         TextView btn = new TextView(activity);
         btn.setText(label);
         btn.setTextSize(15.5f);
@@ -204,7 +209,7 @@ public final class KSheet {
         lp.topMargin = UiKit.dp(activity, 14);
         contentContainer.addView(btn, lp);
         UiKit.bindPressScale(btn, 0.97f, () -> {
-            dismiss();
+            if (dismissOnClick) dismiss();
             if (onClick != null) onClick.run();
         }, null);
     }

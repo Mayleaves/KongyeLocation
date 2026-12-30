@@ -22,6 +22,8 @@ import java.util.TreeMap;
 
 import io.virtualapp.R;
 import io.virtualapp.SandboxActivity;
+import io.virtualapp.home.AppNames;
+import io.virtualapp.home.CloneNameStore;
 
 /**
  * Computes real-time unread notification counts for each sandboxed app (pkg, userId)
@@ -226,14 +228,14 @@ public final class UnreadBadgeHelper {
             }
             int totalUnread = 0;
             List<String> lines = new ArrayList<>();
+            Map<String, String> names = AppNames.snapshot(context);
             for (Map.Entry<String, Integer> entry : fallback.entrySet()) {
                 totalUnread += entry.getValue();
                 String key = entry.getKey();
                 int separator = key.indexOf('|');
                 String pkg = separator >= 0 ? key.substring(separator + 1) : key;
-                String label = appLabel(context, pkg);
-                if (separator > 0 && !"0".equals(key.substring(0, separator)))
-                    label += "（分身 " + key.substring(0, separator) + "）";
+                int userId = separator > 0 ? Integer.parseInt(key.substring(0, separator)) : 0;
+                String label = appLabel(context, names, pkg, userId);
                 lines.add(label + " · " + entry.getValue() + " 条未读消息");
             }
 
@@ -281,7 +283,11 @@ public final class UnreadBadgeHelper {
         }
     }
 
-    private static String appLabel(Context context, String pkg) {
+    private static String appLabel(Context context, Map<String, String> names, String pkg, int userId) {
+        return CloneNameStore.displayName(names, pkg, userId, originalAppLabel(context, pkg, userId));
+    }
+
+    private static String originalAppLabel(Context context, String pkg, int userId) {
         try {
             CharSequence label = context.getPackageManager().getApplicationLabel(
                     context.getPackageManager().getApplicationInfo(pkg, 0));
@@ -290,13 +296,14 @@ public final class UnreadBadgeHelper {
         try {
             com.lody.virtual.remote.InstalledAppInfo info =
                     com.lody.virtual.client.core.VirtualCore.get().getInstalledAppInfo(pkg, 0);
-            if (info != null) return info.getApplicationInfo(0).loadLabel(context.getPackageManager()).toString();
+            if (info != null) return info.getApplicationInfo(userId).loadLabel(context.getPackageManager()).toString();
         } catch (Exception ignored) { }
         return pkg;
     }
 
     private static void syncGuestNotificationLabels(Context context, Map<String, Integer> counts) {
         if (counts == null || counts.isEmpty()) return;
+        Map<String, String> names = AppNames.snapshot(context);
         try {
             NotificationManager nm = context.getSystemService(NotificationManager.class);
             if (nm == null) return;
@@ -311,8 +318,7 @@ public final class UnreadBadgeHelper {
                 int userId = original.extras.getInt("kongye.guest.userId", 0);
                 Integer count = counts.get(appKey(pkg, userId));
                 if (count == null || count <= 0) continue;
-                String text = appLabel(context, pkg) + (userId == 0 ? "" : "（分身 " + userId + "）")
-                        + " · " + count + " 条未读消息";
+                String text = appLabel(context, names, pkg, userId) + " · " + count + " 条未读消息";
                 if (TextUtils.equals(text, original.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))) continue;
                 Notification updated = original.clone();
                 updated.extras = new Bundle(original.extras);

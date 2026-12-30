@@ -36,11 +36,14 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import io.virtualapp.home.AppNames;
+import io.virtualapp.home.CloneNameStore;
 import io.virtualapp.location.AppLocationStore;
 import io.virtualapp.ui.KIconView;
 import io.virtualapp.ui.SquircleAppIconView;
@@ -350,6 +353,7 @@ public final class ShareBridgeActivity extends Activity {
         if (matches == null) return;
         Set<String> seen = new HashSet<>();
         PackageManager pm = getPackageManager();
+        Map<String, String> names = AppNames.snapshot(getApplicationContext());
         for (ResolveInfo info : matches) {
             if (info.activityInfo == null || !info.activityInfo.exported || !info.activityInfo.enabled) continue;
             String pkg = info.activityInfo.packageName;
@@ -371,6 +375,8 @@ public final class ShareBridgeActivity extends Activity {
                 }
             } catch (RuntimeException ignored) {
             }
+            appName = CloneNameStore.label(names, pkg, user, appName);
+            label = TextUtils.isEmpty(destName) ? appName : appName + " · " + destName;
             Drawable icon = null;
             try {
                 icon = info.loadIcon(pm);

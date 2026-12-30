@@ -16,6 +16,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputFilter;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -35,6 +36,7 @@ import com.lody.virtual.os.VUserInfo;
 import com.lody.virtual.os.VUserManager;
 import com.lody.virtual.remote.InstalledAppInfo;
 
+import java.io.IOException;
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -43,6 +45,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import io.virtualapp.home.AppNames;
+import io.virtualapp.home.CloneNameStore;
+import io.virtualapp.home.DesktopShortcuts;
 import io.virtualapp.home.LoadingActivity;
 import io.virtualapp.location.AppLocationStore;
 import io.virtualapp.location.ClassroomLocationCheck;
@@ -91,16 +96,18 @@ public class SandboxActivity extends Activity {
         final String packageName;
         final int userId;
         final String label;
+        final String originalLabel;
         final String spaceBadge;
         final Drawable icon;
         final AppLocationStore.LocationConfig locConfig;
         final int unreadCount;
 
-        DesktopEntry(String packageName, int userId, String label, String spaceBadge,
+        DesktopEntry(String packageName, int userId, String label, String originalLabel, String spaceBadge,
                      Drawable icon, AppLocationStore.LocationConfig locConfig, int unreadCount) {
             this.packageName = packageName;
             this.userId = userId;
             this.label = label;
+            this.originalLabel = originalLabel;
             this.spaceBadge = spaceBadge;
             this.icon = icon;
             this.locConfig = locConfig;
@@ -126,6 +133,9 @@ public class SandboxActivity extends Activity {
     private LinearLayout emptyStateView;
     private BrandSplashView activeSplashView;
     private DesktopEntry pendingLaunchEntry;
+    private KSheet renameAppSheet;
+    private volatile boolean homeResumed;
+    private boolean shortcutRequestPending;
     private final MeetingPermissions meetingPermissions = new MeetingPermissions(this);
     private ClassroomLocationCheck classroomCheck;
     private boolean badgeReceiverRegistered;
@@ -527,6 +537,7 @@ public class SandboxActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        homeResumed = true;
         UiKit.syncTheme(this);
         if (UiKit.isDark() != createdDarkState) {
             if (getIntent() != null) {
@@ -545,6 +556,12 @@ public class SandboxActivity extends Activity {
             return;
         }
         refreshDesktop();
+    }
+
+    @Override
+    protected void onPause() {
+        homeResumed = false;
+        super.onPause();
     }
 
     private void handleExternalCoordinateIntent() {
@@ -641,6 +658,7 @@ public class SandboxActivity extends Activity {
             // A queued refresh can become obsolete while the executor is loading another snapshot.
             if (seq != refreshSeq.get()) return;
             final Map<String, Integer> counts = UnreadBadgeHelper.queryActiveCounts(appCtx);
+            final Map<String, String> names = AppNames.snapshot(appCtx);
             UnreadBadgeHelper.syncLauncherBadge(appCtx, counts);
 
             final AppLocationStore.LocationConfig globalCfg = AppLocationStore.getGlobalConfig(appCtx);
@@ -701,8 +719,9 @@ public class SandboxActivity extends Activity {
                         Integer unreadObj = counts.get(UnreadBadgeHelper.appKey(info.packageName, uid));
                         int unread = unreadObj != null ? unreadObj : 0;
 
+                        String label = CloneNameStore.label(names, info.packageName, uid, baseLabel);
                         loaded.add(new DesktopEntry(
-                                info.packageName, uid, baseLabel, spaceBadge, icon, appLoc, unread));
+                                info.packageName, uid, label, baseLabel, spaceBadge, icon, appLoc, unread));
                     }
                 }
             }
@@ -930,6 +949,11 @@ public class SandboxActivity extends Activity {
                     () -> checkClassroomLocation(entry));
         }
 
+        sheet.addOption(KIconView.Type.EDIT, "重命名", "只修改这个应用或分身的显示名称", false,
+                () -> showRenameAppSheet(entry));
+        sheet.addOption(KIconView.Type.EXTERNAL_LINK, "添加到手机桌面", "创建直接打开这个分身的快捷方式", false,
+                () -> createDesktopShortcut(entry));
+
         sheet.addOption(KIconView.Type.PIN_FILLED, "设置虚拟位置", "高德地图检索或双指缩放选点", false,
                 () -> openLocationPicker(entry.packageName, entry.userId, fullName, false));
 
@@ -961,6 +985,117 @@ public class SandboxActivity extends Activity {
                 () -> confirmRemoveAppSheet(entry, fullName));
 
         sheet.show();
+    }
+
+    private void showRenameAppSheet(final DesktopEntry entry) {
+        if (renameAppSheet != null) renameAppSheet.dismiss();
+        final KSheet sheet = new KSheet(this, entry.userId > 0 ? "重命名分身" : "重命名应用",
+                "仅修改显示名称，不影响原应用、账号数据和定位设置");
+        renameAppSheet = sheet;
+        sheet.setOnDismissListener(() -> {
+            if (renameAppSheet == sheet) renameAppSheet = null;
+        });
+        final EditText edit = new EditText(this);
+        edit.setSingleLine(true);
+        edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(CloneNameStore.MAX_NAME_LENGTH)});
+        edit.setContentDescription("分身名称");
+        edit.setText(entry.label);
+        edit.setSelection(edit.getText().length());
+        edit.setTextSize(15);
+        edit.setTextColor(UiKit.INK);
+        edit.setHint("例如：工作微信");
+        edit.setHintTextColor(UiKit.TEXT_2);
+        edit.setPadding(dp(14), dp(12), dp(14), dp(12));
+        edit.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(14)));
+        sheet.getBody().addView(edit, new LinearLayout.LayoutParams(-1, -2));
+        final boolean[] saving = {false};
+        sheet.addPrimaryButton("保存名称", () -> {
+            if (saving[0]) return;
+            final String name;
+            try {
+                name = CloneNameStore.normalizeName(edit.getText().toString());
+            } catch (IllegalArgumentException error) {
+                edit.setError(error.getMessage());
+                return;
+            }
+            saving[0] = true;
+            edit.setError(null);
+            edit.setEnabled(false);
+            persistAppName(entry, name, () -> sheet.dismiss(), message -> {
+                saving[0] = false;
+                edit.setEnabled(true);
+                edit.setError(message);
+            });
+        }, false);
+        sheet.addOption(KIconView.Type.REFRESH, "恢复原应用名称", entry.originalLabel, false,
+                () -> persistAppName(entry, null, null,
+                        message -> Toast.makeText(this, message, Toast.LENGTH_SHORT).show()));
+        sheet.show();
+    }
+
+    private void persistAppName(DesktopEntry entry, String name, Runnable onSaved,
+                                java.util.function.Consumer<String> onFailure) {
+        final Context host = getApplicationContext();
+        desktopExecutor.execute(() -> {
+            try {
+                if (name == null) AppNames.remove(host, entry.packageName, entry.userId);
+                else AppNames.set(host, entry.packageName, entry.userId, name);
+            } catch (IOException | RuntimeException error) {
+                android.util.Log.w("KongyeAppNames", "Unable to save app name", error);
+                mainHandler.post(() -> {
+                    if (!isFinishing() && !isDestroyed()) onFailure.accept("名称未保存，请重试");
+                });
+                return;
+            }
+            boolean updated;
+            try {
+                updated = DesktopShortcuts.updateName(host, entry.packageName, entry.userId, entry.originalLabel);
+            } catch (RuntimeException error) {
+                android.util.Log.w("KongyeAppNames", "Unable to update pinned name", error);
+                updated = false;
+            }
+            final boolean shortcutUpdated = updated;
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (onSaved != null) onSaved.run();
+                refreshDesktop();
+                Toast.makeText(this, shortcutUpdated ? "名称已保存"
+                        : "名称已保存，桌面名称暂未更新，请重新添加快捷方式", Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
+    private void createDesktopShortcut(DesktopEntry entry) {
+        if (shortcutRequestPending) return;
+        shortcutRequestPending = true;
+        final Context host = getApplicationContext();
+        desktopExecutor.execute(() -> {
+            String message;
+            try {
+                if (!homeResumed || isFinishing() || isDestroyed()) {
+                    message = "请回到空叶定位后重新添加";
+                } else {
+                    DesktopShortcuts.PinResult result = DesktopShortcuts.requestPin(host, entry.packageName, entry.userId);
+                    switch (result) {
+                        case REQUESTED: message = "请在桌面弹窗中确认添加"; break;
+                        case UPDATED: message = "桌面已有此分身快捷方式，已更新名称"; break;
+                        case UPDATE_FAILED: message = "桌面暂未允许更新，请稍后重试"; break;
+                        case MISSING_APP: message = "这个分身已被移除"; break;
+                        default: message = "当前桌面不支持添加快捷方式，请检查桌面权限"; break;
+                    }
+                }
+            } catch (RuntimeException error) {
+                android.util.Log.w("KongyeShortcuts", "Unable to request pinned shortcut", error);
+                message = "无法添加桌面快捷方式，请稍后重试";
+            }
+            final String resultMessage = message;
+            mainHandler.post(() -> {
+                shortcutRequestPending = false;
+                if (!isFinishing() && !isDestroyed() && homeResumed) {
+                    Toast.makeText(this, resultMessage, Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
     }
 
     private void showQuickPickFavoriteSheet(final DesktopEntry entry, final String fullName,
@@ -1046,6 +1181,19 @@ public class SandboxActivity extends Activity {
             if (VirtualCore.get().uninstallPackageAsUser(entry.packageName, entry.userId)) {
                 AppLocationStore.setAppRealLocation(this, entry.packageName, entry.userId);
                 UnreadBadgeHelper.clearNotificationsForApp(this, entry.packageName, entry.userId);
+                final Context host = getApplicationContext();
+                desktopExecutor.execute(() -> {
+                    try {
+                        AppNames.remove(host, entry.packageName, entry.userId);
+                    } catch (IOException | RuntimeException error) {
+                        android.util.Log.w("KongyeAppNames", "Unable to remove app name", error);
+                    }
+                    try {
+                        DesktopShortcuts.disable(host, entry.packageName, entry.userId);
+                    } catch (RuntimeException error) {
+                        android.util.Log.w("KongyeShortcuts", "Unable to disable removed shortcut", error);
+                    }
+                });
                 refreshDesktop();
             }
         });
@@ -1234,6 +1382,11 @@ public class SandboxActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        homeResumed = false;
+        if (renameAppSheet != null) {
+            renameAppSheet.dismiss();
+            renameAppSheet = null;
+        }
         meetingPermissions.dismiss();
         if (badgeReceiverRegistered) {
             try {

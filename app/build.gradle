@@ -11,6 +11,7 @@ android {
         targetSdk 33
         versionCode 73
         versionName '1.0.28'
+        testInstrumentationRunner 'io.virtualapp.home.DesktopFeatureCheck'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
     }
     buildFeatures { buildConfig true }
@@ -53,4 +54,27 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:3.12.13'
     implementation ('com.github.bumptech.glide:glide:4.8.0') { exclude(group: 'com.android.support') }
     annotationProcessor 'com.github.bumptech.glide:compiler:4.8.0'
+}
+
+// Exercise the real name store on the JVM, including atomic cross-process snapshots.
+['Debug', 'Release'].each { variant ->
+    def checkClasses = layout.buildDirectory.dir("classes/desktopCheck/${variant}")
+    def compileCheck = tasks.register("compile${variant}CloneNames", JavaCompile) {
+        source 'src/main/java/io/virtualapp/home/CloneNameStore.java'
+        source fileTree('src/desktopCheck/java') { include '**/*.java' }
+        classpath = files()
+        destinationDirectory.set(checkClasses)
+        options.encoding = 'UTF-8'
+        options.release.set(8)
+    }
+    def checkNames = tasks.register("check${variant}CloneNames", JavaExec) {
+        group = 'verification'
+        description = "Verify ${variant} clone names, independent IDs, and atomic persistence."
+        dependsOn compileCheck
+        classpath = files(checkClasses)
+        mainClass.set('io.virtualapp.home.CloneNamesCheck')
+    }
+    tasks.withType(Test).matching { it.name == "test${variant}UnitTest" }.configureEach {
+        dependsOn checkNames
+    }
 }

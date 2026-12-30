@@ -34,11 +34,14 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import io.virtualapp.R;
 import io.virtualapp.abs.ui.VActivity;
 import io.virtualapp.abs.ui.VUiKit;
 import io.virtualapp.glide.GlideUtils;
+import io.virtualapp.home.AppNames;
+import io.virtualapp.home.CloneNameStore;
 
 /**
  * @author weishu
@@ -73,6 +76,7 @@ public class AppManageActivity extends VActivity {
     private void loadApp() {
 
         List<AppManageInfo> ret = new ArrayList<>();
+        Map<String, String> names = AppNames.snapshot(getApplicationContext());
         List<InstalledAppInfo> installedApps = VirtualCore.get().getInstalledApps(0);
         PackageManager packageManager = getPackageManager();
         for (InstalledAppInfo installedApp : installedApps) {
@@ -81,7 +85,8 @@ public class AppManageActivity extends VActivity {
                 AppManageInfo info = new AppManageInfo();
                 info.userId = installedUser;
                 ApplicationInfo applicationInfo = installedApp.getApplicationInfo(installedUser);
-                info.name = applicationInfo.loadLabel(packageManager);
+                info.name = CloneNameStore.label(names, installedApp.packageName, installedUser,
+                        applicationInfo.loadLabel(packageManager).toString());
 //                info.icon = applicationInfo.loadIcon(packageManager);  //Use Glide to load icon async
                 info.pkgName = installedApp.packageName;
                 info.path = applicationInfo.sourceDir;
@@ -298,7 +303,7 @@ public class AppManageActivity extends VActivity {
             if (userId == 0) {
                 return name;
             } else {
-                return name + "[" + (userId + 1) + "]";
+                return name + " · 分身" + userId;
             }
         }
     }

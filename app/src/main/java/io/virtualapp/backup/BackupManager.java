@@ -26,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -33,6 +34,9 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import io.virtualapp.BuildConfig;
+import io.virtualapp.home.AppNames;
+import io.virtualapp.home.CloneNameStore;
+import io.virtualapp.home.DesktopShortcuts;
 import io.virtualapp.location.AppLocationStore;
 import io.virtualapp.ui.UiKit;
 import okhttp3.MediaType;
@@ -231,6 +235,7 @@ public final class BackupManager {
         root.put("locations", dumpPreferences(context.getSharedPreferences(LOC_PREFS, Context.MODE_PRIVATE)));
         root.put("legacyPosition", dumpPreferences(context.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)));
         root.put("themeMode", UiKit.getThemeMode(context));
+        root.put("appNames", new JSONObject(AppNames.snapshot(context)));
 
         JSONArray installedArr = new JSONArray();
         try {
@@ -271,6 +276,25 @@ public final class BackupManager {
             throw new JSONException("不是有效的空叶定位备份文件");
         }
 
+        // Missing names in older archives must not erase names created by a newer version.
+        JSONObject namesObject = root.optJSONObject("appNames");
+        if (root.has("appNames") && namesObject == null) throw new JSONException("分身名称备份格式无效");
+        if (namesObject != null) {
+            Map<String, String> names = new HashMap<>();
+            Iterator<String> keys = namesObject.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                Object value = namesObject.get(key);
+                if (!(value instanceof String)) throw new JSONException("分身名称备份格式无效");
+                names.put(key, (String) value);
+            }
+            try {
+                AppNames.restore(context, CloneNameStore.validateSnapshot(names));
+            } catch (IOException | IllegalArgumentException error) {
+                throw new JSONException("无法恢复分身名称：" + error.getMessage());
+            }
+        }
+
         SharedPreferences locSp = context.getSharedPreferences(LOC_PREFS, Context.MODE_PRIVATE);
         applyTypedPreferences(locSp, locObj, true);
 
@@ -288,6 +312,15 @@ public final class BackupManager {
         }
 
         AppLocationStore.syncAll(context);
+        if (namesObject != null && VirtualCore.get().isStartup()) {
+            try {
+                if (!DesktopShortcuts.refreshPinnedNames(context)) {
+                    android.util.Log.w("KongyeShortcuts", "Pinned names update was rate limited after restore");
+                }
+            } catch (RuntimeException error) {
+                android.util.Log.w("KongyeShortcuts", "Unable to refresh pinned names after restore", error);
+            }
+        }
 
         int appLocCount = 0;
         Map<String, ?> allAfter = locSp.getAll();

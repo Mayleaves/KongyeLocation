@@ -196,6 +196,17 @@
             android:taskAffinity="va.task.loading"
             android:theme="@style/TransparentTheme" />
 
+        <activity
+            android:name=".home.ShortcutLaunchActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="${applicationId}.shortcut"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <receiver
+            android:name=".home.ShortcutPinReceiver"
+            android:exported="false" />
+
         <activity android:name=".home.NewHomeActivity" />
 
         <activity
