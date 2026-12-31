@@ -42,3 +42,7 @@ obj/
 # ProGuard
 proguard/mapping.txt
 test
+
+# Python QA helpers
+__pycache__/
+*.py[cod]

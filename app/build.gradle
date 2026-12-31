@@ -17,15 +17,17 @@ android {
     buildFeatures { buildConfig true }
     packaging { jniLibs { useLegacyPackaging true } }
     sourceSets { main { assets.srcDir layout.buildDirectory.dir('generated/probe-assets').get().asFile } }
-    def releaseKeystore = rootProject.file('signing/kongye-original.p12')
+    def releaseKeystore = System.getenv('KONGYE_RELEASE_KEYSTORE_PATH')
+            ? file(System.getenv('KONGYE_RELEASE_KEYSTORE_PATH'))
+            : rootProject.file('signing/kongye-original.p12')
     def labKeystore = rootProject.file('signing/lab-signing.p12')
     signingConfigs {
         // Release never uses a test key. Missing original signing material fails validation.
         original {
             storeFile releaseKeystore
-            storePassword 'android'
-            keyAlias 'kongye-location'
-            keyPassword 'android'
+            storePassword System.getenv('KONGYE_RELEASE_STORE_PASSWORD')
+            keyAlias System.getenv('KONGYE_RELEASE_KEY_ALIAS')
+            keyPassword System.getenv('KONGYE_RELEASE_KEY_PASSWORD')
         }
         if (labKeystore.exists()) {
             lab {

@@ -63,7 +63,7 @@ gradlew.bat :app:assembleDebug -Pkongye.nativeRoot=<short-path>
 
 - 普通 Debug：包名 `com.kongye.sandbox.debug`，桌面名称「空叶定位（调试）」，使用调试签名。可与正式版同时安装，分身、配置和私有数据分别保存，不会覆盖正式版；Android 8–10 的测试虚拟存储也使用测试包私有目录，正式版保留既有目录不迁移。
 - 独立回归测试 Debug：加 `-Pkongye.labBuild=true`，包名 `com.kongye.sandbox.lab`，保留「空叶定位（测试）」入口。若存在 `signing/lab-signing.p12` 使用该测试签名，否则使用默认调试签名。
-- Release：始终使用已经发布的包名 `com.kongye.sandbox`，不受 `kongye.labBuild` 影响；只使用 `signing/kongye-original.p12` 的原发布签名，缺少该文件时不能生成可发布的签名 APK，不会退回测试或调试签名。
+- Release：始终使用已发布的包名 `com.kongye.sandbox`，不受 `kongye.labBuild` 影响；使用原发布签名，不回退至测试或调试签名。密钥路径可通过 `KONGYE_RELEASE_KEYSTORE_PATH` 指定，未指定时读取 `signing/kongye-original.p12`；签名密码与别名通过环境提供。GitHub Actions 从 Repository Secrets 还原密钥，仅正式标签触发签名发布。配置见 [正式发布说明](qa/release/README.md)。
 
 ```sh
 # 可与正式版并存的普通调试包
