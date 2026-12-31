@@ -23,7 +23,6 @@ jobs:
     timeout-minutes: 30
     env:
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-      KONGYE_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/kongye-release.p12
     steps:
       - name: Check out release tag
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -66,6 +65,10 @@ jobs:
             ${{ runner.os }}-release-gradle-
             ${{ runner.os }}-gradle-
 
+      - name: Set the runner-private signing path
+        shell: bash
+        run: printf 'KONGYE_RELEASE_KEYSTORE_PATH=%s/kongye-release.p12\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
       - name: Restore and verify the original signing key
         env:
           KONGYE_RELEASE_KEYSTORE_BASE64: ${{ secrets.KONGYE_RELEASE_KEYSTORE_BASE64 }}
@@ -97,7 +100,7 @@ jobs:
 
       - name: Remove the restored signing key
         if: always()
-        run: rm -f "$KONGYE_RELEASE_KEYSTORE_PATH"
+        run: rm -f "${KONGYE_RELEASE_KEYSTORE_PATH:-$RUNNER_TEMP/kongye-release.p12}"
 
   publish:
     needs: build
