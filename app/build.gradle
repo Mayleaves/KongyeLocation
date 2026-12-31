@@ -11,7 +11,8 @@ android {
         targetSdk 33
         versionCode 74
         versionName '1.0.29'
-        testInstrumentationRunner 'io.virtualapp.home.DesktopFeatureCheck'
+        testInstrumentationRunner providers.gradleProperty('kongye.startupTests').map { it.toBoolean() }.orElse(false).get()
+                ? 'io.virtualapp.update.StartupUpdateFeatureCheck' : 'io.virtualapp.home.DesktopFeatureCheck'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
     }
     buildFeatures { buildConfig true }
@@ -93,7 +94,24 @@ dependencies {
         classpath = files(checkClasses)
         mainClass.set('io.virtualapp.home.CloneNamesCheck')
     }
+    def startupClasses = layout.buildDirectory.dir("classes/startupCheck/${variant}")
+    def compileStartup = tasks.register("compile${variant}StartupUpdates", JavaCompile) {
+        source 'src/main/java/io/virtualapp/ui/StartupPolicy.java'
+        source 'src/main/java/io/virtualapp/update/UpdatePolicy.java'
+        source fileTree('src/startupCheck/java') { include '**/*.java' }
+        classpath = files()
+        destinationDirectory.set(startupClasses)
+        options.encoding = 'UTF-8'
+        options.release.set(8)
+    }
+    def checkStartup = tasks.register("check${variant}StartupUpdates", JavaExec) {
+        group = 'verification'
+        description = "Verify ${variant} startup preferences and update decisions."
+        dependsOn compileStartup
+        classpath = files(startupClasses)
+        mainClass.set('io.virtualapp.update.StartupUpdateCheck')
+    }
     tasks.withType(Test).matching { it.name == "test${variant}UnitTest" }.configureEach {
-        dependsOn checkNames
+        dependsOn checkNames, checkStartup
     }
 }

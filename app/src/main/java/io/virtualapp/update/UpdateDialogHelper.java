@@ -5,6 +5,7 @@ import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.content.Context;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -22,6 +23,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.lang.ref.WeakReference;
+import java.util.WeakHashMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -37,11 +40,44 @@ import io.virtualapp.ui.UiKit;
  */
 public final class UpdateDialogHelper {
 
+    private static final WeakHashMap<Activity, WeakReference<Dialog>> OPEN_DIALOGS = new WeakHashMap<>();
+
     private UpdateDialogHelper() {
     }
 
-    public static void showCheckUpdateDialog(final Activity activity, final AppUpdateManager.ReleaseInfo preloaded) {
-        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+    interface CheckAction {
+        AppUpdateManager.CheckHandle check(Context context, AppUpdateManager.CheckCallback callback);
+    }
+
+    public static void dismissFor(Activity activity) {
+        WeakReference<Dialog> reference = OPEN_DIALOGS.remove(activity);
+        Dialog dialog = reference == null ? null : reference.get();
+        if (dialog != null) dialog.dismiss();
+    }
+
+    public static Dialog showCheckUpdateDialog(Activity activity, AppUpdateManager.ReleaseInfo preloaded) {
+        return showCheckUpdateDialog(activity, preloaded, null);
+    }
+
+    public static Dialog showCheckUpdateDialog(Activity activity, AppUpdateManager.ReleaseInfo preloaded,
+                                              AppUpdateManager.CheckCallback callback) {
+        return showDialog(activity, preloaded, callback, false, AppUpdateManager::checkLatestNow);
+    }
+
+    public static Dialog showCurrentAnnouncement(Activity activity) {
+        if (activity == null || activity.isDestroyed() || activity.isFinishing()) return null;
+        Dialog dialog = showDialog(activity, AppUpdateManager.getCurrentRelease(activity), null,
+                true, AppUpdateManager::checkLatestNow);
+        if (dialog != null) AppUpdateManager.markCurrentAnnouncementShown(activity);
+        return dialog;
+    }
+
+    static Dialog showDialog(final Activity activity, final AppUpdateManager.ReleaseInfo preloaded,
+                             AppUpdateManager.CheckCallback callback, boolean announcement, CheckAction checker) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return null;
+        WeakReference<Dialog> existingDialog = OPEN_DIALOGS.get(activity);
+        Dialog open = existingDialog == null ? null : existingDialog.get();
+        if (open != null && open.isShowing()) return open;
         UiKit.syncTheme(activity);
         final boolean dark = UiKit.isDark();
 
@@ -81,7 +117,7 @@ public final class UpdateDialogHelper {
         titleCol.setOrientation(LinearLayout.VERTICAL);
 
         final TextView titleView = new TextView(activity);
-        titleView.setText("检查更新");
+        titleView.setText("正在检查更新");
         titleView.setTextSize(17f);
         titleView.setTypeface(null, Typeface.BOLD);
         titleView.setTextColor(ink);
@@ -118,14 +154,23 @@ public final class UpdateDialogHelper {
         spLp.rightMargin = dp(activity, 10);
         loadingRow.addView(spinner, spLp);
         TextView loadingText = new TextView(activity);
-        loadingText.setText("正在连接 GitHub 检查最新版本…");
+        loadingText.setText("正在读取 GitHub Releases…");
         loadingText.setTextSize(13.5f);
         loadingText.setTextColor(subInk);
         loadingRow.addView(loadingText);
         card.addView(loadingRow, new LinearLayout.LayoutParams(-1, -2));
 
         // Release Notes Box (Scrollable)
-        final ScrollView notesScroll = new ScrollView(activity);
+        final int maxNotesHeight = Math.min(dp(activity, 210),
+                Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.32f));
+        final ScrollView notesScroll = new ScrollView(activity) {
+            @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int available = View.MeasureSpec.getSize(heightMeasureSpec);
+                int limit = View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.UNSPECIFIED
+                        ? maxNotesHeight : Math.min(maxNotesHeight, available);
+                super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST));
+            }
+        };
         notesScroll.setVisibility(View.GONE);
         notesScroll.setVerticalScrollBarEnabled(true);
         notesScroll.setScrollbarFadingEnabled(false);
@@ -226,6 +271,17 @@ public final class UpdateDialogHelper {
         final AppUpdateManager.DownloadHandle[] activeDownload = new AppUpdateManager.DownloadHandle[1];
         final File[] completedApk = new File[1];
         final boolean[] isDownloading = new boolean[1];
+        final AppUpdateManager.CheckHandle[] activeCheck = new AppUpdateManager.CheckHandle[1];
+        final boolean[] resultDelivered = new boolean[1];
+        dialog.setOnDismissListener(d -> {
+            if (activeCheck[0] != null) activeCheck[0].cancel();
+            if (activeDownload[0] != null) activeDownload[0].cancel();
+            WeakReference<Dialog> reference = OPEN_DIALOGS.get(activity);
+            if (reference != null && reference.get() == dialog) OPEN_DIALOGS.remove(activity);
+            if (!resultDelivered[0] && callback != null && !activity.isDestroyed() && !activity.isFinishing()) {
+                callback.onResult(null, "已取消检查");
+            }
+        });
 
         overlay.setOnClickListener(v -> {
             if (!isDownloading[0]) dialog.dismiss();
@@ -267,6 +323,10 @@ public final class UpdateDialogHelper {
         startDownloadHolder[0] = () -> {
             final AppUpdateManager.ReleaseInfo rel = latestHolder[0];
             if (rel == null) return;
+            if (!AppUpdateManager.canInstallRelease(activity)) {
+                Toast.makeText(activity, "调试包不会覆盖正式版，请在正式版中检查更新", Toast.LENGTH_LONG).show();
+                return;
+            }
             if (TextUtils.isEmpty(rel.apkUrl)) {
                 AppUpdateManager.openUrl(activity, rel.htmlUrl);
                 return;
@@ -370,13 +430,15 @@ public final class UpdateDialogHelper {
             activity.startActivity(new android.content.Intent(activity, UpdateHistoryActivity.class));
         };
         final AppUpdateManager.CheckCallback bindResult = (latest, errorMessage) -> {
-            if (!dialog.isShowing() || activity.isFinishing()) return;
+            if (!dialog.isShowing() || activity.isFinishing() || activity.isDestroyed()) return;
+            resultDelivered[0] = true;
+            if (callback != null) callback.onResult(latest, errorMessage);
             loadingRow.setVisibility(View.GONE);
 
             if (latest == null) {
                 titleView.setText("检查更新失败");
                 subtitleView.setText("当前版本 v" + BuildConfig.VERSION_NAME);
-                statusPill.setText("网络异常");
+                statusPill.setText("检查失败");
                 notesScroll.setVisibility(View.VISIBLE);
                 notesText.setText(errorMessage != null ? errorMessage : "无法获取版本信息，请稍后再试。");
                 secondaryBtn.setText("更新历史");
@@ -385,7 +447,7 @@ public final class UpdateDialogHelper {
                 primaryBtn.setVisibility(View.VISIBLE);
                 UiKit.bindPressScale(primaryBtn, 0.96f, () -> {
                     dialog.dismiss();
-                    showCheckUpdateDialog(activity, null);
+                    showDialog(activity, null, callback, false, checker);
                 }, null);
                 return;
             }
@@ -393,15 +455,20 @@ public final class UpdateDialogHelper {
             latestHolder[0] = latest;
             notesScroll.setVisibility(View.VISIBLE);
             notesScroll.getLayoutParams().height = ViewGroup.LayoutParams.WRAP_CONTENT;
-            // Cap release notes box height so dialog always stays compact and centered
-            notesScroll.post(() -> {
-                int maxH = dp(activity, 210);
-                if (notesScroll.getHeight() > maxH) {
-                    ViewGroup.LayoutParams lp = notesScroll.getLayoutParams();
-                    lp.height = maxH;
-                    notesScroll.setLayoutParams(lp);
-                }
-            });
+            if (announcement) {
+                headerIcon.setIcon(KIconView.Type.HISTORY, UiKit.ROSE_DARK);
+                titleView.setText("本次更新 v" + latest.versionName);
+                subtitleView.setText((latest.fromGitHub ? "GitHub Releases" : "内置版本公告")
+                        + (TextUtils.isEmpty(latest.publishedDate) ? "" : " · " + latest.publishedDate));
+                statusPill.setText("公告");
+                notesText.setText(ReleaseNotesFormatter.format(latest.body));
+                secondaryBtn.setText("更新历史");
+                UiKit.bindPressScale(secondaryBtn, 0.96f, openUpdateHistory, null);
+                primaryBtn.setText("知道了");
+                primaryBtn.setVisibility(View.VISIBLE);
+                UiKit.bindPressScale(primaryBtn, 0.96f, dialog::dismiss, null);
+                return;
+            }
 
             if (latest.isNewerThanCurrent()) {
                 AppUpdateManager.markVersionPrompted(activity, latest.versionName);
@@ -436,6 +503,11 @@ public final class UpdateDialogHelper {
                     UiKit.bindPressScale(primaryBtn, 0.96f, () ->
                             AppUpdateManager.openUrl(activity, latest.htmlUrl), null);
                 }
+                if (!AppUpdateManager.canInstallRelease(activity)) {
+                    notesText.append("\n\n当前为独立调试包。正式版更新请在正式版中安装，不会覆盖你的现有数据。");
+                    primaryBtn.setText("查看正式版");
+                    UiKit.bindPressScale(primaryBtn, 0.96f, () -> AppUpdateManager.openUrl(activity, latest.htmlUrl), null);
+                }
             } else {
                 // A locally installed build can be newer than GitHub's latest release.
                 // Do not label the older release's date and notes as the installed version.
@@ -450,11 +522,11 @@ public final class UpdateDialogHelper {
                 }
                 headerIcon.setIcon(KIconView.Type.CHECK, dark ? 0xFF8CD4C4 : 0xFF1F9A7E);
                 iconWrap.setBackground(UiKit.squircle(dark ? 0xFF1F2B2D : 0xFFE9F8F4, dp(activity, 13)));
-                titleView.setText("当前已是最新版本");
+                titleView.setText(latest.isCurrentVersion() ? "当前已是最新版本" : "当前是本地测试版本");
                 subtitleView.setText("空叶定位 v" + BuildConfig.VERSION_NAME
                         + (current != null && !TextUtils.isEmpty(current.publishedDate)
                         ? (" · " + current.publishedDate) : ""));
-                statusPill.setText("最新");
+                statusPill.setText(latest.isCurrentVersion() ? "最新" : "无需降级");
                 statusPill.setTextColor(dark ? 0xFF8CD4C4 : 0xFF1F9A7E);
                 statusPill.setBackground(UiKit.squircle(dark ? 0xFF1F2B2D : 0xFFE9F8F4, dp(activity, 9)));
                 notesText.setText(current != null ? ReleaseNotesFormatter.format(current.body)
@@ -468,13 +540,15 @@ public final class UpdateDialogHelper {
             }
         };
 
+        OPEN_DIALOGS.put(activity, new WeakReference<>(dialog));
         dialog.show();
 
         if (preloaded != null) {
             bindResult.onResult(preloaded, null);
         } else {
-            AppUpdateManager.checkLatestNow(activity, bindResult);
+            activeCheck[0] = checker.check(activity, bindResult);
         }
+        return dialog;
     }
 
     private static final int HISTORY_PAGE_SIZE = 3;

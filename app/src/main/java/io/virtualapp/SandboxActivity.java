@@ -66,6 +66,7 @@ import io.virtualapp.ui.KSheet;
 import io.virtualapp.ui.KongyeWordmarkView;
 import io.virtualapp.ui.SquircleAppIconView;
 import io.virtualapp.ui.UiKit;
+import io.virtualapp.ui.StartupPolicy;
 import io.virtualapp.ui.UnreadBadgeHelper;
 import io.virtualapp.ui.UsageGuideSheet;
 import io.virtualapp.ui.WildBannerView;
@@ -158,6 +159,10 @@ public class SandboxActivity extends Activity {
     private boolean createdDarkState;
     private boolean skipFirstOnResumeRefresh = true; // onCreate already posts the initial refresh.
     private boolean initialBackgroundTasksQueued;
+    private boolean homeReady;
+    private AppUpdateManager.CheckHandle homeUpdateCheck;
+    private AppUpdateManager.ReleaseInfo pendingUpdate;
+    private boolean pendingAnnouncement;
     private boolean badgeRefreshPending;
     private final Runnable badgeRefresh = this::refreshDesktop;
 
@@ -425,7 +430,9 @@ public class SandboxActivity extends Activity {
         if (skipSplash && getIntent() != null) {
             getIntent().removeExtra("skip_splash");
         }
-        boolean playingSplash = (savedInstanceState == null && !skipSplash) || forceSplash;
+        if (getIntent() != null) getIntent().removeExtra("play_splash");
+        boolean playingSplash = StartupPolicy.shouldPlaySplash(UiKit.isSplashEnabled(this),
+                savedInstanceState != null, skipSplash, forceSplash);
         if (playingSplash) {
             // Keep one still frame under the splash so its cross-fade has no blank backdrop.
             scenicBg.setAnimationPaused(true);
@@ -441,7 +448,7 @@ public class SandboxActivity extends Activity {
         // BrandSplashView starts animating immediately upon launch with zero cold-start freeze!
         rootScreen.post(this::refreshDesktop);
         if (!playingSplash) {
-            mainHandler.postDelayed(this::afterHomeReady, 180);
+            rootScreen.post(this::afterHomeReady);
         }
     }
 
@@ -456,6 +463,8 @@ public class SandboxActivity extends Activity {
 
     private void afterHomeReady() {
         if (isFinishing() || isDestroyed()) return;
+        homeReady = true;
+        pendingAnnouncement = AppUpdateManager.shouldShowCurrentAnnouncement(this);
         SharedPreferences uiPrefs = getSharedPreferences(UiKit.UI_PREFS, MODE_PRIVATE);
         if (!uiPrefs.getBoolean(UiKit.KEY_FIRST_GUIDE_SHOWN, false)) {
             // Only a new installation schedules the prompt. Upgrades must respect earlier
@@ -472,16 +481,35 @@ public class SandboxActivity extends Activity {
     }
 
     private void checkAppUpdateSilently() {
-        AppUpdateManager.checkSilentlyIfDue(this, false, (latest, err) -> {
+        if (homeUpdateCheck != null) homeUpdateCheck.cancel();
+        homeUpdateCheck = AppUpdateManager.checkSilentlyIfDue(this, false, (latest, err) -> {
             if (isFinishing() || isDestroyed()) return;
             boolean hasNew = latest != null && latest.isNewerThanCurrent();
             if (settingsUpdateDot != null) {
                 settingsUpdateDot.setVisibility(hasNew ? View.VISIBLE : View.GONE);
             }
-            if (hasNew && AppUpdateManager.shouldAutoPrompt(this, latest)) {
-                UpdateDialogHelper.showCheckUpdateDialog(this, latest);
-            }
+            pendingUpdate = hasNew ? latest : null;
+            presentHomeUpdateNotice();
         });
+    }
+
+    private void presentHomeUpdateNotice() {
+        if (!homeReady || !homeResumed || !hasWindowFocus() || activeSplashView != null
+                || mediaPermissionInFlight || isFinishing() || isDestroyed()) return;
+        if (pendingUpdate != null && AppUpdateManager.shouldAutoPrompt(this, pendingUpdate)) {
+            AppUpdateManager.ReleaseInfo release = pendingUpdate;
+            pendingUpdate = null;
+            UpdateDialogHelper.showCheckUpdateDialog(this, release);
+        } else if (pendingAnnouncement) {
+            pendingAnnouncement = false;
+            UpdateDialogHelper.showCurrentAnnouncement(this);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) mainHandler.post(this::presentHomeUpdateNotice);
     }
 
     private void playOpeningSplash(final Runnable afterSplash) {
@@ -1576,6 +1604,10 @@ public class SandboxActivity extends Activity {
     @Override
     protected void onDestroy() {
         homeResumed = false;
+        if (homeUpdateCheck != null) homeUpdateCheck.cancel();
+        homeUpdateCheck = null;
+        pendingUpdate = null;
+        UpdateDialogHelper.dismissFor(this);
         if (shortcutSheet != null) {
             shortcutSheet.dismiss();
             shortcutSheet = null;

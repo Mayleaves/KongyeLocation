@@ -237,6 +237,7 @@ public final class BackupManager {
         root.put("locations", dumpPreferences(context.getSharedPreferences(LOC_PREFS, Context.MODE_PRIVATE)));
         root.put("legacyPosition", dumpPreferences(context.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)));
         root.put("themeMode", UiKit.getThemeMode(context));
+        root.put("splashEnabled", UiKit.isSplashEnabled(context));
         CloneNameStore.Snapshot appearance = AppNames.appearance(context);
         root.put("appNames", new JSONObject(appearance.names));
         JSONArray numbered = new JSONArray();
@@ -280,6 +281,13 @@ public final class BackupManager {
         JSONObject locObj = root.optJSONObject("locations");
         if (locObj == null) {
             throw new JSONException("不是有效的空叶定位备份文件");
+        }
+
+        Boolean splashEnabled = null;
+        if (root.has("splashEnabled")) {
+            Object splash = root.get("splashEnabled");
+            if (!(splash instanceof Boolean)) throw new JSONException("开屏动画设置格式无效");
+            splashEnabled = (Boolean) splash;
         }
 
         // Missing names in older archives must not erase names created by a newer version.
@@ -328,6 +336,8 @@ public final class BackupManager {
             int mode = root.optInt("themeMode", UiKit.getThemeMode(context));
             UiKit.setThemeMode(context, mode);
         }
+
+        if (splashEnabled != null) UiKit.setSplashEnabled(context, splashEnabled);
 
         AppLocationStore.syncAll(context);
         if ((namesObject != null || numberedArray != null) && VirtualCore.get().isStartup()) {

@@ -2,6 +2,8 @@ package io.virtualapp.settings;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Dialog;
+import android.content.res.ColorStateList;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
@@ -25,6 +27,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -74,6 +77,10 @@ public final class KongyeSettingsActivity extends Activity {
     private TextView batteryValueView;
     private TextView updateValueView;
     private TextView mediaPermissionValueView;
+    private Dialog updateDialog;
+    private boolean checkingUpdates;
+    private String updateStatus;
+    private KSheet keepAliveSheet;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -138,6 +145,31 @@ public final class KongyeSettingsActivity extends Activity {
         thLp.topMargin = dp(7);
         thLp.leftMargin = dp(6);
         body.addView(themeHint, thLp);
+        LinearLayout startupGroup = createGroupContainer(dark);
+        Switch splashSwitch = new Switch(this);
+        splashSwitch.setText("开屏动画");
+        splashSwitch.setTextSize(15f);
+        splashSwitch.setTextColor(UiKit.INK);
+        splashSwitch.setContentDescription("开屏动画开关，关闭后直接进入首页");
+        splashSwitch.setPadding(dp(16), dp(14), dp(16), dp(14));
+        splashSwitch.setChecked(UiKit.isSplashEnabled(this));
+        splashSwitch.setThumbTintList(new ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{UiKit.ROSE, UiKit.TEXT_3}));
+        splashSwitch.setTrackTintList(new ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{UiKit.ROSE_SOFT, UiKit.LINE}));
+        splashSwitch.setOnCheckedChangeListener((button, enabled) -> UiKit.setSplashEnabled(this, enabled));
+        startupGroup.addView(splashSwitch, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams startupLp = new LinearLayout.LayoutParams(-1, -2);
+        startupLp.topMargin = dp(12);
+        body.addView(startupGroup, startupLp);
+        TextView startupHint = new TextView(this);
+        startupHint.setText("默认开启。关闭后跳过任意门动画，不影响应用分身、数据和定位。");
+        startupHint.setTextSize(11.5f);
+        startupHint.setTextColor(UiKit.TEXT_2);
+        startupHint.setPadding(dp(6), dp(7), dp(6), 0);
+        body.addView(startupHint, new LinearLayout.LayoutParams(-1, -2));
 
         // Section 1: 定位与收藏
         addSectionHeader(body, "定位与收藏", true);
@@ -164,8 +196,9 @@ public final class KongyeSettingsActivity extends Activity {
                 "检查中", true, this::showMediaPermissions);
         notifyValueView = addGroupRow(runtimeGroup, KIconView.Type.BELL, "消息通知与红点",
                 "仅新消息", true, this::openNotificationSettings);
-        batteryValueView = addGroupRow(runtimeGroup, KIconView.Type.SHIELD, "后台常驻防掉线",
+        batteryValueView = addGroupRow(runtimeGroup, KIconView.Type.SHIELD, "后台运行设置",
                 "检查中", true, this::requestBatteryWhitelist);
+        addGroupRow(runtimeGroup, KIconView.Type.INFO, "保活说明", "方案与限制", true, this::showKeepAliveOptions);
         addGroupRow(runtimeGroup, KIconView.Type.REFRESH, "清理空间后台",
                 "释放内存", true, () -> {
                     if (VirtualCore.get().isStartup()) {
@@ -182,7 +215,9 @@ public final class KongyeSettingsActivity extends Activity {
         LinearLayout aboutGroup = createGroupContainer(dark);
         updateValueView = addGroupRow(aboutGroup, KIconView.Type.DOWNLOAD, "检查更新",
                 "v" + BuildConfig.VERSION_NAME, true,
-                () -> UpdateDialogHelper.showCheckUpdateDialog(this, null));
+                this::checkForUpdates);
+        addGroupRow(aboutGroup, KIconView.Type.INFO, "更新公告", "v" + BuildConfig.VERSION_NAME, true,
+                () -> updateDialog = UpdateDialogHelper.showCurrentAnnouncement(this));
         addGroupRow(aboutGroup, KIconView.Type.HISTORY, "更新历史",
                 "", true,
                 () -> startActivity(new Intent(this, UpdateHistoryActivity.class)));
@@ -224,11 +259,7 @@ public final class KongyeSettingsActivity extends Activity {
 
         setContentView(root);
         refreshValues();
-        AppUpdateManager.checkSilentlyIfDue(this, false, (latest, err) -> {
-            if (!isFinishing() && !isDestroyed()) {
-                refreshUpdateCard();
-            }
-        });
+        // Home already checks silently. Opening settings must not duplicate that request.
     }
 
     private View buildThemeSegmentedControl(boolean dark) {
@@ -443,8 +474,33 @@ public final class KongyeSettingsActivity extends Activity {
         refreshUpdateCard();
     }
 
+    private void checkForUpdates() {
+        if (updateDialog != null && updateDialog.isShowing()) return;
+        checkingUpdates = true;
+        updateStatus = null;
+        refreshUpdateCard();
+        updateDialog = UpdateDialogHelper.showCheckUpdateDialog(this, null, (latest, error) -> {
+            if (isFinishing() || isDestroyed()) return;
+            checkingUpdates = false;
+            if (latest == null) updateStatus = "已取消检查".equals(error) ? "已取消" : "检查失败，点此重试";
+            else updateStatus = latest.isNewerThanCurrent() ? "有新版 v" + latest.versionName
+                    : latest.isCurrentVersion() ? "已是最新" : "本地版本较新";
+            refreshUpdateCard();
+        });
+    }
+
     private void refreshUpdateCard() {
         if (updateValueView == null) return;
+        if (checkingUpdates || updateStatus != null) {
+            updateValueView.setText(checkingUpdates ? "检查中…" : updateStatus);
+            updateValueView.setTextSize(12f);
+            updateValueView.setTypeface(null, Typeface.NORMAL);
+            updateValueView.setTextColor(updateStatus != null && updateStatus.startsWith("检查失败") ? UiKit.ROSE_DARK : UiKit.TEXT_2);
+            updateValueView.setPadding(0, 0, 0, 0);
+            updateValueView.setBackground(null);
+            updateValueView.setVisibility(View.VISIBLE);
+            return;
+        }
         AppUpdateManager.ReleaseInfo cached = AppUpdateManager.getCachedLatest(this);
         if (cached != null && cached.isNewerThanCurrent()) {
             updateValueView.setText("有新版 v" + cached.versionName);
@@ -973,10 +1029,29 @@ public final class KongyeSettingsActivity extends Activity {
         }
     }
 
+    private void showKeepAliveOptions() {
+        if (keepAliveSheet != null) keepAliveSheet.dismiss();
+        KSheet sheet = new KSheet(this, "后台保活方案", "电池优化豁免不等于进程永不退出");
+        keepAliveSheet = sheet;
+        sheet.setOnDismissListener(() -> { if (keepAliveSheet == sheet) keepAliveSheet = null; });
+        TextView explanation = new TextView(this);
+        explanation.setText("1. 系统设置：允许后台运行，按手机系统提供的选项设置自启动或锁定最近任务。低内存、崩溃或强行停止仍会结束进程。\n\n"
+                + "2. 恢复已有任务：如果进程仍在，正确返回原页面比重新启动更合适。要确认是否存在问题，需要切换前后的进程与任务记录；本次不改底层任务管理。\n\n"
+                + "3. 可选前台服务：需要常驻通知并适配系统限制，会增加耗电，也不能保证所有分身一直存活。当前未启用此方案。\n\n"
+                + "本次没有自动重拉分身、隐藏常驻通知或强制保活，不会改变账号、定位和现有分身行为。");
+        explanation.setTextSize(14f);
+        explanation.setTextColor(UiKit.INK);
+        explanation.setLineSpacing(dp(3), 1f);
+        sheet.getBody().addView(explanation, new LinearLayout.LayoutParams(-1, -2));
+        sheet.addOption(KIconView.Type.SHIELD, "检查电池优化设置", "只调整系统允许的后台选项", false, this::requestBatteryWhitelist);
+        sheet.addPrimaryButton("知道了", null);
+        sheet.show();
+    }
+
     private boolean refreshBatteryStatus() {
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         boolean allowed = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
-        batteryValueView.setText(allowed ? "已保活" : "去开启");
+        batteryValueView.setText(allowed ? "已豁免优化" : "去开启");
         batteryValueView.setTextColor(allowed ? UiKit.TEXT_2 : UiKit.ROSE_DARK);
         if (allowed) mainHandler.removeCallbacks(batteryRecheck);
         return allowed;
@@ -984,7 +1059,7 @@ public final class KongyeSettingsActivity extends Activity {
 
     private void requestBatteryWhitelist() {
         if (refreshBatteryStatus()) {
-            Toast.makeText(this, "当前已允许后台无限制运行", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "已豁免电池优化，但系统仍可能回收进程", Toast.LENGTH_LONG).show();
             return;
         }
         try {
@@ -1189,6 +1264,9 @@ public final class KongyeSettingsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        UpdateDialogHelper.dismissFor(this);
+        updateDialog = null;
+        if (keepAliveSheet != null) keepAliveSheet.dismiss();
         bgWorker.shutdownNow();
         mainHandler.removeCallbacksAndMessages(null);
         super.onDestroy();

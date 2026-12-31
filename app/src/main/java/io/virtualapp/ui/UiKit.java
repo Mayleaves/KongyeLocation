@@ -38,6 +38,7 @@ public final class UiKit {
     public static final String UI_PREFS = "kongye_ui_prefs";
     public static final String KEY_THEME_MODE = "theme_mode";
     public static final String KEY_FIRST_GUIDE_SHOWN = "first_install_guide_shown_v1";
+    public static final String KEY_SPLASH_ENABLED = "opening_splash_enabled";
     private static final String KEY_ICON_SYNC_PENDING = "launcher_icon_sync_pending";
 
     public static final int MODE_DARK = 0;
@@ -69,6 +70,16 @@ public final class UiKit {
 
     public static boolean isDark() {
         return sIsDark;
+    }
+
+    public static boolean isSplashEnabled(Context context) {
+        return context.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_SPLASH_ENABLED, true);
+    }
+
+    public static void setSplashEnabled(Context context, boolean enabled) {
+        context.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_SPLASH_ENABLED, enabled).apply();
     }
 
     public static int getThemeMode(Context context) {

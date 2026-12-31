@@ -32,6 +32,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import io.virtualapp.BuildConfig;
 import okhttp3.Call;
@@ -53,6 +54,8 @@ public final class AppUpdateManager {
 
     private static final String PREFS = "kongye_update_prefs";
     private static final String KEY_LAST_CHECK_MS = "last_check_ms";
+    private static final String KEY_LAST_ATTEMPT_MS = "last_attempt_ms";
+    private static final String KEY_ANNOUNCEMENT_VERSION = "announcement_version";
     private static final String KEY_LATEST_VERSION = "latest_version";
     private static final String KEY_LATEST_TAG = "latest_tag";
     private static final String KEY_LATEST_TITLE = "latest_title";
@@ -66,16 +69,18 @@ public final class AppUpdateManager {
     private static final String KEY_HISTORY_CACHE_JSON = "history_cache_json";
     private static final String KEY_HISTORY_CACHE_MS = "history_cache_ms";
 
-    private static final long SILENT_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L; // 6 hours
+    private static final long CHECK_TIMEOUT_MS = 30_000L;
     private static final long HISTORY_CACHE_TTL_MS = 30L * 60L * 1000L; // 30 minutes
     private static final String SHARED_FILES_DIR = "kongye_shared_files";
 
     private static final ExecutorService IO_POOL = Executors.newCachedThreadPool();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final ExecutorService CHECK_POOL = Executors.newFixedThreadPool(2);
 
     private static final OkHttpClient API_CLIENT = new OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(20, TimeUnit.SECONDS)
             .followRedirects(true)
             .build();
 
@@ -117,16 +122,63 @@ public final class AppUpdateManager {
         }
 
         public boolean isNewerThanCurrent() {
-            return compareVersions(versionName, BuildConfig.VERSION_NAME) > 0;
+            return UpdatePolicy.status(BuildConfig.VERSION_NAME, versionName) == UpdatePolicy.Status.AVAILABLE;
         }
 
         public boolean isCurrentVersion() {
-            return compareVersions(versionName, BuildConfig.VERSION_NAME) == 0;
+            return UpdatePolicy.status(BuildConfig.VERSION_NAME, versionName) == UpdatePolicy.Status.CURRENT;
         }
     }
 
     public interface CheckCallback {
         void onResult(ReleaseInfo latest, String errorMessage);
+    }
+
+    /** Clears its callback on cancellation so a network wait cannot retain a closed Activity. */
+    public static final class CheckHandle {
+        private final AtomicReference<CheckCallback> callback;
+        private final AtomicBoolean finished = new AtomicBoolean();
+        private volatile Call activeCall;
+        private final Runnable timeout = () -> {
+            Call call = activeCall;
+            if (call != null) call.cancel();
+            complete(null, "检查更新超时，请检查网络后重试");
+        };
+
+        CheckHandle(CheckCallback callback) {
+            this.callback = new AtomicReference<>(callback);
+        }
+
+        void begin() { MAIN.postDelayed(timeout, CHECK_TIMEOUT_MS); }
+
+        void attach(Call call) throws IOException {
+            activeCall = call;
+            if (finished.get()) {
+                call.cancel();
+                throw new IOException("Update check cancelled");
+            }
+        }
+
+        boolean isFinished() { return finished.get(); }
+
+        void complete(ReleaseInfo release, String error) {
+            if (!finished.compareAndSet(false, true)) return;
+            MAIN.removeCallbacks(timeout);
+            activeCall = null;
+            MAIN.post(() -> {
+                CheckCallback listener = callback.getAndSet(null);
+                if (listener != null) listener.onResult(release, error);
+            });
+        }
+
+        public void cancel() {
+            finished.set(true);
+            callback.set(null);
+            MAIN.removeCallbacks(timeout);
+            Call call = activeCall;
+            activeCall = null;
+            if (call != null) call.cancel();
+        }
     }
 
     public interface HistoryCallback {
@@ -165,44 +217,11 @@ public final class AppUpdateManager {
     }
 
     public static String normalizeVersion(String raw) {
-        if (raw == null) return "0.0.0";
-        String s = raw.trim();
-        if (s.startsWith("v") || s.startsWith("V")) {
-            s = s.substring(1).trim();
-        }
-        int dash = s.indexOf('-');
-        if (dash > 0) {
-            s = s.substring(0, dash);
-        }
-        return s.isEmpty() ? "0.0.0" : s;
+        return UpdatePolicy.normalizeVersion(raw);
     }
 
     public static int compareVersions(String v1, String v2) {
-        String[] p1 = normalizeVersion(v1).split("\\.");
-        String[] p2 = normalizeVersion(v2).split("\\.");
-        int max = Math.max(p1.length, p2.length);
-        for (int i = 0; i < max; i++) {
-            int n1 = i < p1.length ? parseIntSafe(p1[i]) : 0;
-            int n2 = i < p2.length ? parseIntSafe(p2[i]) : 0;
-            if (n1 != n2) return Integer.compare(n1, n2);
-        }
-        return 0;
-    }
-
-    private static int parseIntSafe(String s) {
-        if (TextUtils.isEmpty(s)) return 0;
-        StringBuilder digits = new StringBuilder();
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c >= '0' && c <= '9') digits.append(c);
-            else break;
-        }
-        if (digits.length() == 0) return 0;
-        try {
-            return Integer.parseInt(digits.toString());
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+        return UpdatePolicy.compareVersions(v1, v2);
     }
 
     public static boolean hasAvailableUpdate(Context context) {
@@ -260,41 +279,66 @@ public final class AppUpdateManager {
                 .apply();
     }
 
-    public static void checkSilentlyIfDue(Context context, boolean forceNetwork, CheckCallback callback) {
-        if (context == null) return;
+    public static CheckHandle checkSilentlyIfDue(Context context, boolean forceNetwork, CheckCallback callback) {
+        if (context == null) {
+            CheckHandle handle = new CheckHandle(callback);
+            handle.cancel();
+            return handle;
+        }
         final Context appCtx = context.getApplicationContext();
         SharedPreferences sp = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        long last = sp.getLong(KEY_LAST_CHECK_MS, 0L);
-        if (!forceNetwork && System.currentTimeMillis() - last < SILENT_CHECK_INTERVAL_MS) {
-            ReleaseInfo cached = getCachedLatest(appCtx);
-            if (cached != null) {
-                if (callback != null) {
-                    MAIN.post(() -> callback.onResult(cached, null));
-                }
-                return;
-            }
+        ReleaseInfo cached = getCachedLatest(appCtx);
+        if (!forceNetwork && !UpdatePolicy.silentCheckDue(System.currentTimeMillis(),
+                sp.getLong(KEY_LAST_CHECK_MS, 0L), sp.getLong(KEY_LAST_ATTEMPT_MS, 0L), cached != null)) {
+            CheckHandle handle = new CheckHandle(callback);
+            handle.complete(cached, cached == null ? "自动检查稍后重试；可在设置中手动检查" : null);
+            return handle;
         }
-        checkLatestNow(appCtx, callback);
+        return checkLatestNow(appCtx, callback);
     }
 
-    public static void checkLatestNow(Context context, CheckCallback callback) {
+    public static CheckHandle checkLatestNow(Context context, CheckCallback callback) {
         final Context appCtx = context.getApplicationContext();
-        IO_POOL.execute(() -> {
+        final CheckHandle handle = new CheckHandle(callback);
+        appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putLong(KEY_LAST_ATTEMPT_MS, System.currentTimeMillis()).apply();
+        handle.begin();
+        CHECK_POOL.execute(() -> {
+            if (handle.isFinished()) return;
             try {
-                ReleaseInfo latest = fetchLatestReleaseSync();
-                if (latest != null) {
-                    saveCachedLatest(appCtx, latest);
-                }
-                if (callback != null) {
-                    MAIN.post(() -> callback.onResult(latest, latest != null ? null : "未找到可用发行版"));
-                }
-            } catch (Throwable e) {
-                String msg = friendlyNetworkError(e);
-                if (callback != null) {
-                    MAIN.post(() -> callback.onResult(null, msg));
-                }
+                ReleaseInfo latest = fetchLatestReleaseSync(handle);
+                if (handle.isFinished()) return;
+                if (latest != null) saveCachedLatest(appCtx, latest);
+                handle.complete(latest, latest != null ? null : "未找到有效的正式发行版");
+            } catch (Exception error) {
+                handle.complete(null, friendlyNetworkError(error));
             }
         });
+        return handle;
+    }
+
+    public static ReleaseInfo getCurrentRelease(Context context) {
+        ReleaseInfo cached = getCachedLatest(context);
+        if (cached != null && cached.isCurrentVersion() && !TextUtils.isEmpty(cached.body)) return cached;
+        for (ReleaseInfo release : getBuiltInHistory()) if (release.isCurrentVersion()) return release;
+        return new ReleaseInfo("v" + BuildConfig.VERSION_NAME, BuildConfig.VERSION_NAME,
+                "空叶定位 " + BuildConfig.VERSION_NAME, "暂无此版本的内置公告，可检查更新或查看 GitHub 发行说明。",
+                "", RELEASES_PAGE_URL, "", "", 0L, false);
+    }
+
+    public static boolean shouldShowCurrentAnnouncement(Context context) {
+        SharedPreferences preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String shown = preferences.getString(KEY_ANNOUNCEMENT_VERSION, "");
+        if (shown.isEmpty()) {
+            markCurrentAnnouncementShown(context);
+            return false;
+        }
+        return UpdatePolicy.announcementDue(BuildConfig.VERSION_NAME, shown);
+    }
+
+    public static void markCurrentAnnouncementShown(Context context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_ANNOUNCEMENT_VERSION, BuildConfig.VERSION_NAME).apply();
     }
 
     public static void loadReleaseHistory(Context context, HistoryCallback callback) {
@@ -350,20 +394,23 @@ public final class AppUpdateManager {
         });
     }
 
-    private static ReleaseInfo fetchLatestReleaseSync() throws Exception {
+    private static ReleaseInfo fetchLatestReleaseSync(CheckHandle handle) throws Exception {
         Request req = new Request.Builder()
                 .url(API_LATEST_URL)
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "KongyeLocation/" + BuildConfig.VERSION_NAME)
                 .build();
-        try (Response resp = API_CLIENT.newCall(req).execute()) {
+        Call call = API_CLIENT.newCall(req);
+        handle.attach(call);
+        try (Response resp = call.execute()) {
             if (resp.code() == 403 || resp.code() == 429) {
                 // GitHub REST API anonymous rate limit hit -> seamlessly fallback to web redirect (no API quota!)
-                ReleaseInfo webFallback = fetchLatestViaWebRedirect();
+                ReleaseInfo webFallback = fetchLatestViaWebRedirect(handle);
                 if (webFallback != null) return webFallback;
             }
             if (resp.code() == 404) {
-                List<ReleaseInfo> list = parseReleasesArray(fetchAllReleasesRawJson());
+                List<ReleaseInfo> list = parseReleasesArray(fetchAllReleasesRawJson(handle));
+                list.sort((a, b) -> compareVersions(b.versionName, a.versionName));
                 return list.isEmpty() ? null : list.get(0);
             }
             if (!resp.isSuccessful() || resp.body() == null) {
@@ -374,13 +421,16 @@ public final class AppUpdateManager {
         }
     }
 
-    private static ReleaseInfo fetchLatestViaWebRedirect() {
+    private static ReleaseInfo fetchLatestViaWebRedirect(CheckHandle handle) {
         try {
             Request req = new Request.Builder()
                     .url(RELEASES_PAGE_URL + "/latest")
                     .header("User-Agent", "Mozilla/5.0 (Android) KongyeLocation/" + BuildConfig.VERSION_NAME)
                     .build();
-            try (Response resp = API_CLIENT.newCall(req).execute()) {
+            Call call = API_CLIENT.newCall(req);
+            handle.attach(call);
+            try (Response resp = call.execute()) {
+                if (!resp.isSuccessful()) return null;
                 String finalUrl = resp.request().url().toString();
                 int tagIdx = finalUrl.indexOf("/releases/tag/");
                 if (tagIdx < 0) return null;
@@ -388,7 +438,7 @@ public final class AppUpdateManager {
                 int q = tag.indexOf('?');
                 if (q > 0) tag = tag.substring(0, q);
                 tag = tag.trim();
-                if (tag.isEmpty()) return null;
+                if (!UpdatePolicy.isReleaseTag(tag)) return null;
                 String ver = normalizeVersion(tag);
                 String apkName = "KongyeLocation-" + ver + ".apk";
                 String apkUrl = REPO_URL + "/releases/download/" + tag + "/" + apkName;
@@ -403,12 +453,18 @@ public final class AppUpdateManager {
     }
 
     private static String fetchAllReleasesRawJson() throws Exception {
+        return fetchAllReleasesRawJson(null);
+    }
+
+    private static String fetchAllReleasesRawJson(CheckHandle handle) throws Exception {
         Request req = new Request.Builder()
                 .url(API_RELEASES_URL)
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "KongyeLocation/" + BuildConfig.VERSION_NAME)
                 .build();
-        try (Response resp = API_CLIENT.newCall(req).execute()) {
+        Call call = API_CLIENT.newCall(req);
+        if (handle != null) handle.attach(call);
+        try (Response resp = call.execute()) {
             if (!resp.isSuccessful() || resp.body() == null) {
                 throw new IOException("HTTP " + resp.code());
             }
@@ -433,8 +489,9 @@ public final class AppUpdateManager {
     }
 
     private static ReleaseInfo parseReleaseJson(JSONObject obj) {
-        if (obj == null) return null;
+        if (obj == null || obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) return null;
         String tag = obj.optString("tag_name", "");
+        if (!UpdatePolicy.isReleaseTag(tag)) return null;
         String ver = normalizeVersion(tag);
         String name = obj.optString("name", "");
         if (TextUtils.isEmpty(name)) name = "空叶定位 " + ver;
@@ -863,7 +920,16 @@ public final class AppUpdateManager {
         return handle;
     }
 
+    public static boolean canInstallRelease(Context context) {
+        return context != null && "com.kongye.sandbox".equals(context.getPackageName());
+    }
+
     public static boolean installDownloadedApk(Activity activity, File apkFile) {
+        if (!canInstallRelease(activity)) {
+            if (activity != null) Toast.makeText(activity,
+                    "这是独立调试包，请在正式版中安装更新；不会覆盖或卸载正式版", Toast.LENGTH_LONG).show();
+            return false;
+        }
         if (activity == null || apkFile == null || !apkFile.exists()) {
             return false;
         }

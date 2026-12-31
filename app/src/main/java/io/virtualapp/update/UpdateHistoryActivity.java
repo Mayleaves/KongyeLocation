@@ -379,6 +379,12 @@ public final class UpdateHistoryActivity extends Activity {
                 || item.body.toLowerCase(Locale.ROOT).contains(lowerQuery);
     }
 
+    @Override
+    protected void onDestroy() {
+        UpdateDialogHelper.dismissFor(this);
+        super.onDestroy();
+    }
+
     private int dp(float v) {
         return UiKit.dp(this, v);
     }
