@@ -27,10 +27,12 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import io.virtualapp.BuildConfig;
@@ -235,7 +237,11 @@ public final class BackupManager {
         root.put("locations", dumpPreferences(context.getSharedPreferences(LOC_PREFS, Context.MODE_PRIVATE)));
         root.put("legacyPosition", dumpPreferences(context.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)));
         root.put("themeMode", UiKit.getThemeMode(context));
-        root.put("appNames", new JSONObject(AppNames.snapshot(context)));
+        CloneNameStore.Snapshot appearance = AppNames.appearance(context);
+        root.put("appNames", new JSONObject(appearance.names));
+        JSONArray numbered = new JSONArray();
+        for (String key : appearance.numbered) numbered.put(key);
+        root.put("appNumbered", numbered);
 
         JSONArray installedArr = new JSONArray();
         try {
@@ -279,8 +285,8 @@ public final class BackupManager {
         // Missing names in older archives must not erase names created by a newer version.
         JSONObject namesObject = root.optJSONObject("appNames");
         if (root.has("appNames") && namesObject == null) throw new JSONException("分身名称备份格式无效");
+        Map<String, String> names = namesObject == null ? null : new HashMap<>();
         if (namesObject != null) {
-            Map<String, String> names = new HashMap<>();
             Iterator<String> keys = namesObject.keys();
             while (keys.hasNext()) {
                 String key = keys.next();
@@ -288,10 +294,22 @@ public final class BackupManager {
                 if (!(value instanceof String)) throw new JSONException("分身名称备份格式无效");
                 names.put(key, (String) value);
             }
+        }
+        JSONArray numberedArray = root.optJSONArray("appNumbered");
+        if (root.has("appNumbered") && numberedArray == null) throw new JSONException("编号显示设置格式无效");
+        Set<String> numbered = numberedArray == null ? null : new HashSet<>();
+        if (numberedArray != null) {
+            for (int i = 0; i < numberedArray.length(); i++) {
+                Object value = numberedArray.get(i);
+                if (!(value instanceof String)) throw new JSONException("编号显示设置格式无效");
+                numbered.add((String) value);
+            }
+        }
+        if (names != null || numbered != null) {
             try {
-                AppNames.restore(context, CloneNameStore.validateSnapshot(names));
+                AppNames.restore(context, names != null ? names : AppNames.snapshot(context), numbered);
             } catch (IOException | IllegalArgumentException error) {
-                throw new JSONException("无法恢复分身名称：" + error.getMessage());
+                throw new JSONException("无法恢复显示设置：" + error.getMessage());
             }
         }
 
@@ -312,7 +330,7 @@ public final class BackupManager {
         }
 
         AppLocationStore.syncAll(context);
-        if (namesObject != null && VirtualCore.get().isStartup()) {
+        if ((namesObject != null || numberedArray != null) && VirtualCore.get().isStartup()) {
             try {
                 if (!DesktopShortcuts.refreshPinnedNames(context)) {
                     android.util.Log.w("KongyeShortcuts", "Pinned names update was rate limited after restore");

@@ -160,7 +160,10 @@ public class VEnvironment {
     }
 
     public static File getVirtualStorageBaseDir() {
-        if (Build.VERSION.SDK_INT >= 30) {
+        boolean testHost = VirtualCore.get().getHostPkg().startsWith("com.kongye.sandbox.");
+        if (Build.VERSION.SDK_INT >= 30 || testHost) {
+            // Test packages must not share the legacy VirtualXposed/vsdcard directory
+            // with the production host, even on Android 8-10. Keep its existing paths.
             // Construct from the host root captured before guest ApplicationInfo
             // replaces the process context. No shared-storage access is needed.
             return ensureCreated(new File(ROOT, "storage/shared"));

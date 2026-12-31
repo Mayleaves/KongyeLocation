@@ -36,12 +36,12 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import io.virtualapp.home.AppIcons;
 import io.virtualapp.home.AppNames;
 import io.virtualapp.home.CloneNameStore;
 import io.virtualapp.location.AppLocationStore;
@@ -353,7 +353,7 @@ public final class ShareBridgeActivity extends Activity {
         if (matches == null) return;
         Set<String> seen = new HashSet<>();
         PackageManager pm = getPackageManager();
-        Map<String, String> names = AppNames.snapshot(getApplicationContext());
+        CloneNameStore.Snapshot names = AppNames.appearance(getApplicationContext());
         for (ResolveInfo info : matches) {
             if (info.activityInfo == null || !info.activityInfo.exported || !info.activityInfo.enabled) continue;
             String pkg = info.activityInfo.packageName;
@@ -375,13 +375,14 @@ public final class ShareBridgeActivity extends Activity {
                 }
             } catch (RuntimeException ignored) {
             }
-            appName = CloneNameStore.label(names, pkg, user, appName);
+            appName = names.displayName(pkg, user, appName);
             label = TextUtils.isEmpty(destName) ? appName : appName + " · " + destName;
             Drawable icon = null;
             try {
                 icon = info.loadIcon(pm);
             } catch (RuntimeException ignored) {
             }
+            icon = AppIcons.load(getApplicationContext(), pkg, user, icon);
             result.add(new Target(info, user, action, appName, destName, label, icon));
         }
     }
@@ -456,15 +457,13 @@ public final class ShareBridgeActivity extends Activity {
             LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(-1, -2);
             metaLp.topMargin = dp(4);
 
-            boolean isClone = target.user > 0;
-            TextView spacePill = text(isClone ? "分身 " + target.user : "默认空间", 11.5f,
-                    isClone ? UiKit.ROSE_DARK : UiKit.TEXT_2);
-            if (isClone) spacePill.setTypeface(null, Typeface.BOLD);
-            spacePill.setPadding(dp(7), dp(2), dp(7), dp(2));
-            spacePill.setBackground(UiKit.squircle(isClone ? UiKit.ROSE_SOFT : chipBg, dp(7)));
-            metaRow.addView(spacePill, new LinearLayout.LayoutParams(-2, -2));
-
-            labels.addView(metaRow, metaLp);
+            if (target.user == 0) {
+                TextView spacePill = text("默认空间", 11.5f, UiKit.TEXT_2);
+                spacePill.setPadding(dp(7), dp(2), dp(7), dp(2));
+                spacePill.setBackground(UiKit.squircle(chipBg, dp(7)));
+                metaRow.addView(spacePill, new LinearLayout.LayoutParams(-2, -2));
+                labels.addView(metaRow, metaLp);
+            }
             row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
 
             KIconView chevron = new KIconView(this, KIconView.Type.CHEVRON_RIGHT, UiKit.TEXT_3);

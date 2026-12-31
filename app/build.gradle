@@ -4,8 +4,8 @@ android {
     namespace 'io.virtualapp'
     compileSdk 37
     defaultConfig {
-        applicationId labBuild ? 'com.kongye.sandbox.lab' : 'com.kongye.sandbox'
-        manifestPlaceholders.kongyeAppLabel = labBuild ? '空叶定位（测试）' : '空叶定位'
+        applicationId 'com.kongye.sandbox'
+        manifestPlaceholders.kongyeAppLabel = '空叶定位'
         manifestPlaceholders.kongyeMeetingPip = 'true'
         minSdk 26
         targetSdk 33
@@ -17,20 +17,37 @@ android {
     buildFeatures { buildConfig true }
     packaging { jniLibs { useLegacyPackaging true } }
     sourceSets { main { assets.srcDir layout.buildDirectory.dir('generated/probe-assets').get().asFile } }
-    def localKeystore = rootProject.file(labBuild ? 'signing/lab-signing.p12' : 'signing/kongye-original.p12')
+    def releaseKeystore = rootProject.file('signing/kongye-original.p12')
+    def labKeystore = rootProject.file('signing/lab-signing.p12')
     signingConfigs {
-        if (localKeystore.exists()) {
-            local {
-                storeFile localKeystore
+        // Release never uses a test key. Missing original signing material fails validation.
+        original {
+            storeFile releaseKeystore
+            storePassword 'android'
+            keyAlias 'kongye-location'
+            keyPassword 'android'
+        }
+        if (labKeystore.exists()) {
+            lab {
+                storeFile labKeystore
                 storePassword 'android'
-                keyAlias labBuild ? 'kongye-lab' : 'kongye-location'
+                keyAlias 'kongye-lab'
                 keyPassword 'android'
             }
         }
     }
     buildTypes {
-        debug { if (localKeystore.exists()) signingConfig signingConfigs.local }
-        release { minifyEnabled false; if (localKeystore.exists()) signingConfig signingConfigs.local }
+        debug {
+            applicationIdSuffix labBuild ? '.lab' : '.debug'
+            manifestPlaceholders.kongyeAppLabel = labBuild ? '空叶定位（测试）' : '空叶定位（调试）'
+            signingConfig labBuild && labKeystore.exists() ? signingConfigs.lab : signingConfigs.debug
+        }
+        release {
+            minifyEnabled false
+            applicationIdSuffix ''
+            manifestPlaceholders.kongyeAppLabel = '空叶定位'
+            signingConfig signingConfigs.original
+        }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }

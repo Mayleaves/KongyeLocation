@@ -17,6 +17,7 @@ import com.lody.virtual.os.VUserHandle;
 
 import java.util.WeakHashMap;
 
+import io.virtualapp.BuildConfig;
 import io.virtualapp.R;
 import io.virtualapp.home.AppNames;
 
@@ -39,7 +40,9 @@ public final class TaskAppearance {
     }
     private static String label(Context host) {
         String owner = "空叶定位";
-        if (host.getPackageName().endsWith(".lab")) owner += "（测试）";
+        if (BuildConfig.DEBUG) {
+            owner += host.getPackageName().endsWith(".debug") ? "（调试）" : "（测试）";
+        }
         if (!VirtualCore.get().isVAppProcess()) return owner;
         String packageName = VClientImpl.get().getCurrentPackage();
         if (packageName == null || packageName.isEmpty()) return owner;

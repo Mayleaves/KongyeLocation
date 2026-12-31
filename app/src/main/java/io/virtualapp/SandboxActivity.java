@@ -12,6 +12,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -22,8 +23,10 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Space;
@@ -45,8 +48,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import io.virtualapp.home.AppIcons;
 import io.virtualapp.home.AppNames;
 import io.virtualapp.home.CloneNameStore;
+import io.virtualapp.home.CloneShortcutIcon;
 import io.virtualapp.home.DesktopShortcuts;
 import io.virtualapp.home.LoadingActivity;
 import io.virtualapp.location.AppLocationStore;
@@ -85,6 +90,7 @@ public class SandboxActivity extends Activity {
     private static final int REQ_SETTINGS = 105;
     private static final int REQ_NEARBY_WIFI_PERM = 106;
     private static final int REQ_MEDIA_PERM = 107;
+    private static final int REQ_CUSTOM_ICON = 108;
     private static final String KEY_MEDIA_PERMISSION_PROMPTED = "media_permission_prompted_v1";
     private static final String KEY_INITIAL_NOTIFY_PENDING = "initial_notification_pending_v1";
     private boolean mediaPermissionInFlight;
@@ -134,6 +140,16 @@ public class SandboxActivity extends Activity {
     private BrandSplashView activeSplashView;
     private DesktopEntry pendingLaunchEntry;
     private KSheet renameAppSheet;
+    private KSheet customIconSheet;
+    private String pendingIconPackage;
+    private int pendingIconUser = -1;
+    private String pendingIconOriginalLabel;
+    private KSheet shortcutSheet;
+    private DesktopEntry shortcutSheetEntry;
+    private DesktopEntry unconfirmedShortcutEntry;
+    private boolean shortcutWarningShown;
+    private DesktopEntry shortcutSettingsEntry;
+    private final Runnable shortcutConfirmationCheck = this::checkShortcutConfirmation;
     private volatile boolean homeResumed;
     private boolean shortcutRequestPending;
     private final MeetingPermissions meetingPermissions = new MeetingPermissions(this);
@@ -148,6 +164,13 @@ public class SandboxActivity extends Activity {
     private final BroadcastReceiver badgeReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
+            if (DesktopShortcuts.CONFIRMATION_ACTION.equals(intent.getAction())) {
+                if (unconfirmedShortcutEntry != null && DesktopShortcuts.wasPinConfirmed(context,
+                        unconfirmedShortcutEntry.packageName, unconfirmedShortcutEntry.userId)) {
+                    checkShortcutConfirmation();
+                }
+                return;
+            }
             if (!badgeRefreshPending) {
                 badgeRefreshPending = mainHandler.postDelayed(badgeRefresh, 160);
             }
@@ -158,6 +181,11 @@ public class SandboxActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         mediaPermissionInFlight = savedInstanceState != null && savedInstanceState.getBoolean("media_permission_in_flight", false);
+        if (savedInstanceState != null) {
+            pendingIconPackage = savedInstanceState.getString("pending_icon_package");
+            pendingIconUser = savedInstanceState.getInt("pending_icon_user", -1);
+            pendingIconOriginalLabel = savedInstanceState.getString("pending_icon_label");
+        }
         UiKit.syncTheme(this);
         createdDarkState = UiKit.isDark();
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(UiKit.BG));
@@ -483,6 +511,7 @@ public class SandboxActivity extends Activity {
         if (badgeReceiverRegistered) return;
         try {
             IntentFilter filter = new IntentFilter(UnreadBadgeHelper.ACTION_BADGE_CHANGED);
+            filter.addAction(DesktopShortcuts.CONFIRMATION_ACTION);
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(badgeReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
             } else {
@@ -548,6 +577,14 @@ public class SandboxActivity extends Activity {
         }
         updatePermissionBanner();
         meetingPermissions.refresh();
+        if (shortcutSettingsEntry != null) {
+            DesktopEntry entry = shortcutSettingsEntry;
+            shortcutSettingsEntry = null;
+            createDesktopShortcut(entry);
+        } else if (unconfirmedShortcutEntry != null && !shortcutWarningShown) {
+            mainHandler.removeCallbacks(shortcutConfirmationCheck);
+            mainHandler.postDelayed(shortcutConfirmationCheck, 600);
+        }
         if (settingsUpdateDot != null) {
             settingsUpdateDot.setVisibility(AppUpdateManager.hasAvailableUpdate(this) ? View.VISIBLE : View.GONE);
         }
@@ -561,6 +598,7 @@ public class SandboxActivity extends Activity {
     @Override
     protected void onPause() {
         homeResumed = false;
+        mainHandler.removeCallbacks(shortcutConfirmationCheck);
         super.onPause();
     }
 
@@ -658,7 +696,7 @@ public class SandboxActivity extends Activity {
             // A queued refresh can become obsolete while the executor is loading another snapshot.
             if (seq != refreshSeq.get()) return;
             final Map<String, Integer> counts = UnreadBadgeHelper.queryActiveCounts(appCtx);
-            final Map<String, String> names = AppNames.snapshot(appCtx);
+            final CloneNameStore.Snapshot names = AppNames.appearance(appCtx);
             UnreadBadgeHelper.syncLauncherBadge(appCtx, counts);
 
             final AppLocationStore.LocationConfig globalCfg = AppLocationStore.getGlobalConfig(appCtx);
@@ -704,14 +742,8 @@ public class SandboxActivity extends Activity {
                         if (PROBE_PKG.equals(info.packageName)) {
                             baseLabel = "定位探针";
                         }
-                        String spaceBadge = "";
-                        if (uid > 0) {
-                            spaceBadge = "分身" + uid;
-                            VUserInfo uInfo = VUserManager.get().getUserInfo(uid);
-                            if (uInfo != null && !spaceBadge.equals(uInfo.name)) {
-                                VUserManager.get().setUserName(uid, spaceBadge);
-                            }
-                        }
+                        String spaceBadge = names.showsNumber(info.packageName, uid) ? "分身" + uid : "";
+                        icon = AppIcons.load(appCtx, info.packageName, uid, icon);
                         AppLocationStore.LocationConfig appLoc =
                                 AppLocationStore.getAppConfig(appCtx, info.packageName, uid);
                         AppLocationStore.syncToEngine(appCtx, info.packageName, uid);
@@ -719,7 +751,7 @@ public class SandboxActivity extends Activity {
                         Integer unreadObj = counts.get(UnreadBadgeHelper.appKey(info.packageName, uid));
                         int unread = unreadObj != null ? unreadObj : 0;
 
-                        String label = CloneNameStore.label(names, info.packageName, uid, baseLabel);
+                        String label = CloneNameStore.label(names.names, info.packageName, uid, baseLabel);
                         loaded.add(new DesktopEntry(
                                 info.packageName, uid, label, baseLabel, spaceBadge, icon, appLoc, unread));
                     }
@@ -951,6 +983,8 @@ public class SandboxActivity extends Activity {
 
         sheet.addOption(KIconView.Type.EDIT, "重命名", "只修改这个应用或分身的显示名称", false,
                 () -> showRenameAppSheet(entry));
+        sheet.addOption(KIconView.Type.EDIT, "自定义图标", "选择自己的图片，或恢复原应用图标", false,
+                () -> showCustomIconSheet(entry));
         sheet.addOption(KIconView.Type.EXTERNAL_LINK, "添加到手机桌面", "创建直接打开这个分身的快捷方式", false,
                 () -> createDesktopShortcut(entry));
 
@@ -1008,6 +1042,12 @@ public class SandboxActivity extends Activity {
         edit.setPadding(dp(14), dp(12), dp(14), dp(12));
         edit.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(14)));
         sheet.getBody().addView(edit, new LinearLayout.LayoutParams(-1, -2));
+        final CheckBox showNumber = new CheckBox(this);
+        showNumber.setText("显示分身编号");
+        showNumber.setTextColor(UiKit.INK);
+        showNumber.setChecked(!entry.spaceBadge.isEmpty());
+        showNumber.setVisibility(entry.userId > 0 ? View.VISIBLE : View.GONE);
+        sheet.getBody().addView(showNumber, new LinearLayout.LayoutParams(-1, -2));
         final boolean[] saving = {false};
         sheet.addPrimaryButton("保存名称", () -> {
             if (saving[0]) return;
@@ -1021,25 +1061,24 @@ public class SandboxActivity extends Activity {
             saving[0] = true;
             edit.setError(null);
             edit.setEnabled(false);
-            persistAppName(entry, name, () -> sheet.dismiss(), message -> {
+            persistAppName(entry, name, showNumber.isChecked(), () -> sheet.dismiss(), message -> {
                 saving[0] = false;
                 edit.setEnabled(true);
                 edit.setError(message);
             });
         }, false);
         sheet.addOption(KIconView.Type.REFRESH, "恢复原应用名称", entry.originalLabel, false,
-                () -> persistAppName(entry, null, null,
+                () -> persistAppName(entry, null, showNumber.isChecked(), null,
                         message -> Toast.makeText(this, message, Toast.LENGTH_SHORT).show()));
         sheet.show();
     }
 
-    private void persistAppName(DesktopEntry entry, String name, Runnable onSaved,
+    private void persistAppName(DesktopEntry entry, String name, boolean showNumber, Runnable onSaved,
                                 java.util.function.Consumer<String> onFailure) {
         final Context host = getApplicationContext();
         desktopExecutor.execute(() -> {
             try {
-                if (name == null) AppNames.remove(host, entry.packageName, entry.userId);
-                else AppNames.set(host, entry.packageName, entry.userId, name);
+                AppNames.setDisplay(host, entry.packageName, entry.userId, name, showNumber);
             } catch (IOException | RuntimeException error) {
                 android.util.Log.w("KongyeAppNames", "Unable to save app name", error);
                 mainHandler.post(() -> {
@@ -1065,34 +1104,171 @@ public class SandboxActivity extends Activity {
         });
     }
 
+    private void showCustomIconSheet(DesktopEntry entry) {
+        if (customIconSheet != null) customIconSheet.dismiss();
+        KSheet sheet = new KSheet(this, "自定义图标", entry.label);
+        customIconSheet = sheet;
+        sheet.setOnDismissListener(() -> {
+            if (customIconSheet == sheet) customIconSheet = null;
+        });
+        if (entry.icon != null) {
+            ImageView preview = new ImageView(this);
+            preview.setContentDescription("当前应用图标");
+            preview.setImageDrawable(entry.icon);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(72), dp(72));
+            lp.gravity = Gravity.CENTER_HORIZONTAL;
+            lp.bottomMargin = dp(12);
+            sheet.getBody().addView(preview, lp);
+        }
+        sheet.addOption(KIconView.Type.FOLDER, "选择图片", "自动居中裁成正方形，无需相册全部访问权限", false, () -> {
+            pendingIconPackage = entry.packageName;
+            pendingIconUser = entry.userId;
+            pendingIconOriginalLabel = entry.originalLabel;
+            try {
+                startActivityForResult(AppIcons.pickIntent(), REQ_CUSTOM_ICON);
+            } catch (RuntimeException error) {
+                pendingIconPackage = null;
+                pendingIconUser = -1;
+                Toast.makeText(this, "无法打开图片选择器", Toast.LENGTH_SHORT).show();
+            }
+        });
+        sheet.addOption(KIconView.Type.REFRESH, "恢复原应用图标", "不改变名称、分身数据或定位设置", false,
+                () -> persistAppIcon(entry.packageName, entry.userId, entry.originalLabel, null));
+        sheet.addPrimaryButton("关闭", null);
+        sheet.show();
+    }
+
+    private void persistAppIcon(String packageName, int userId, String originalLabel, Uri image) {
+        final Context host = getApplicationContext();
+        desktopExecutor.execute(() -> {
+            try {
+                if (!VirtualCore.get().isAppInstalledAsUser(userId, packageName)) {
+                    throw new IOException("分身已被移除");
+                }
+                if (image == null) AppIcons.remove(host, packageName, userId);
+                else AppIcons.saveFromUri(host, packageName, userId, image);
+            } catch (IOException | RuntimeException error) {
+                mainHandler.post(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(this, "图标未更改，请选择小于 16 MB 的有效图片后重试", Toast.LENGTH_LONG).show();
+                    }
+                });
+                return;
+            }
+            boolean updated;
+            try {
+                updated = DesktopShortcuts.updateName(host, packageName, userId, originalLabel);
+            } catch (RuntimeException error) {
+                updated = false;
+            }
+            final boolean desktopUpdated = updated;
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                refreshDesktop();
+                Toast.makeText(this, desktopUpdated ? (image == null ? "已恢复原图标" : "图标已保存")
+                        : "图标已保存，桌面暂未更新，请重新添加快捷方式", Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
     private void createDesktopShortcut(DesktopEntry entry) {
         if (shortcutRequestPending) return;
+        showShortcutSheet(entry, "添加到手机桌面",
+                "部分手机需要先允许本应用的「桌面快捷方式」权限。可在应用信息的「权限」或「其他权限」中查找；"
+                        + "如果系统没有这一项，可直接请求添加。\n\n"
+                        + "然后在桌面弹窗中确认。未出现图标时，请检查权限后返回重试，不需要卸载应用。", true);
+    }
+
+    private void showShortcutSheet(DesktopEntry entry, String title, String explanation, boolean canRequest) {
+        if (isFinishing() || isDestroyed() || !homeResumed) return;
+        if (shortcutSheet != null) shortcutSheet.dismiss();
+        KSheet sheet = new KSheet(this, title, entry.label + (entry.spaceBadge.isEmpty() ? "" : " · " + entry.spaceBadge));
+        shortcutSheet = sheet;
+        shortcutSheetEntry = entry;
+        sheet.setOnDismissListener(() -> {
+            if (shortcutSheet == sheet) {
+                shortcutSheet = null;
+                shortcutSheetEntry = null;
+            }
+        });
+        if (entry.icon != null) {
+            ImageView preview = new ImageView(this);
+            preview.setContentDescription("桌面分身图标预览");
+            preview.setImageBitmap(CloneShortcutIcon.render(entry.icon));
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(64), dp(64));
+            iconLp.gravity = Gravity.CENTER_HORIZONTAL;
+            iconLp.bottomMargin = dp(12);
+            sheet.getBody().addView(preview, iconLp);
+        }
+        TextView text = new TextView(this);
+        text.setText(explanation);
+        text.setTextSize(14);
+        text.setTextColor(UiKit.INK);
+        text.setPadding(0, 0, 0, dp(12));
+        sheet.getBody().addView(text, new LinearLayout.LayoutParams(-1, -2));
+        sheet.addOption(KIconView.Type.SHIELD, "开启桌面快捷方式权限", "打开本应用的系统设置，手动检查权限", false, () -> {
+            shortcutSettingsEntry = entry;
+            try {
+                startActivity(DesktopShortcuts.permissionSettings(this));
+            } catch (RuntimeException error) {
+                shortcutSettingsEntry = null;
+                Toast.makeText(this, "无法打开设置，请在系统应用管理中检查本应用的权限", Toast.LENGTH_LONG).show();
+            }
+        });
+        if (canRequest) sheet.addPrimaryButton("请求添加", () -> requestDesktopShortcut(entry));
+        else sheet.addPrimaryButton("关闭", null);
+        sheet.show();
+    }
+
+    private void checkShortcutConfirmation() {
+        DesktopEntry entry = unconfirmedShortcutEntry;
+        if (entry == null || !homeResumed || isFinishing() || isDestroyed()) return;
+        boolean showingThisEntry = shortcutSheetEntry != null && shortcutSheetEntry.userId == entry.userId
+                && shortcutSheetEntry.packageName.equals(entry.packageName);
+        if (DesktopShortcuts.wasPinConfirmed(this, entry.packageName, entry.userId)) {
+            unconfirmedShortcutEntry = null;
+            if (shortcutSheet != null && showingThisEntry) shortcutSheet.dismiss();
+            return;
+        }
+        // A late confirmation check must not replace the sheet for a different clone.
+        if (shortcutWarningShown || (shortcutSheet != null && !showingThisEntry)) return;
+        shortcutWarningShown = true;
+        showShortcutSheet(entry, "尚未收到桌面确认",
+                "添加请求已发出，但尚未收到桌面确认。请求可能仍在等待、已取消，或受到桌面权限限制。\n\n"
+                        + "如果回到手机桌面看不到图标，请允许本应用的「桌面快捷方式」权限，然后返回重试。", true);
+    }
+
+    private void requestDesktopShortcut(DesktopEntry entry) {
+        if (shortcutRequestPending) return;
+        unconfirmedShortcutEntry = null;
+        shortcutWarningShown = false;
+        mainHandler.removeCallbacks(shortcutConfirmationCheck);
         shortcutRequestPending = true;
         final Context host = getApplicationContext();
         desktopExecutor.execute(() -> {
-            String message;
+            DesktopShortcuts.PinResult result = null;
             try {
-                if (!homeResumed || isFinishing() || isDestroyed()) {
-                    message = "请回到空叶定位后重新添加";
-                } else {
-                    DesktopShortcuts.PinResult result = DesktopShortcuts.requestPin(host, entry.packageName, entry.userId);
-                    switch (result) {
-                        case REQUESTED: message = "请在桌面弹窗中确认添加"; break;
-                        case UPDATED: message = "桌面已有此分身快捷方式，已更新名称"; break;
-                        case UPDATE_FAILED: message = "桌面暂未允许更新，请稍后重试"; break;
-                        case MISSING_APP: message = "这个分身已被移除"; break;
-                        default: message = "当前桌面不支持添加快捷方式，请检查桌面权限"; break;
-                    }
+                if (homeResumed && !isFinishing() && !isDestroyed()) {
+                    result = DesktopShortcuts.requestPin(host, entry.packageName, entry.userId);
                 }
             } catch (RuntimeException error) {
                 android.util.Log.w("KongyeShortcuts", "Unable to request pinned shortcut", error);
-                message = "无法添加桌面快捷方式，请稍后重试";
             }
-            final String resultMessage = message;
+            final DesktopShortcuts.PinResult outcome = result;
             mainHandler.post(() -> {
                 shortcutRequestPending = false;
-                if (!isFinishing() && !isDestroyed() && homeResumed) {
-                    Toast.makeText(this, resultMessage, Toast.LENGTH_SHORT).show();
+                if (isFinishing() || isDestroyed()) return;
+                if (outcome == DesktopShortcuts.PinResult.REQUESTED) {
+                    unconfirmedShortcutEntry = entry;
+                    if (homeResumed) mainHandler.postDelayed(shortcutConfirmationCheck, 600);
+                } else if (outcome == DesktopShortcuts.PinResult.MISSING_APP) {
+                    Toast.makeText(this, "这个分身已被移除", Toast.LENGTH_SHORT).show();
+                } else if (outcome == DesktopShortcuts.PinResult.UPDATED) {
+                    showShortcutSheet(entry, "桌面入口已更新",
+                            "桌面已登记这个分身，图标和名称已请求更新。若仍看不到，请检查其他桌面页面和「桌面快捷方式」权限。", false);
+                } else {
+                    showShortcutSheet(entry, "暂时无法添加",
+                            "桌面未接受添加或更新请求，也可能不支持此功能。请检查「桌面快捷方式」权限后重试。", true);
                 }
             });
         });
@@ -1185,6 +1361,7 @@ public class SandboxActivity extends Activity {
                 desktopExecutor.execute(() -> {
                     try {
                         AppNames.remove(host, entry.packageName, entry.userId);
+                        AppIcons.remove(host, entry.packageName, entry.userId);
                     } catch (IOException | RuntimeException error) {
                         android.util.Log.w("KongyeAppNames", "Unable to remove app name", error);
                     }
@@ -1327,6 +1504,19 @@ public class SandboxActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_CUSTOM_ICON) {
+            String packageName = pendingIconPackage;
+            int userId = pendingIconUser;
+            String label = pendingIconOriginalLabel;
+            pendingIconPackage = null;
+            pendingIconUser = -1;
+            pendingIconOriginalLabel = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null
+                    && packageName != null && userId >= 0) {
+                persistAppIcon(packageName, userId, label, data.getData());
+            }
+            return;
+        }
         if ((requestCode == REQ_IMPORT_APPS || requestCode == REQ_PICK_LOCATION || requestCode == REQ_SETTINGS)
                 && resultCode == RESULT_OK) {
             refreshDesktop();
@@ -1368,6 +1558,9 @@ public class SandboxActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         state.putBoolean("media_permission_in_flight", mediaPermissionInFlight);
+        state.putString("pending_icon_package", pendingIconPackage);
+        state.putInt("pending_icon_user", pendingIconUser);
+        state.putString("pending_icon_label", pendingIconOriginalLabel);
         super.onSaveInstanceState(state);
     }
 
@@ -1383,6 +1576,16 @@ public class SandboxActivity extends Activity {
     @Override
     protected void onDestroy() {
         homeResumed = false;
+        if (shortcutSheet != null) {
+            shortcutSheet.dismiss();
+            shortcutSheet = null;
+        }
+        if (customIconSheet != null) {
+            customIconSheet.dismiss();
+            customIconSheet = null;
+        }
+        unconfirmedShortcutEntry = null;
+        shortcutSettingsEntry = null;
         if (renameAppSheet != null) {
             renameAppSheet.dismiss();
             renameAppSheet = null;

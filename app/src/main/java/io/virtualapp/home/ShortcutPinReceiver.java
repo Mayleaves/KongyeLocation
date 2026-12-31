@@ -9,7 +9,8 @@ import android.widget.Toast;
 public final class ShortcutPinReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (intent != null && DesktopShortcuts.PINNED_ACTION.equals(intent.getAction())) {
+        if (DesktopShortcuts.recordPinConfirmation(context, intent)) {
+            context.sendBroadcast(new Intent(DesktopShortcuts.CONFIRMATION_ACTION).setPackage(context.getPackageName()));
             Toast.makeText(context, "桌面快捷方式已添加", Toast.LENGTH_SHORT).show();
         }
     }

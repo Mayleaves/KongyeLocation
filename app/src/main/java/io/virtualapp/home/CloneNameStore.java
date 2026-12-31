@@ -13,18 +13,40 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 
-/** Host-written names, atomically readable by guest processes without a preferences cache. */
+/** Host-written display preferences, atomically readable without a cross-process preferences cache. */
 public final class CloneNameStore {
     public static final int MAX_NAME_LENGTH = 40;
     private static final int MAX_FILE_BYTES = 1024 * 1024;
+    private static final String NUMBER_PREFIX = "show-number:";
     private static final Object WRITE_LOCK = new Object();
     private static final Pattern PACKAGE_NAME = Pattern.compile("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)*");
     private final File file;
+
+    public static final class Snapshot {
+        public final Map<String, String> names;
+        public final Set<String> numbered;
+
+        public Snapshot(Map<String, String> names, Set<String> numbered) {
+            this.names = Collections.unmodifiableMap(validateSnapshot(names));
+            this.numbered = Collections.unmodifiableSet(validateNumbered(numbered));
+        }
+
+        public boolean showsNumber(String packageName, int userId) {
+            return userId > 0 && numbered.contains(key(packageName, userId));
+        }
+
+        public String displayName(String packageName, int userId, String originalName) {
+            return CloneNameStore.displayName(names, packageName, userId, originalName,
+                    showsNumber(packageName, userId));
+        }
+    }
 
     public CloneNameStore(File file) {
         this.file = file;
@@ -79,29 +101,48 @@ public final class CloneNameStore {
         return alias != null ? alias : originalName;
     }
 
+    /** Numbering is opt-in, including names imported from older versions. */
     public static String displayName(Map<String, String> names, String packageName, int userId,
                                      String originalName) {
+        return displayName(names, packageName, userId, originalName, false);
+    }
+
+    public static String displayName(Map<String, String> names, String packageName, int userId,
+                                     String originalName, boolean showNumber) {
         return label(names, packageName, userId, originalName)
-                + (userId > 0 ? " · 分身" + userId : "");
+                + (showNumber && userId > 0 ? " · 分身" + userId : "");
     }
 
     public Map<String, String> readAll() throws IOException {
+        return readSnapshot().names;
+    }
+
+    public Snapshot readSnapshot() throws IOException {
         Properties properties = new Properties();
         try {
-            // Do not probe with File.exists(): guest processes intercept access/faccessat.
+            // Guest processes intercept access/faccessat; do not probe with File.exists().
             if (Files.size(file.toPath()) > MAX_FILE_BYTES) throw new IOException("名称文件过大");
             try (Reader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
                 properties.load(reader);
             }
         } catch (NoSuchFileException absent) {
-            return Collections.emptyMap();
+            return new Snapshot(Collections.emptyMap(), Collections.emptySet());
         } catch (IllegalArgumentException error) {
             throw new IOException("名称文件格式无效", error);
         }
         Map<String, String> names = new TreeMap<>();
-        for (String key : properties.stringPropertyNames()) names.put(key, properties.getProperty(key));
+        Set<String> numbered = new HashSet<>();
         try {
-            return Collections.unmodifiableMap(validateSnapshot(names));
+            for (String key : properties.stringPropertyNames()) {
+                String value = properties.getProperty(key);
+                if (key.startsWith(NUMBER_PREFIX)) {
+                    if (!"true".equals(value)) throw new IllegalArgumentException("无效的编号显示设置");
+                    numbered.add(key.substring(NUMBER_PREFIX.length()));
+                } else {
+                    names.put(key, value);
+                }
+            }
+            return new Snapshot(names, numbered);
         } catch (IllegalArgumentException error) {
             throw new IOException("名称文件格式无效", error);
         }
@@ -111,53 +152,95 @@ public final class CloneNameStore {
         String key = key(packageName, userId);
         String value = normalizeName(name);
         synchronized (WRITE_LOCK) {
-            Map<String, String> names = new TreeMap<>(readAll());
+            Snapshot current = readSnapshot();
+            Map<String, String> names = new TreeMap<>(current.names);
             names.put(key, value);
-            write(names);
+            write(new Snapshot(names, current.numbered));
         }
     }
 
+    /** A null name restores the original label while preserving the chosen numbering state. */
+    public void setDisplay(String packageName, int userId, String name, boolean showNumber) throws IOException {
+        String key = key(packageName, userId);
+        String value = name == null ? null : normalizeName(name);
+        synchronized (WRITE_LOCK) {
+            Snapshot current = readSnapshot();
+            Map<String, String> names = new TreeMap<>(current.names);
+            Set<String> numbered = new HashSet<>(current.numbered);
+            if (value == null) names.remove(key); else names.put(key, value);
+            if (showNumber && userId > 0) numbered.add(key); else numbered.remove(key);
+            write(new Snapshot(names, numbered));
+        }
+    }
+
+    /** Used when removing a clone: clear both its name and its explicit numbering choice. */
     public void remove(String packageName, int userId) throws IOException {
         String key = key(packageName, userId);
         synchronized (WRITE_LOCK) {
-            Map<String, String> names = new TreeMap<>(readAll());
-            if (names.remove(key) != null) write(names);
+            Snapshot current = readSnapshot();
+            Map<String, String> names = new TreeMap<>(current.names);
+            Set<String> numbered = new HashSet<>(current.numbered);
+            boolean changed = names.remove(key) != null;
+            changed |= numbered.remove(key);
+            if (changed) write(new Snapshot(names, numbered));
         }
     }
 
-    /** Validate the entire archive before replacing anything. Older archives omit this section. */
     public void replaceAll(Map<String, String> names) throws IOException {
-        Map<String, String> validated = validateSnapshot(names);
+        replaceAll(names, null);
+    }
+
+    /** Missing numbering in an older archive preserves the current explicit choices. */
+    public void replaceAll(Map<String, String> names, Set<String> numbered) throws IOException {
+        Map<String, String> validatedNames = validateSnapshot(names);
+        Set<String> validatedNumbers = numbered == null ? null : validateNumbered(numbered);
         synchronized (WRITE_LOCK) {
-            write(validated);
+            write(new Snapshot(validatedNames,
+                    validatedNumbers != null ? validatedNumbers : readSnapshot().numbered));
         }
     }
 
     public static Map<String, String> validateSnapshot(Map<String, String> names) {
         Map<String, String> result = new TreeMap<>();
         for (Map.Entry<String, String> entry : names.entrySet()) {
-            String rawKey = entry.getKey();
-            int separator = rawKey == null ? -1 : rawKey.indexOf(':');
-            if (separator <= 0) throw new IllegalArgumentException("无效的分身名称记录");
-            int userId;
-            try {
-                userId = Integer.parseInt(rawKey.substring(0, separator));
-            } catch (NumberFormatException error) {
-                throw new IllegalArgumentException("无效的分身编号", error);
-            }
-            String canonical = key(rawKey.substring(separator + 1), userId);
-            if (!canonical.equals(rawKey)) throw new IllegalArgumentException("无效的分身名称记录");
-            result.put(canonical, normalizeName(entry.getValue()));
+            validateKey(entry.getKey());
+            result.put(entry.getKey(), normalizeName(entry.getValue()));
         }
         return result;
     }
 
-    private void write(Map<String, String> names) throws IOException {
+    public static Set<String> validateNumbered(Set<String> numbered) {
+        Set<String> result = new HashSet<>();
+        for (String key : numbered) {
+            int userId = validateKey(key);
+            if (userId == 0) throw new IllegalArgumentException("默认空间不显示分身编号");
+            result.add(key);
+        }
+        return result;
+    }
+
+    private static int validateKey(String rawKey) {
+        int separator = rawKey == null ? -1 : rawKey.indexOf(':');
+        if (separator <= 0) throw new IllegalArgumentException("无效的分身名称记录");
+        int userId;
+        try {
+            userId = Integer.parseInt(rawKey.substring(0, separator));
+        } catch (NumberFormatException error) {
+            throw new IllegalArgumentException("无效的分身编号", error);
+        }
+        if (!key(rawKey.substring(separator + 1), userId).equals(rawKey)) {
+            throw new IllegalArgumentException("无效的分身名称记录");
+        }
+        return userId;
+    }
+
+    private void write(Snapshot snapshot) throws IOException {
         Properties properties = new Properties();
-        properties.putAll(names);
+        properties.putAll(snapshot.names);
+        for (String key : snapshot.numbered) properties.put(NUMBER_PREFIX + key, "true");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (Writer writer = new OutputStreamWriter(bytes, StandardCharsets.UTF_8)) {
-            properties.store(writer, "Kongye per-app per-user names");
+            properties.store(writer, "Kongye per-app per-user display preferences");
         }
         if (bytes.size() > MAX_FILE_BYTES) throw new IOException("名称文件过大");
         Path directory = file.getAbsoluteFile().getParentFile().toPath();

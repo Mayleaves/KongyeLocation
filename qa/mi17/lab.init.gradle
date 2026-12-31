@@ -11,18 +11,20 @@ gradle.beforeProject { p ->
     p.layout.buildDirectory.set(output)
     p.pluginManager.withPlugin('com.android.application') {
         p.androidComponents.finalizeDsl { android ->
-            if (android.defaultConfig.applicationId != 'com.kongye.sandbox.lab') throw new GradleException('Wrong package')
+            def debug = android.buildTypes.getByName('debug')
+            if (android.defaultConfig.applicationId != 'com.kongye.sandbox'
+                    || debug.applicationIdSuffix != '.lab') throw new GradleException('Wrong test package')
             android.defaultConfig.ndk.abiFilters.clear()
             android.defaultConfig.ndk.abiFilters.add('arm64-v8a')
             if (meeting) {
-                android.defaultConfig.applicationId = 'com.kongye.sandbox.meetinglab'
-                android.defaultConfig.manifestPlaceholders.kongyeAppLabel = '空叶定位（会议测试）'
-                android.defaultConfig.manifestPlaceholders.kongyeMeetingPip = 'true'
+                debug.applicationIdSuffix = '.meetinglab'
+                debug.manifestPlaceholders.kongyeAppLabel = '空叶定位（会议测试）'
+                debug.manifestPlaceholders.kongyeMeetingPip = 'true'
             } else if (phone) {
-                android.defaultConfig.applicationId = 'com.kongye.sandbox.phonelab'
-                android.defaultConfig.manifestPlaceholders.kongyeAppLabel = '空叶定位（手机号测试）'
+                debug.applicationIdSuffix = '.phonelab'
+                debug.manifestPlaceholders.kongyeAppLabel = '空叶定位（手机号测试）'
             }
-            android.defaultConfig.versionNameSuffix = meeting ? '-meeting.1' : (phone ? '-mi17.2' : '-mi17.1')
+            debug.versionNameSuffix = meeting ? '-meeting.1' : (phone ? '-mi17.2' : '-mi17.1')
         }
     }
 }

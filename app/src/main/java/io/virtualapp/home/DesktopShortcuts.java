@@ -6,11 +6,9 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
+import android.provider.Settings;
 
 import com.lody.virtual.client.core.VirtualCore;
 import com.lody.virtual.remote.InstalledAppInfo;
@@ -18,7 +16,6 @@ import com.lody.virtual.remote.InstalledAppInfo;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 
 import io.virtualapp.BuildConfig;
 
@@ -27,7 +24,36 @@ public final class DesktopShortcuts {
     public static final String EXTRA_PACKAGE = "shortcut_package";
     public static final String EXTRA_USER = "shortcut_user";
     public static final String PINNED_ACTION = BuildConfig.APPLICATION_ID + ".shortcut.PINNED";
+    public static final String CONFIRMATION_ACTION = BuildConfig.APPLICATION_ID + ".shortcut.CONFIRMED";
     private static final String REMOVED_MESSAGE = "这个分身已被移除，请在空叶定位中重新添加";
+    private static final String PREFS = "kongye_shortcut_confirmations";
+
+    public static Intent permissionSettings(Context host) {
+        // OEM shortcut grants have no portable runtime-permission request. Open this host's settings.
+        return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", host.getPackageName(), null));
+    }
+
+    public static boolean wasPinConfirmed(Context host, String packageName, int userId) {
+        return host.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(CloneNameStore.shortcutId(packageName, userId), false);
+    }
+
+    static boolean recordPinConfirmation(Context host, Intent callback) {
+        if (callback == null || !PINNED_ACTION.equals(callback.getAction())) return false;
+        Uri data = callback.getData();
+        if (data == null || !"kongye-shortcut".equals(data.getScheme()) || !"launch".equals(data.getAuthority())
+                || data.getPathSegments().size() != 2) return false;
+        try {
+            int userId = Integer.parseInt(data.getPathSegments().get(0));
+            String packageName = data.getPathSegments().get(1);
+            host.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putBoolean(CloneNameStore.shortcutId(packageName, userId), true).apply();
+            return true;
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
 
     public enum PinResult { REQUESTED, UPDATED, UNSUPPORTED, UPDATE_FAILED, MISSING_APP }
 
@@ -60,7 +86,8 @@ public final class DesktopShortcuts {
         ShortcutInfo shortcut = new ShortcutInfo.Builder(host, id)
                 .setShortLabel(name)
                 .setLongLabel(name)
-                .setIcon(Icon.createWithBitmap(icon(app.loadIcon(host.getPackageManager()))))
+                .setIcon(Icon.createWithBitmap(CloneShortcutIcon.render(
+                        AppIcons.load(host, packageName, userId, app.loadIcon(host.getPackageManager())))))
                 .setIntent(launch)
                 .build();
         for (ShortcutInfo pinned : manager.getPinnedShortcuts()) {
@@ -70,6 +97,7 @@ public final class DesktopShortcuts {
                         ? PinResult.UPDATED : PinResult.UPDATE_FAILED;
             }
         }
+        host.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(id).apply();
         Intent confirmed = new Intent(host, ShortcutPinReceiver.class)
                 .setAction(PINNED_ACTION).setData(launch.getData());
         PendingIntent callback = PendingIntent.getBroadcast(host, 0, confirmed,
@@ -86,8 +114,13 @@ public final class DesktopShortcuts {
         for (ShortcutInfo pinned : manager.getPinnedShortcuts()) {
             if (!id.equals(pinned.getId())) continue;
             String name = AppNames.displayName(host, packageName, userId, originalName);
+            InstalledAppInfo installed = VirtualCore.get().getInstalledAppInfo(packageName, 0);
+            if (installed == null || !VirtualCore.get().isAppInstalledAsUser(userId, packageName)) return true;
+            ApplicationInfo app = installed.getApplicationInfo(userId);
             ShortcutInfo updated = new ShortcutInfo.Builder(host, id)
                     .setShortLabel(name).setLongLabel(name)
+                    .setIcon(Icon.createWithBitmap(CloneShortcutIcon.render(
+                            AppIcons.load(host, packageName, userId, app.loadIcon(host.getPackageManager())))))
                     .setIntent(launchIntent(host, packageName, userId)).build();
             return manager.updateShortcuts(Collections.singletonList(updated));
         }
@@ -95,6 +128,8 @@ public final class DesktopShortcuts {
     }
 
     public static void disable(Context host, String packageName, int userId) {
+        host.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(CloneNameStore.shortcutId(packageName, userId)).apply();
         ShortcutManager manager = host.getSystemService(ShortcutManager.class);
         if (manager != null) manager.disableShortcuts(
                 Collections.singletonList(CloneNameStore.shortcutId(packageName, userId)), REMOVED_MESSAGE);
@@ -104,7 +139,7 @@ public final class DesktopShortcuts {
     public static boolean refreshPinnedNames(Context host) {
         ShortcutManager manager = host.getSystemService(ShortcutManager.class);
         if (manager == null) return true;
-        Map<String, String> names = AppNames.snapshot(host);
+        CloneNameStore.Snapshot names = AppNames.appearance(host);
         List<ShortcutInfo> updates = new ArrayList<>();
         for (ShortcutInfo pinned : manager.getPinnedShortcuts()) {
             Intent launch = pinned.getIntent();
@@ -119,18 +154,13 @@ public final class DesktopShortcuts {
                 continue;
             }
             String originalName = installed.getApplicationInfo(userId).loadLabel(host.getPackageManager()).toString();
-            String name = CloneNameStore.displayName(names, pkg, userId, originalName);
+            String name = names.displayName(pkg, userId, originalName);
             updates.add(new ShortcutInfo.Builder(host, pinned.getId())
-                    .setShortLabel(name).setLongLabel(name).build());
+                    .setShortLabel(name).setLongLabel(name)
+                    .setIcon(Icon.createWithBitmap(CloneShortcutIcon.render(AppIcons.load(host, pkg, userId,
+                            installed.getApplicationInfo(userId).loadIcon(host.getPackageManager()))))).build());
         }
         return updates.isEmpty() || manager.updateShortcuts(updates);
     }
 
-    private static Bitmap icon(Drawable drawable) {
-        // Guest icons can have oversized intrinsic bounds. Keep one bounded allocation per request.
-        Bitmap bitmap = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888);
-        drawable.setBounds(0, 0, bitmap.getWidth(), bitmap.getHeight());
-        drawable.draw(new Canvas(bitmap));
-        return bitmap;
-    }
 }

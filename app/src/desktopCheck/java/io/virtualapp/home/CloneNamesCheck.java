@@ -21,6 +21,7 @@ public final class CloneNamesCheck {
         File directory = Files.createTempDirectory("kongye-clone-names-").toFile();
         try {
             namesAndSpaces(directory);
+            optionalNumbering(directory);
             validation(directory);
             restore(directory);
             concurrentSnapshots(directory);
@@ -34,7 +35,7 @@ public final class CloneNamesCheck {
     private static void namesAndSpaces(File directory) throws Exception {
         File file = new File(directory, "names.properties");
         CloneNameStore store = new CloneNameStore(file);
-        equal("微信 · 分身1", CloneNameStore.displayName(store.readAll(), "com.example.chat", 1, "微信"));
+        equal("微信", CloneNameStore.displayName(store.readAll(), "com.example.chat", 1, "微信"));
         store.set("com.example.chat", 1, "  工作微信  ");
         store.set("com.example.chat", 2, "生活微信");
         store.set("com.example.notes", 1, "工作笔记");
@@ -43,7 +44,7 @@ public final class CloneNamesCheck {
         equal("生活微信", CloneNameStore.label(names, "com.example.chat", 2, "微信"));
         equal("工作笔记", CloneNameStore.label(names, "com.example.notes", 1, "笔记"));
         equal("微信", CloneNameStore.label(names, "com.example.chat", 0, "微信"));
-        equal("工作微信 · 分身1", CloneNameStore.displayName(names, "com.example.chat", 1, "微信"));
+        equal("工作微信", CloneNameStore.displayName(names, "com.example.chat", 1, "微信"));
         store.set("com.example.chat", 1, "办公😀");
         equal("办公😀", new CloneNameStore(file).readAll().get(CloneNameStore.key("com.example.chat", 1)));
         store.remove("com.example.chat", 1);
@@ -55,6 +56,37 @@ public final class CloneNamesCheck {
                 .equals(CloneNameStore.shortcutId("com.example.app", 12)), "shortcut IDs collided");
         check(!CloneNameStore.shortcutId("com.example.chat", 1)
                 .equals(CloneNameStore.shortcutId("com.example.chat", 2)), "clone IDs collided");
+    }
+
+    private static void optionalNumbering(File directory) throws Exception {
+        File file = new File(directory, "numbering.properties");
+        CloneNameStore store = new CloneNameStore(file);
+        check(!store.readSnapshot().showsNumber("com.example.chat", 1), "Numbering was enabled by default");
+        store.setDisplay("com.example.chat", 1, "工作微信", true);
+        CloneNameStore.Snapshot snapshot = new CloneNameStore(file).readSnapshot();
+        equal("工作微信 · 分身1", snapshot.displayName("com.example.chat", 1, "微信"));
+        check(snapshot.showsNumber("com.example.chat", 1), "Explicit numbering was not persisted");
+        check(!snapshot.showsNumber("com.example.chat", 2), "Numbering affected another clone");
+        check(!snapshot.showsNumber("com.example.notes", 1), "Numbering affected another app");
+        store.set("com.example.chat", 1, "办公微信");
+        equal("办公微信 · 分身1", store.readSnapshot().displayName("com.example.chat", 1, "微信"));
+        store.setDisplay("com.example.chat", 1, "办公微信", false);
+        equal("办公微信", store.readSnapshot().displayName("com.example.chat", 1, "微信"));
+        check(store.readSnapshot().numbered.isEmpty(), "Numbering could not be disabled");
+        store.setDisplay("com.example.chat", 1, null, true);
+        equal("微信 · 分身1", store.readSnapshot().displayName("com.example.chat", 1, "微信"));
+        Map<String, String> names = new HashMap<>();
+        names.put(CloneNameStore.key("com.example.chat", 1), "恢复名称");
+        store.replaceAll(names);
+        check(store.readSnapshot().showsNumber("com.example.chat", 1), "Older backup erased explicit numbering");
+        store.replaceAll(names, java.util.Collections.emptySet());
+        equal("恢复名称", store.readSnapshot().displayName("com.example.chat", 1, "微信"));
+        invalid(() -> store.replaceAll(names, java.util.Collections.singleton("01:com.example.chat")));
+        invalid(() -> store.replaceAll(names, java.util.Collections.singleton("0:com.example.chat")));
+        equal("恢复名称", store.readSnapshot().displayName("com.example.chat", 1, "微信"));
+        store.setDisplay("com.example.chat", 1, "工作微信", true);
+        store.remove("com.example.chat", 1);
+        check(store.readSnapshot().names.isEmpty() && store.readSnapshot().numbered.isEmpty(), "Removed clone kept display settings");
     }
 
     private static void validation(File directory) throws Exception {

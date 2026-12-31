@@ -9,6 +9,10 @@ import android.content.Intent;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -22,9 +26,13 @@ import com.lody.virtual.remote.InstallResult;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 
@@ -68,6 +76,7 @@ public final class DesktopFeatureCheck extends Instrumentation {
             getUiAutomation().grantRuntimePermission(host.getPackageName(), android.Manifest.permission.ACCESS_COARSE_LOCATION);
             getUiAutomation().grantRuntimePermission(host.getPackageName(), android.Manifest.permission.ACCESS_FINE_LOCATION);
             shortcuts = host.getSystemService(ShortcutManager.class);
+            checkIconBadges();
             installFixture();
             checkNamesAndBackup();
             foregroundHome();
@@ -82,6 +91,9 @@ public final class DesktopFeatureCheck extends Instrumentation {
                     "Repeated pin did not update the existing shortcut");
             check(managedShortcutCount() == 2, "Repeated pin created an extra shortcut");
             checkRenameUi();
+            checkOptionalNumberingUi();
+            checkCustomIcon();
+            checkImagePickerUi();
             foregroundHome();
             screenshot("desktop-home.png");
             if (uiOnly) status("SKIP native guest startup (uiOnly=true); pinned route identities were checked");
@@ -107,6 +119,37 @@ public final class DesktopFeatureCheck extends Instrumentation {
             result.putString("stack", android.util.Log.getStackTraceString(error));
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private void checkIconBadges() throws Exception {
+        ColorDrawable original = new ColorDrawable(Color.BLUE);
+        original.setBounds(5, 6, 7, 8);
+        Rect bounds = new Rect(original.getBounds());
+        Bitmap normal = CloneShortcutIcon.render(original);
+        Bitmap repeated = CloneShortcutIcon.render(original);
+        try {
+            check(normal.getWidth() == 192 && normal.getHeight() == 192, "Icon allocation was not bounded");
+            check(bounds.equals(original.getBounds()), "Icon rendering changed the original drawable bounds");
+            check(normal.sameAs(repeated), "Original icon was not deterministic");
+            for (int y = 0; y < 192; y += 8) for (int x = 0; x < 192; x += 8) {
+                if (normal.getPixel(x, y) != Color.BLUE) throw new AssertionError("Icon added an unsolicited badge");
+            }
+            assertions++;
+        } finally {
+            normal.recycle(); repeated.recycle();
+        }
+        Intent settings = DesktopShortcuts.permissionSettings(host);
+        check(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS.equals(settings.getAction()),
+                "Permission guidance did not open app settings");
+        check(("package:" + host.getPackageName()).equals(settings.getDataString()),
+                "Permission guidance targeted a different app");
+        check(!DesktopShortcuts.recordPinConfirmation(host, new Intent(DesktopShortcuts.PINNED_ACTION)),
+                "Invalid pin callback was treated as success");
+        Intent picker = AppIcons.pickIntent();
+        check(Intent.ACTION_OPEN_DOCUMENT.equals(picker.getAction()) && "image/*".equals(picker.getType()),
+                "Custom icon did not use the system image picker");
+        check(picker.hasCategory(Intent.CATEGORY_OPENABLE), "Picker did not request an openable image");
+        status("unbadged icon rendering and own-app permission route passed");
     }
 
     private void installFixture() throws Exception {
@@ -144,6 +187,7 @@ public final class DesktopFeatureCheck extends Instrumentation {
         check("工作探针".equals(AppNames.snapshot(host).get(CloneNameStore.key(PROBE, first))), "Restore lost the first name");
         JSONObject legacy = new JSONObject(archive.toString());
         legacy.remove("appNames");
+        legacy.remove("appNumbered");
         AppNames.set(host, PROBE, first, "旧备份保留名称");
         BackupManager.importBackupJson(host, legacy.toString());
         check("旧备份保留名称".equals(AppNames.snapshot(host).get(CloneNameStore.key(PROBE, first))),
@@ -163,26 +207,38 @@ public final class DesktopFeatureCheck extends Instrumentation {
     }
 
     private void checkCancelledPin(int user) throws Exception {
-        check(DesktopShortcuts.requestPin(host, PROBE, user) == DesktopShortcuts.PinResult.REQUESTED,
-                "Cancelled pin request was not accepted");
+        press("工作探针", true);
+        tapAny(new String[]{"添加到手机桌面"}, false);
+        await(() -> hasNode("开启桌面快捷方式权限", false), "Permission settings entry was missing before pinning");
+        tapAny(new String[]{"请求添加"}, false);
         tapAny(new String[]{"Cancel", "取消"}, true);
+        await(() -> hasNode("尚未收到桌面确认", false), "Unconfirmed pin did not show permission/retry guidance");
+        await(() -> hasNode("开启桌面快捷方式权限", false), "Unconfirmed pin lost its settings entry");
         check(pinned(user) == null, "Cancelled request created a shortcut");
+        check(!DesktopShortcuts.wasPinConfirmed(host, PROBE, user), "Cancelled pin was reported as confirmed");
         check(shortcuts.getDynamicShortcuts().isEmpty(), "Pinning consumed the dynamic shortcut quota");
-        status("cancelled pin did not add an icon");
+        getUiAutomation().performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+        status("unconfirmed pin showed permission guidance without reporting success");
     }
 
     private void pin(int user, boolean fromHomeMenu) throws Exception {
         if (fromHomeMenu) {
             press("生活探针", true);
             tapAny(new String[]{"添加到手机桌面"}, false);
+            await(() -> hasNode("开启桌面快捷方式权限", false), "Shortcut permission guidance was missing");
+            await(() -> hasNode("桌面分身图标预览", true), "Numbered shortcut preview was missing");
+            tapAny(new String[]{"请求添加"}, false);
         } else {
             check(DesktopShortcuts.requestPin(host, PROBE, user) == DesktopShortcuts.PinResult.REQUESTED,
                     "Pin request was not accepted");
         }
         tapAny(new String[]{"Add", "Add automatically", "Add to home screen", "添加", "添加到主屏幕", "添加到桌面"}, true);
         await(() -> pinned(user) != null, "Launcher did not confirm the pinned shortcut");
+        await(() -> DesktopShortcuts.wasPinConfirmed(host, PROBE, user), "Pin success callback was not recorded");
         ShortcutInfo info = pinned(user);
         check(info.isEnabled(), "Pinned shortcut was disabled");
+        check(info.getShortLabel().toString().equals(user == first ? "工作探针" : "生活探针"),
+                "Shortcut displayed a clone number without opting in");
         Intent route = info.getIntent();
         check(route != null && route.getIntExtra(DesktopShortcuts.EXTRA_USER, -1) == user,
                 "Pinned shortcut has the wrong user");
@@ -193,6 +249,9 @@ public final class DesktopFeatureCheck extends Instrumentation {
     private void checkRenameUi() throws Exception {
         press("工作探针", true);
         tapAny(new String[]{"重命名"}, false);
+        AccessibilityNodeInfo number = waitNode("显示分身编号", false, false);
+        try { check(!number.isChecked(), "Numbering checkbox was enabled by default"); }
+        finally { number.recycle(); }
         setName("");
         tapAny(new String[]{"保存名称"}, false);
         check(hasNode("分身名称", true), "Invalid input dismissed the rename sheet");
@@ -207,6 +266,128 @@ public final class DesktopFeatureCheck extends Instrumentation {
         check(pinned(second).getShortLabel().toString().startsWith("生活探针"), "Rename changed the other clone");
         check(managedShortcutCount() == 2, "Rename duplicated a shortcut");
         status("rename UI validation and pinned-label update passed");
+    }
+
+    private void checkOptionalNumberingUi() throws Exception {
+        press("办公探针", true);
+        tapAny(new String[]{"重命名"}, false);
+        tapAny(new String[]{"显示分身编号"}, false);
+        tapAny(new String[]{"保存名称"}, false);
+        await(() -> AppNames.appearance(host).showsNumber(PROBE, first), "Checkbox choice was not saved");
+        await(() -> pinned(first).getShortLabel().toString().equals("办公探针 · 分身" + first),
+                "Opt-in number did not update the desktop label");
+        check(pinned(second).getShortLabel().toString().equals("生活探针"), "Numbering affected another clone");
+        JSONObject archive = new JSONObject(BackupManager.exportBackupJson(host));
+        check(archive.getJSONArray("appNumbered").length() == 1, "Backup lost the explicit numbering choice");
+        press("办公探针", true);
+        tapAny(new String[]{"重命名"}, false);
+        AccessibilityNodeInfo number = waitNode("显示分身编号", false, false);
+        try { check(number.isChecked(), "Saved checkbox choice was not displayed"); } finally { number.recycle(); }
+        tapAny(new String[]{"显示分身编号"}, false);
+        tapAny(new String[]{"保存名称"}, false);
+        await(() -> !AppNames.appearance(host).showsNumber(PROBE, first), "Numbering could not be turned off");
+        await(() -> pinned(first).getShortLabel().toString().equals("办公探针"), "Opt-out did not remove the number");
+        status("numbering is off by default and independently opt-in");
+    }
+
+    private void checkCustomIcon() throws Exception {
+        ColorDrawable original = new ColorDrawable(Color.BLUE);
+        Bitmap source = Bitmap.createBitmap(2048, 1024, Bitmap.Config.ARGB_8888);
+        source.eraseColor(Color.GREEN);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try { source.compress(Bitmap.CompressFormat.PNG, 100, output); } finally { source.recycle(); }
+        AppIcons.saveFromStream(host, PROBE, first, new ByteArrayInputStream(output.toByteArray()));
+        android.graphics.drawable.Drawable selected = AppIcons.load(host, PROBE, first, original);
+        check(selected instanceof android.graphics.drawable.BitmapDrawable, "Custom icon was not persisted");
+        Bitmap icon = ((android.graphics.drawable.BitmapDrawable) selected).getBitmap();
+        check(icon.getWidth() == 256 && icon.getHeight() == 256, "Custom image was not bounded and square");
+        check(icon.getPixel(128, 128) == Color.GREEN, "Saved icon lost its image");
+        check(AppIcons.load(host, PROBE, second, original) == original, "Custom icon affected another clone");
+        try {
+            AppIcons.saveFromStream(host, PROBE, first, new ByteArrayInputStream(new byte[]{1, 2, 3}));
+            throw new AssertionError("Invalid picture was accepted");
+        } catch (IOException | IllegalArgumentException expected) { assertions++; }
+        check(((android.graphics.drawable.BitmapDrawable) AppIcons.load(host, PROBE, first, original))
+                .getBitmap().getPixel(128, 128) == Color.GREEN, "Invalid picture erased the existing icon");
+        check(DesktopShortcuts.updateName(host, PROBE, first, "定位探针"), "Custom icon could not update the desktop");
+        foregroundHome();
+        press("办公探针", true);
+        tapAny(new String[]{"自定义图标"}, false);
+        await(() -> hasNode("选择图片", false), "Custom icon picture selector was missing");
+        await(() -> hasNode("恢复原应用图标", false), "Custom icon restore control was missing");
+        tapAny(new String[]{"恢复原应用图标"}, false);
+        await(() -> AppIcons.load(host, PROBE, first, original) == original, "Restore UI did not remove the custom icon");
+        status("custom images are isolated, bounded, validated, and restorable");
+    }
+
+    private void checkImagePickerUi() throws Exception {
+        // A shell-created synthetic file exercises DocumentsUI, not access to the user's media library.
+        String filename = "kongye-icon-check-" + SystemClock.uptimeMillis() + ".png";
+        String document = "/sdcard/Download/" + filename;
+        File fixture = new File(host.getExternalFilesDir(null), filename);
+        Bitmap source = Bitmap.createBitmap(512, 320, Bitmap.Config.ARGB_8888);
+        source.eraseColor(Color.MAGENTA);
+        try (FileOutputStream output = new FileOutputStream(fixture)) {
+            check(source.compress(Bitmap.CompressFormat.PNG, 100, output), "Could not write the synthetic picker fixture");
+        } finally { source.recycle(); }
+        // executeShellCommand does not parse shell quoting or compound statements.
+        shell("mkdir -p /sdcard/Download");
+        shell("cp " + fixture.getAbsolutePath() + " " + document);
+        check(shell("ls " + document).contains(filename), "Synthetic document was not copied into Downloads");
+        try {
+            foregroundHome();
+            press("办公探针", true);
+            tapAny(new String[]{"自定义图标"}, false);
+            tapAny(new String[]{"选择图片"}, false);
+            touch(waitNode("Show roots", true, false), false);
+            tapAny(new String[]{"Downloads", "下载"}, false);
+            SystemClock.sleep(300);
+            AccessibilityNodeInfo listView = find("List view", true, false);
+            if (listView != null) touch(listView, false);
+            AccessibilityNodeInfo image = null;
+            for (int i = 0; i < 100 && image == null; i++) {
+                image = find(filename, false, false);
+                if (image == null) image = find(filename, true, false);
+                if (image == null) SystemClock.sleep(100);
+            }
+            if (image == null) screenshot("picker-before-cleanup.png");
+            check(image != null, "System picker did not show the synthetic image");
+            touch(image, false);
+            await(() -> customIconColor() == Color.MAGENTA, "System image selection did not update the clone icon");
+            check(host.checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED, "Picker required broad photo permission");
+        } finally {
+            shell("rm " + document);
+            fixture.delete();
+        }
+        check(customIconColor() == Color.MAGENTA, "Removing the selected source erased the copied icon");
+        foregroundHome();
+        press("办公探针", true);
+        tapAny(new String[]{"自定义图标"}, false);
+        tapAny(new String[]{"选择图片"}, false);
+        AccessibilityNodeInfo roots = waitNode("Show roots", true, false);
+        roots.recycle();
+        getUiAutomation().performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+        await(() -> hasNode("办公探针", false), "Cancelled picker did not return to the app");
+        check(customIconColor() == Color.MAGENTA, "Cancelling selection modified the current icon");
+        status("system picker saved a private icon without broad photo permission; cancellation preserved it");
+    }
+
+    private String shell(String command) throws Exception {
+        try (android.os.ParcelFileDescriptor descriptor = getUiAutomation().executeShellCommand(command);
+             FileInputStream input = new FileInputStream(descriptor.getFileDescriptor())) {
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            byte[] buffer = new byte[1024];
+            int read;
+            while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+            return output.toString("UTF-8");
+        }
+    }
+
+    private int customIconColor() {
+        android.graphics.drawable.Drawable icon = AppIcons.load(host, PROBE, first, null);
+        return icon instanceof android.graphics.drawable.BitmapDrawable
+                ? ((android.graphics.drawable.BitmapDrawable) icon).getBitmap().getPixel(128, 128) : Color.TRANSPARENT;
     }
 
     private void checkThemeChange() throws Exception {

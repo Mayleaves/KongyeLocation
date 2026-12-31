@@ -228,7 +228,7 @@ public final class UnreadBadgeHelper {
             }
             int totalUnread = 0;
             List<String> lines = new ArrayList<>();
-            Map<String, String> names = AppNames.snapshot(context);
+            CloneNameStore.Snapshot names = AppNames.appearance(context);
             for (Map.Entry<String, Integer> entry : fallback.entrySet()) {
                 totalUnread += entry.getValue();
                 String key = entry.getKey();
@@ -283,8 +283,8 @@ public final class UnreadBadgeHelper {
         }
     }
 
-    private static String appLabel(Context context, Map<String, String> names, String pkg, int userId) {
-        return CloneNameStore.displayName(names, pkg, userId, originalAppLabel(context, pkg, userId));
+    private static String appLabel(Context context, CloneNameStore.Snapshot names, String pkg, int userId) {
+        return names.displayName(pkg, userId, originalAppLabel(context, pkg, userId));
     }
 
     private static String originalAppLabel(Context context, String pkg, int userId) {
@@ -303,7 +303,7 @@ public final class UnreadBadgeHelper {
 
     private static void syncGuestNotificationLabels(Context context, Map<String, Integer> counts) {
         if (counts == null || counts.isEmpty()) return;
-        Map<String, String> names = AppNames.snapshot(context);
+        CloneNameStore.Snapshot names = AppNames.appearance(context);
         try {
             NotificationManager nm = context.getSystemService(NotificationManager.class);
             if (nm == null) return;

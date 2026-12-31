@@ -34,7 +34,6 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 import io.virtualapp.R;
 import io.virtualapp.abs.ui.VActivity;
@@ -76,7 +75,7 @@ public class AppManageActivity extends VActivity {
     private void loadApp() {
 
         List<AppManageInfo> ret = new ArrayList<>();
-        Map<String, String> names = AppNames.snapshot(getApplicationContext());
+        CloneNameStore.Snapshot names = AppNames.appearance(getApplicationContext());
         List<InstalledAppInfo> installedApps = VirtualCore.get().getInstalledApps(0);
         PackageManager packageManager = getPackageManager();
         for (InstalledAppInfo installedApp : installedApps) {
@@ -85,7 +84,7 @@ public class AppManageActivity extends VActivity {
                 AppManageInfo info = new AppManageInfo();
                 info.userId = installedUser;
                 ApplicationInfo applicationInfo = installedApp.getApplicationInfo(installedUser);
-                info.name = CloneNameStore.label(names, installedApp.packageName, installedUser,
+                info.name = names.displayName(installedApp.packageName, installedUser,
                         applicationInfo.loadLabel(packageManager).toString());
 //                info.icon = applicationInfo.loadIcon(packageManager);  //Use Glide to load icon async
                 info.pkgName = installedApp.packageName;
@@ -300,11 +299,7 @@ public class AppManageActivity extends VActivity {
         String path;
 
         CharSequence getName() {
-            if (userId == 0) {
-                return name;
-            } else {
-                return name + " · 分身" + userId;
-            }
+            return name;
         }
     }
 

@@ -140,10 +140,11 @@ public class LoadingActivity extends VActivity {
         AppLocationStore.LocationConfig global = AppLocationStore.getGlobalConfig(context);
         String displayName = AppNames.displayName(context, packageName, userToLaunch,
                 !TextUtils.isEmpty(model.name) ? model.name : packageName);
+        android.graphics.drawable.Drawable icon = AppIcons.load(context, packageName, userToLaunch, model.icon);
         runOnUiThread(() -> whenResumed(() -> {
             appName = displayName;
             ((TextView) findViewById(R.id.app_name)).setText("正在打开 " + appName);
-            ((ImageView) findViewById(R.id.app_icon)).setImageDrawable(model.icon);
+            ((ImageView) findViewById(R.id.app_icon)).setImageDrawable(icon);
             TextView badge = (TextView) findViewById(R.id.loading_loc_badge);
             if (config.isVirtualActive(global)) {
                 badge.setText("虚拟位置 · " + config.displayLabel(global));

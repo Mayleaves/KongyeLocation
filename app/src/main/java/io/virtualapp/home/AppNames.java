@@ -7,6 +7,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Set;
 
 /** Use a host context: guest processes must read the host's names, not guest data. */
 public final class AppNames {
@@ -21,13 +22,17 @@ public final class AppNames {
         return new CloneNameStore(new File(files, FILE_NAME));
     }
 
-    public static Map<String, String> snapshot(Context host) {
+    public static CloneNameStore.Snapshot appearance(Context host) {
         try {
-            return store(host).readAll();
+            return store(host).readSnapshot();
         } catch (IOException | RuntimeException error) {
             Log.w(TAG, "Unable to read app names", error);
-            return Collections.emptyMap();
+            return new CloneNameStore.Snapshot(Collections.emptyMap(), Collections.emptySet());
         }
+    }
+
+    public static Map<String, String> snapshot(Context host) {
+        return appearance(host).names;
     }
 
     public static String label(Context host, String packageName, int userId, String originalName) {
@@ -35,11 +40,16 @@ public final class AppNames {
     }
 
     public static String displayName(Context host, String packageName, int userId, String originalName) {
-        return CloneNameStore.displayName(snapshot(host), packageName, userId, originalName);
+        return appearance(host).displayName(packageName, userId, originalName);
     }
 
     public static void set(Context host, String packageName, int userId, String name) throws IOException {
         store(host).set(packageName, userId, name);
+    }
+
+    public static void setDisplay(Context host, String packageName, int userId, String name,
+                                  boolean showNumber) throws IOException {
+        store(host).setDisplay(packageName, userId, name, showNumber);
     }
 
     public static void remove(Context host, String packageName, int userId) throws IOException {
@@ -48,5 +58,9 @@ public final class AppNames {
 
     public static void restore(Context host, Map<String, String> names) throws IOException {
         store(host).replaceAll(names);
+    }
+
+    public static void restore(Context host, Map<String, String> names, Set<String> numbered) throws IOException {
+        store(host).replaceAll(names, numbered);
     }
 }
