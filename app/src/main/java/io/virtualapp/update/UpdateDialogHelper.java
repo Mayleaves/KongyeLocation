@@ -33,6 +33,7 @@ import io.virtualapp.BuildConfig;
 import io.virtualapp.ui.KIconView;
 import io.virtualapp.ui.KSheet;
 import io.virtualapp.ui.UiKit;
+import io.virtualapp.ui.UiTransitions;
 
 /**
  * Center-card Check-Update Dialog (with in-dialog local APK download progress bar)
@@ -121,6 +122,9 @@ public final class UpdateDialogHelper {
         titleView.setTextSize(17f);
         titleView.setTypeface(null, Typeface.BOLD);
         titleView.setTextColor(ink);
+        titleView.setMinLines(2);
+        titleView.setMaxLines(2);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
         titleCol.addView(titleView);
 
         final TextView subtitleView = new TextView(activity);
@@ -136,6 +140,10 @@ public final class UpdateDialogHelper {
         final TextView statusPill = new TextView(activity);
         statusPill.setText("检查中");
         statusPill.setTextSize(11f);
+        statusPill.setGravity(Gravity.CENTER);
+        statusPill.setSingleLine(true);
+        statusPill.setMinWidth(dp(activity, 68));
+        statusPill.setMaxWidth(dp(activity, 68));
         statusPill.setTypeface(null, Typeface.BOLD);
         statusPill.setTextColor(UiKit.ROSE_DARK);
         statusPill.setPadding(dp(activity, 9), dp(activity, 4), dp(activity, 9), dp(activity, 4));
@@ -203,11 +211,18 @@ public final class UpdateDialogHelper {
         progressLeft.setText("准备下载…");
         progressLeft.setTextSize(12f);
         progressLeft.setTextColor(subInk);
+        progressLeft.setSingleLine(true);
+        progressLeft.setEllipsize(TextUtils.TruncateAt.END);
         progressMeta.addView(progressLeft, new LinearLayout.LayoutParams(0, -2, 1f));
 
         final TextView progressRight = new TextView(activity);
         progressRight.setText("0%");
         progressRight.setTextSize(12f);
+        progressRight.setSingleLine(true);
+        progressRight.setMinWidth(dp(activity, 105));
+        progressRight.setMaxWidth(dp(activity, 105));
+        progressRight.setGravity(Gravity.END);
+        progressRight.setEllipsize(TextUtils.TruncateAt.END);
         progressRight.setTypeface(null, Typeface.BOLD);
         progressRight.setTextColor(UiKit.ROSE_DARK);
         progressMeta.addView(progressRight);
@@ -251,7 +266,7 @@ public final class UpdateDialogHelper {
         primaryBtn.setGravity(Gravity.CENTER);
         primaryBtn.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12));
         primaryBtn.setBackground(UiKit.squircle(UiKit.ROSE, dp(activity, 14)));
-        primaryBtn.setVisibility(View.GONE);
+        primaryBtn.setVisibility(View.INVISIBLE);
         btnRow.addView(primaryBtn, new LinearLayout.LayoutParams(0, -2, 1.35f));
 
         card.addView(btnRow, brLp);
@@ -274,6 +289,7 @@ public final class UpdateDialogHelper {
         final AppUpdateManager.CheckHandle[] activeCheck = new AppUpdateManager.CheckHandle[1];
         final boolean[] resultDelivered = new boolean[1];
         dialog.setOnDismissListener(d -> {
+            UiTransitions.end(overlay);
             if (activeCheck[0] != null) activeCheck[0].cancel();
             if (activeDownload[0] != null) activeDownload[0].cancel();
             WeakReference<Dialog> reference = OPEN_DIALOGS.get(activity);
@@ -331,6 +347,7 @@ public final class UpdateDialogHelper {
                 AppUpdateManager.openUrl(activity, rel.htmlUrl);
                 return;
             }
+            UiTransitions.begin(overlay);
             isDownloading[0] = true;
             dialog.setCancelable(false);
             progressSection.setVisibility(View.VISIBLE);
@@ -341,7 +358,7 @@ public final class UpdateDialogHelper {
             barFill.setLayoutParams(zeroLp);
 
             statusPill.setText("下载中");
-            primaryBtn.setVisibility(View.GONE);
+            primaryBtn.setVisibility(View.INVISIBLE);
             secondaryBtn.setText("取消下载");
 
             activeDownload[0] = AppUpdateManager.downloadApk(activity, rel, new AppUpdateManager.DownloadListener() {
@@ -371,6 +388,7 @@ public final class UpdateDialogHelper {
                     dialog.setCancelable(true);
                     completedApk[0] = apkFile;
                     if (!dialog.isShowing()) return;
+                    UiTransitions.begin(overlay);
                     statusPill.setText("已就绪");
                     statusPill.setTextColor(dark ? 0xFF8CD4C4 : 0xFF1F9A7E);
                     statusPill.setBackground(UiKit.squircle(dark ? 0xFF1F2B2D : 0xFFE9F8F4, dp(activity, 9)));
@@ -398,6 +416,7 @@ public final class UpdateDialogHelper {
                     isDownloading[0] = false;
                     dialog.setCancelable(true);
                     if (!dialog.isShowing()) return;
+                    UiTransitions.begin(overlay);
                     statusPill.setText("下载失败");
                     progressLeft.setText(errorMessage);
                     progressRight.setText("失败");
@@ -414,6 +433,7 @@ public final class UpdateDialogHelper {
                     isDownloading[0] = false;
                     dialog.setCancelable(true);
                     if (!dialog.isShowing()) return;
+                    UiTransitions.begin(overlay);
                     statusPill.setText("已取消");
                     progressSection.setVisibility(View.GONE);
                     secondaryBtn.setText("暂不更新");
@@ -431,6 +451,7 @@ public final class UpdateDialogHelper {
         };
         final AppUpdateManager.CheckCallback bindResult = (latest, errorMessage) -> {
             if (!dialog.isShowing() || activity.isFinishing() || activity.isDestroyed()) return;
+            UiTransitions.begin(overlay);
             resultDelivered[0] = true;
             if (callback != null) callback.onResult(latest, errorMessage);
             loadingRow.setVisibility(View.GONE);

@@ -44,6 +44,9 @@ import io.virtualapp.location.LocationPickerActivity;
 import io.virtualapp.ui.KIconView;
 import io.virtualapp.ui.KSheet;
 import io.virtualapp.ui.UiKit;
+import io.virtualapp.ui.ThemeTransition;
+import io.virtualapp.ui.UiTransitions;
+import io.virtualapp.ui.PermissionPanel;
 import io.virtualapp.ui.UsageGuideSheet;
 import io.virtualapp.update.AppUpdateManager;
 import io.virtualapp.update.UpdateDialogHelper;
@@ -81,13 +84,23 @@ public final class KongyeSettingsActivity extends Activity {
     private boolean checkingUpdates;
     private String updateStatus;
     private KSheet keepAliveSheet;
+    private ScrollView settingsScroll;
+    private boolean renderedDark;
+    private final ThemeTransition themeTransition = new ThemeTransition(this);
+    private final PermissionPanel permissionPanel = new PermissionPanel(this);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        buildSettings();
+    }
+
+    private void buildSettings() {
         UiKit.syncTheme(this);
         UiKit.applySystemBars(this, false);
         final boolean dark = UiKit.isDark();
+        renderedDark = dark;
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(UiKit.BG));
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -125,6 +138,7 @@ public final class KongyeSettingsActivity extends Activity {
 
         // 2. Scrollable Minimalist Grouped Settings
         ScrollView scroll = new ScrollView(this);
+        settingsScroll = scroll;
         scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
@@ -192,6 +206,8 @@ public final class KongyeSettingsActivity extends Activity {
         // Section 3: 通知与运行
         addSectionHeader(body, "通知与运行", true);
         LinearLayout runtimeGroup = createGroupContainer(dark);
+        addGroupRow(runtimeGroup, KIconView.Type.SHIELD, "权限检测与设置", "状态 / 用途 / 去开启", true,
+                permissionPanel::show);
         mediaPermissionValueView = addGroupRow(runtimeGroup, KIconView.Type.FOLDER, "照片和视频",
                 "检查中", true, this::showMediaPermissions);
         notifyValueView = addGroupRow(runtimeGroup, KIconView.Type.BELL, "消息通知与红点",
@@ -314,7 +330,7 @@ public final class KongyeSettingsActivity extends Activity {
 
         UiKit.bindPressScale(seg, 0.96f, () -> {
             if (UiKit.getThemeMode(this) != mode) {
-                applyThemeChoice(mode);
+                applyThemeChoice(mode, seg);
             }
         }, null);
         track.addView(seg, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -415,7 +431,10 @@ public final class KongyeSettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        UiKit.syncTheme(this);
+        if (renderedDark != UiKit.isDark()) buildSettings();
         refreshValues();
+        permissionPanel.refresh();
     }
 
     @Override
@@ -423,10 +442,12 @@ public final class KongyeSettingsActivity extends Activity {
         super.onWindowFocusChanged(hasFocus);
         // Some system confirmation dialogs only return window focus.
         if (hasFocus && batteryValueView != null) refreshBatteryStatus();
+        if (hasFocus) permissionPanel.refresh();
     }
 
     @Override
     protected void onPause() {
+        themeTransition.finish();
         mainHandler.removeCallbacks(batteryRecheck);
         super.onPause();
     }
@@ -491,6 +512,10 @@ public final class KongyeSettingsActivity extends Activity {
 
     private void refreshUpdateCard() {
         if (updateValueView == null) return;
+        if (updateValueView.getParent() instanceof ViewGroup) {
+            ViewGroup row = (ViewGroup) updateValueView.getParent();
+            if (row.getParent() instanceof ViewGroup) UiTransitions.begin((ViewGroup) row.getParent());
+        }
         if (checkingUpdates || updateStatus != null) {
             updateValueView.setText(checkingUpdates ? "检查中…" : updateStatus);
             updateValueView.setTextSize(12f);
@@ -544,11 +569,17 @@ public final class KongyeSettingsActivity extends Activity {
         sheet.show();
     }
 
-    private void applyThemeChoice(int mode) {
-        UiKit.setThemeMode(this, mode);
-        setResult(RESULT_OK);
-        recreate();
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+    private void applyThemeChoice(int mode) { applyThemeChoice(mode, null); }
+
+    private void applyThemeChoice(int mode, View origin) {
+        if (themeTransition.isRunning()) return;
+        int scrollY = settingsScroll == null ? 0 : settingsScroll.getScrollY();
+        themeTransition.change(origin, () -> {
+            UiKit.setThemeMode(this, mode);
+            setResult(RESULT_OK);
+            buildSettings();
+            settingsScroll.post(() -> settingsScroll.scrollTo(0, scrollY));
+        });
     }
 
     private void showLocalBackupSheet() {
@@ -1035,9 +1066,10 @@ public final class KongyeSettingsActivity extends Activity {
         keepAliveSheet = sheet;
         sheet.setOnDismissListener(() -> { if (keepAliveSheet == sheet) keepAliveSheet = null; });
         TextView explanation = new TextView(this);
-        explanation.setText("1. 系统设置：允许后台运行，按手机系统提供的选项设置自启动或锁定最近任务。低内存、崩溃或强行停止仍会结束进程。\n\n"
-                + "2. 恢复已有任务：如果进程仍在，正确返回原页面比重新启动更合适。要确认是否存在问题，需要切换前后的进程与任务记录；本次不改底层任务管理。\n\n"
-                + "3. 可选前台服务：需要常驻通知并适配系统限制，会增加耗电，也不能保证所有分身一直存活。当前未启用此方案。\n\n"
+        explanation.setText("1. 系统后台设置：按需允许后台运行或自启动。电池优化豁免可以减少限制，但低内存、崩溃或强行停止仍会结束进程。\n\n"
+                + "2. 最近任务锁定：用导航栏的最近任务按钮，或手势打开最近任务，找到空叶定位或分身卡片。部分系统可长按卡片、点卡片菜单或下拉卡片，选择锁形图标或「锁定」。它通常防止一键清理，不能保证系统永不回收；没有这项入口时不需要操作。\n\n"
+                + "3. 恢复已有任务：如果进程仍在，正确返回原页面比重新启动更合适。要确认是否存在问题，需要切换前后的进程与任务记录；本次不改底层任务管理。\n\n"
+                + "4. 可选前台服务：需要常驻通知并适配系统限制，会增加耗电，也不能保证所有分身一直存活。当前未启用此方案。\n\n"
                 + "本次没有自动重拉分身、隐藏常驻通知或强制保活，不会改变账号、定位和现有分身行为。");
         explanation.setTextSize(14f);
         explanation.setTextColor(UiKit.INK);
@@ -1264,6 +1296,8 @@ public final class KongyeSettingsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        themeTransition.finish();
+        permissionPanel.dismiss();
         UpdateDialogHelper.dismissFor(this);
         updateDialog = null;
         if (keepAliveSheet != null) keepAliveSheet.dismiss();

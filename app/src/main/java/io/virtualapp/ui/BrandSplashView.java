@@ -79,7 +79,7 @@ public final class BrandSplashView extends View {
         this.wordmarkRenderer = new KongyeWordmarkView(context);
         this.onFinished = onFinished;
         paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        setBackgroundColor(UiKit.isDark() ? 0xFF0B0E1A : 0xFFFFFFFF);
+        setBackgroundColor(UiKit.BG);
         setClickable(true);
         setContentDescription("空叶定位时空任意门启动画面");
         setOnClickListener(v -> {

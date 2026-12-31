@@ -31,8 +31,13 @@ public final class StartupUpdateFeatureCheck extends Instrumentation {
     private int assertions;
     private Activity owner;
     private Dialog dialog;
+    private Bundle arguments;
 
-    @Override public void onCreate(Bundle arguments) { super.onCreate(arguments); start(); }
+    @Override public void onCreate(Bundle arguments) {
+        super.onCreate(arguments);
+        this.arguments = arguments;
+        start();
+    }
 
     @Override public void onStart() {
         Bundle result = new Bundle();
@@ -45,11 +50,28 @@ public final class StartupUpdateFeatureCheck extends Instrumentation {
             host.getSharedPreferences("kongye_update_prefs", Context.MODE_PRIVATE).edit()
                     .putLong("last_attempt_ms", System.currentTimeMillis())
                     .putString("announcement_version", BuildConfig.VERSION_NAME).apply();
+            if (arguments != null && arguments.containsKey("launchTheme")) {
+                int mode = "light".equals(arguments.getString("launchTheme")) ? UiKit.MODE_LIGHT : UiKit.MODE_DARK;
+                runOnMainSync(() -> UiKit.setThemeMode(host, mode));
+                boolean splash = "true".equals(arguments.getString("launchSplash"));
+                UiKit.setSplashEnabled(host, splash);
+                // Instrumentation finish may stop the process immediately; persist the recording fixture first.
+                check(host.getSharedPreferences(UiKit.UI_PREFS, Context.MODE_PRIVATE).edit()
+                        .putInt(UiKit.KEY_THEME_MODE, mode).putBoolean(UiKit.KEY_SPLASH_ENABLED, splash).commit(),
+                        "Recording setup did not persist its appearance preferences");
+                result.putString("stream", "PASS disposable launch-frame setup\n");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             splashSettingsAndTiming();
             backup();
             parsing();
+            smoothDialogResize();
             updateStatesAndCancellation();
             deadlineAndActiveCallCancellation();
+            themeAndPermissionDetails();
+            menuEdgesAndShortcutWarning();
+            launchWindowThemes();
             announcements();
             offlineCheck();
             result.putString("stream", "\nPASS StartupUpdateFeatureCheck: " + assertions + " assertions\n");
@@ -135,6 +157,56 @@ public final class StartupUpdateFeatureCheck extends Instrumentation {
         status("valid release, draft, prerelease and malformed-response decisions passed");
     }
 
+    private void smoothDialogResize() throws Exception {
+        owner = open(KongyeSettingsActivity.class);
+        AppUpdateManager.CheckHandle[] check = new AppUpdateManager.CheckHandle[1];
+        runOnMainSync(() -> dialog = UpdateDialogHelper.showDialog(owner, null, null, false,
+                (context, callback) -> check[0] = new AppUpdateManager.CheckHandle(callback)));
+        waitForIdleSync();
+        SystemClock.sleep(300);
+        java.util.List<Integer> heights = new java.util.ArrayList<>();
+        java.util.concurrent.CountDownLatch sampled = new java.util.concurrent.CountDownLatch(1);
+        android.view.View[] card = new android.view.View[1];
+        runOnMainSync(() -> {
+            card[0] = findView(dialog.getWindow().getDecorView(), "更新说明，可上下滑动").getParent() instanceof android.view.View
+                    ? (android.view.View) findView(dialog.getWindow().getDecorView(), "更新说明，可上下滑动").getParent() : null;
+            heights.add(card[0].getHeight());
+            long started = SystemClock.uptimeMillis();
+            card[0].postOnAnimation(new Runnable() {
+                @Override public void run() {
+                    heights.add(card[0].getHeight());
+                    if (SystemClock.uptimeMillis() - started < 700) card[0].postOnAnimation(this);
+                    else sampled.countDown();
+                }
+            });
+        });
+        StringBuilder longNote = new StringBuilder();
+        for (int i = 0; i < 12; i++) longNote.append("版本更新说明：这是用来检查弹窗布局过渡的测试文字。\n");
+        check[0].complete(info("99.0.0", longNote.toString(), true), null);
+        check(sampled.await(3, java.util.concurrent.TimeUnit.SECONDS), "Dialog geometry sampling did not finish");
+        int before = heights.get(0), after = heights.get(heights.size() - 1);
+        java.util.Set<Integer> intermediate = new java.util.HashSet<>();
+        for (int height : heights) if (height > Math.min(before, after) + 1 && height < Math.max(before, after) - 1) intermediate.add(height);
+        check(Math.abs(after - before) > 20, "Resize fixture did not change dialog height");
+        check(intermediate.size() >= 3, "Update dialog jumped from " + before + " to " + after
+                + " without intermediate frames: " + heights);
+        runOnMainSync(() -> dialog.dismiss());
+        closeOwner();
+        status("update dialog resize produced " + intermediate.size() + " intermediate frame heights");
+    }
+
+    private android.view.View findView(android.view.View view, String description) {
+        if (description.contentEquals(view.getContentDescription() == null ? "" : view.getContentDescription())) return view;
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                android.view.View found = findView(group.getChildAt(i), description);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
     private void updateStatesAndCancellation() throws Exception {
         owner = open(KongyeSettingsActivity.class);
         AtomicInteger callbacks = new AtomicInteger();
@@ -211,6 +283,195 @@ public final class StartupUpdateFeatureCheck extends Instrumentation {
         status("deadline cancels the active call and ignores late completion; no fixture request was executed");
     }
 
+    private void themeAndPermissionDetails() throws Exception {
+        click("暗色");
+        await(() -> owner.getWindow().getDecorView().findViewWithTag(io.virtualapp.ui.ThemeTransition.OVERLAY_TAG) != null,
+                "Theme switch did not draw an old-frame reveal overlay");
+        check(!owner.isDestroyed(), "Theme switch recreated its Activity");
+        screenshot("theme-reveal-dark.png");
+        await(() -> owner.getWindow().getDecorView().findViewWithTag(io.virtualapp.ui.ThemeTransition.OVERLAY_TAG) == null,
+                "Theme reveal retained its drawing layer");
+        check(UiKit.getThemeMode(host) == UiKit.MODE_DARK, "Theme preference did not commit");
+        click("亮色");
+        await(() -> owner.getWindow().getDecorView().findViewWithTag(io.virtualapp.ui.ThemeTransition.OVERLAY_TAG) != null,
+                "Reverse theme switch had no reveal");
+        await(() -> owner.getWindow().getDecorView().findViewWithTag(io.virtualapp.ui.ThemeTransition.OVERLAY_TAG) == null,
+                "Reverse theme reveal did not finish");
+        check(!owner.isDestroyed() && UiKit.getThemeMode(host) == UiKit.MODE_LIGHT, "Reverse switch changed Activity identity");
+        try {
+            getUiAutomation().setAnimationScale(0f);
+            await(() -> !android.animation.ValueAnimator.areAnimatorsEnabled(), "System reduced-motion state did not apply");
+            click("暗色");
+            waitForIdleSync();
+            check(owner.getWindow().getDecorView().findViewWithTag(io.virtualapp.ui.ThemeTransition.OVERLAY_TAG) == null,
+                    "Disabled system animations still allocated a reveal layer");
+            check(UiKit.getThemeMode(host) == UiKit.MODE_DARK, "Reduced-motion switch did not save the theme");
+        } finally { getUiAutomation().setAnimationScale(1f); }
+        await(() -> android.animation.ValueAnimator.areAnimatorsEnabled(), "System animations did not restore");
+        scrollTo("权限检测与设置");
+        click("权限检测与设置");
+        await(() -> has("定位", false), "Permission details were not visible");
+        check(io.virtualapp.ui.PermissionPanel.status(host, io.virtualapp.ui.PermissionPanel.Kind.SHORTCUTS)
+                == io.virtualapp.ui.PermissionPanel.Access.UNKNOWN, "Launcher support was confused with OEM permission grant");
+        for (io.virtualapp.ui.PermissionPanel.Kind kind : io.virtualapp.ui.PermissionPanel.Kind.values()) {
+            Intent route = io.virtualapp.ui.PermissionPanel.settingsIntent(host, kind);
+            if (kind != io.virtualapp.ui.PermissionPanel.Kind.BATTERY && kind != io.virtualapp.ui.PermissionPanel.Kind.NOTIFICATIONS) {
+                check(("package:" + host.getPackageName()).equals(route.getDataString()), "Permission route targeted another app");
+            }
+        }
+        AccessibilityNodeInfo settings = waitNode("定位 · 去系统设置", true);
+        try { check(settings.performAction(AccessibilityNodeInfo.ACTION_CLICK), "Permission settings button was not clickable"); }
+        finally { settings.recycle(); }
+        await(() -> activePackage().contains("settings"), "Permission control did not open system settings");
+        getUiAutomation().performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+        await(() -> has("权限检测与设置", false), "Permission panel did not survive return from system settings");
+        getUiAutomation().grantRuntimePermission(host.getPackageName(), android.Manifest.permission.ACCESS_COARSE_LOCATION);
+        getUiAutomation().grantRuntimePermission(host.getPackageName(), android.Manifest.permission.ACCESS_FINE_LOCATION);
+        check(io.virtualapp.ui.PermissionPanel.status(host, io.virtualapp.ui.PermissionPanel.Kind.LOCATION)
+                == io.virtualapp.ui.PermissionPanel.Access.ALLOWED, "Permission status did not read the real changed grant");
+        getUiAutomation().performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+        scrollTo("保活说明");
+        click("保活说明");
+        await(() -> findContains("最近任务锁定"), "Keep-alive explanation omitted the recent-task lock");
+        check(findContains("长按卡片") && findContains("不能保证系统永不回收"), "Recent-task locking lacked instructions or limits");
+        getUiAutomation().performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+        status("same-Activity theme reveal, reduced motion, actual permission routes and recent-task lock guidance passed");
+    }
+
+    private String activePackage() {
+        AccessibilityNodeInfo root = getUiAutomation().getRootInActiveWindow();
+        if (root == null) return "";
+        try { return root.getPackageName() == null ? "" : root.getPackageName().toString(); }
+        finally { root.recycle(); }
+    }
+
+    private void menuEdgesAndShortcutWarning() throws Exception {
+        closeOwner();
+        String probe = "com.kongye.sandboxprobe";
+        File apk = new File(host.getCacheDir(), "menu-check-probe.apk");
+        try (java.io.InputStream input = host.getAssets().open("probe.apk"); FileOutputStream output = new FileOutputStream(apk)) {
+            byte[] buffer = new byte[8192]; int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+        }
+        com.lody.virtual.remote.InstallResult installed = com.lody.virtual.client.core.VirtualCore.get()
+                .installPackage(apk.getAbsolutePath(), com.lody.virtual.client.core.InstallStrategy.SKIP_DEX_OPT);
+        check(installed.isSuccess, "Could not prepare the menu fixture");
+        io.virtualapp.home.AppNames.set(host, probe, 0, "菜单测试");
+        Intent home = new Intent(host, SandboxActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("show_probe", true).putExtra("skip_splash", true);
+        owner = startActivitySync(home);
+        await(() -> has("菜单测试", false), "Menu fixture card was not visible");
+        AccessibilityNodeInfo themeControl = waitNode("切换为亮色模式", true);
+        try { check(themeControl.performAction(AccessibilityNodeInfo.ACTION_CLICK), "Home theme control was not clickable"); }
+        finally { themeControl.recycle(); }
+        await(() -> owner.getWindow().getDecorView().findViewWithTag(io.virtualapp.ui.ThemeTransition.OVERLAY_TAG) != null,
+                "Home theme switch did not reveal the new palette");
+        await(() -> owner.getWindow().getDecorView().findViewWithTag(io.virtualapp.ui.ThemeTransition.OVERLAY_TAG) == null,
+                "Home theme layer did not finish");
+        check(!owner.isDestroyed() && UiKit.getThemeMode(host) == UiKit.MODE_LIGHT, "Home theme switch recreated the Activity");
+        android.view.View more = owner.getWindow().getDecorView().findViewWithTag("app-more:" + probe + ":0");
+        check(more != null, "App card has no distinct action view");
+        float density = host.getResources().getDisplayMetrics().density;
+        check(more.getWidth() >= 48 * density && more.getHeight() >= 48 * density, "More-actions target is below 48dp");
+        check(more.getBackground() != null && more.getForeground() instanceof android.graphics.drawable.RippleDrawable,
+                "More-actions bounds or press feedback are not visible");
+        for (boolean right : new boolean[]{false, true}) {
+            await(() -> owner.hasWindowFocus() && activePackage().equals(host.getPackageName()),
+                    "Home had not regained input focus after closing the menu");
+            waitForIdleSync();
+            more = owner.getWindow().getDecorView().findViewWithTag("app-more:" + probe + ":0");
+            check(more != null && more.isAttachedToWindow(), "Fresh card action was not attached");
+            int[] location = new int[2]; more.getLocationOnScreen(location);
+            float x = right ? location[0] + more.getWidth() - 3 : location[0] + 3;
+            float y = location[1] + more.getHeight() / 2f;
+            long time = SystemClock.uptimeMillis();
+            injectTouch(time, time, android.view.MotionEvent.ACTION_DOWN, x, y);
+            SystemClock.sleep(70);
+            // Scroll containers may defer isPressed; the explicit scale/alpha feedback starts on DOWN.
+            check(more.isPressed() || more.getAlpha() < 0.99f || more.getScaleX() < 0.99f,
+                    "Action-area edge did not receive visible press feedback");
+            injectTouch(time, SystemClock.uptimeMillis(), android.view.MotionEvent.ACTION_UP, x, y);
+            await(() -> has("重命名", false), "Touching the action edge launched the app instead of its menu");
+            check(!com.lody.virtual.client.core.VirtualCore.get().isAppRunning(probe, 0), "Menu edge started a guest process");
+            if (!right) getUiAutomation().performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+        }
+        click("添加到手机桌面");
+        click("请求添加");
+        AccessibilityNodeInfo cancel = find("CANCEL", false, false);
+        if (cancel == null) cancel = waitNode("CANCEL", false);
+        try { check(cancel.performAction(AccessibilityNodeInfo.ACTION_CLICK), "Launcher cancel button failed"); }
+        finally { cancel.recycle(); }
+        await(() -> has("尚未收到桌面确认", false), "Unconfirmed shortcut did not show feedback");
+        await(() -> has("去设置开启权限", false), "Unconfirmed shortcut has no prominent settings action");
+        java.lang.reflect.Field sheetField = SandboxActivity.class.getDeclaredField("shortcutSheet");
+        sheetField.setAccessible(true);
+        io.virtualapp.ui.KSheet sheet = (io.virtualapp.ui.KSheet) sheetField.get(owner);
+        android.widget.TextView warning = findText(sheet.getBody(), "添加尚未完成，请先检查桌面快捷方式权限");
+        check(warning != null && warning.getCurrentTextColor() == UiKit.warningText(), "Unconfirmed feedback was not highlighted in red");
+        android.view.View sheetRoot = sheet.getBody();
+        while (sheetRoot.getParent() instanceof android.view.View) sheetRoot = (android.view.View) sheetRoot.getParent();
+        android.widget.TextView primary = findText(sheetRoot, "去设置开启权限");
+        android.graphics.Rect visible = new android.graphics.Rect();
+        await(() -> primary != null && primary.getGlobalVisibleRect(visible) && visible.height() == primary.getHeight(),
+                "The primary settings action stayed clipped after the sheet entered");
+        screenshot("shortcut-warning-action.png");
+        click("去设置开启权限");
+        await(() -> activePackage().contains("settings"), "Prominent shortcut action did not open permission settings");
+        getUiAutomation().performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+        await(() -> activePackage().equals(host.getPackageName()), "Shortcut settings had not returned to the app");
+        closeOwner();
+        owner = open(KongyeSettingsActivity.class);
+        await(() -> owner.hasWindowFocus() && activePackage().equals(host.getPackageName()),
+                "Settings did not become the foreground input window");
+        status("48dp menu edges, press feedback, no guest launch and red shortcut settings action passed");
+    }
+
+    private android.widget.TextView findText(android.view.View root, String text) {
+        if (root instanceof android.widget.TextView && text.contentEquals(((android.widget.TextView) root).getText())) {
+            return (android.widget.TextView) root;
+        }
+        if (root instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                android.widget.TextView found = findText(group.getChildAt(i), text);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private void injectTouch(long down, long time, int action, float x, float y) {
+        android.view.MotionEvent event = android.view.MotionEvent.obtain(down, time, action, x, y, 0);
+        event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+        try { check(getUiAutomation().injectInputEvent(event, true), "Touch injection failed"); }
+        finally { event.recycle(); }
+    }
+
+    private void launchWindowThemes() throws Exception {
+        android.content.pm.PackageManager packages = host.getPackageManager();
+        for (String mode : new String[]{"Dark", "Light", "System"}) {
+            android.content.pm.ActivityInfo entry = packages.getActivityInfo(new android.content.ComponentName(
+                    host.getPackageName(), "io.virtualapp.Launcher" + mode), android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS);
+            check(("io.virtualapp.LauncherEntryActivity$" + mode).equals(entry.targetActivity),
+                    "Launcher alias has no matching starting-theme entry");
+            android.content.res.Resources.Theme theme = host.getResources().newTheme();
+            theme.applyStyle(entry.getThemeResource(), true);
+            android.content.res.TypedArray values = theme.obtainStyledAttributes(new int[]{android.R.attr.windowBackground});
+            try {
+                android.graphics.drawable.Drawable background = values.getDrawable(0);
+                if (!mode.equals("System")) check(background instanceof android.graphics.drawable.ColorDrawable
+                        && ((android.graphics.drawable.ColorDrawable) background).getColor()
+                        == (mode.equals("Dark") ? 0xFF13151C : 0xFFFFFFFF), "Starting window palette mismatches its launcher entry");
+            } finally { values.recycle(); }
+        }
+        android.content.res.Resources.Theme home = host.getResources().newTheme();
+        home.applyStyle(io.virtualapp.R.style.KongyeLauncherHomeDark, true);
+        android.content.res.TypedArray values = home.obtainStyledAttributes(new int[]{android.R.attr.windowDisablePreview});
+        try { check(values.getBoolean(0, false), "Home handoff can create a second framework preview"); }
+        finally { values.recycle(); }
+        status("launcher themes match dark/light palettes and home suppresses a duplicate starting preview");
+    }
+
     private void announcements() throws Exception {
         runOnMainSync(() -> dialog = UpdateDialogHelper.showCurrentAnnouncement(owner));
         await(() -> has("本次更新 v" + BuildConfig.VERSION_NAME, false), "Current-version announcement did not show");
@@ -232,7 +493,7 @@ public final class StartupUpdateFeatureCheck extends Instrumentation {
         click("检查更新");
         await(() -> has("正在检查更新", false) || has("检查更新失败", false), "Settings did not open the actual update check");
         awaitLong(() -> has("检查更新失败", false), "Offline request never reported failure");
-        check(has("重试", false), "Offline request had no retry action");
+        await(() -> has("重试", false), "Offline request had no retry action after its transition");
         runOnMainSync(() -> UpdateDialogHelper.dismissFor(owner));
         await(() -> has("检查失败，点此重试", false), "Settings row did not retain failure feedback");
         status("real offline GitHub request and settings failure feedback passed");

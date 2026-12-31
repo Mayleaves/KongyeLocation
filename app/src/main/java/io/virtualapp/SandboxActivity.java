@@ -12,6 +12,8 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -67,6 +69,9 @@ import io.virtualapp.ui.KongyeWordmarkView;
 import io.virtualapp.ui.SquircleAppIconView;
 import io.virtualapp.ui.UiKit;
 import io.virtualapp.ui.StartupPolicy;
+import io.virtualapp.ui.LaunchWindow;
+import io.virtualapp.ui.ThemeTransition;
+import io.virtualapp.ui.UiTransitions;
 import io.virtualapp.ui.UnreadBadgeHelper;
 import io.virtualapp.ui.UsageGuideSheet;
 import io.virtualapp.ui.WildBannerView;
@@ -131,6 +136,8 @@ public class SandboxActivity extends Activity {
     private Map<String, Integer> unreadCounts = new HashMap<>();
 
     private FrameLayout rootScreen;
+    private ScrollView homeScroll;
+    private final ThemeTransition themeTransition = new ThemeTransition(this);
     private TextView brandSubtitleView;
     private KIconView favHeaderIcon;
     private TextView favHeaderText;
@@ -184,6 +191,7 @@ public class SandboxActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        LaunchWindow.prepareHome(this);
         super.onCreate(savedInstanceState);
         mediaPermissionInFlight = savedInstanceState != null && savedInstanceState.getBoolean("media_permission_in_flight", false);
         if (savedInstanceState != null) {
@@ -191,13 +199,16 @@ public class SandboxActivity extends Activity {
             pendingIconUser = savedInstanceState.getInt("pending_icon_user", -1);
             pendingIconOriginalLabel = savedInstanceState.getString("pending_icon_label");
         }
+        handleExternalCoordinateIntent();
+        registerBadgeUpdates();
+        buildHome(savedInstanceState, false);
+    }
+
+    private void buildHome(Bundle savedInstanceState, boolean themeChange) {
         UiKit.syncTheme(this);
         createdDarkState = UiKit.isDark();
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(UiKit.BG));
         UiKit.applySystemBars(this, true);
-
-        handleExternalCoordinateIntent();
-        registerBadgeUpdates();
 
         rootScreen = new FrameLayout(this);
         rootScreen.setBackgroundColor(UiKit.BG);
@@ -206,6 +217,7 @@ public class SandboxActivity extends Activity {
         rootScreen.addView(contentFrame, new FrameLayout.LayoutParams(-1, -1));
 
         ScrollView scroll = new ScrollView(this);
+        homeScroll = scroll;
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         contentFrame.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
@@ -268,7 +280,7 @@ public class SandboxActivity extends Activity {
                 createdDarkState ? KIconView.Type.MOON : KIconView.Type.SUN,
                 createdDarkState ? 0xFFFFDF9E : 0xFFE68A2E);
         themeBtn.addView(themeIcon, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
-        UiKit.bindPressScale(themeBtn, 0.92f, this::toggleDayNightOnHome, null);
+        UiKit.bindPressScale(themeBtn, 0.92f, () -> toggleDayNightOnHome(themeBtn), null);
         LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(35), dp(34));
         thLp.leftMargin = dp(8);
         topActionRow.addView(themeBtn, thLp);
@@ -431,7 +443,7 @@ public class SandboxActivity extends Activity {
             getIntent().removeExtra("skip_splash");
         }
         if (getIntent() != null) getIntent().removeExtra("play_splash");
-        boolean playingSplash = StartupPolicy.shouldPlaySplash(UiKit.isSplashEnabled(this),
+        boolean playingSplash = !themeChange && StartupPolicy.shouldPlaySplash(UiKit.isSplashEnabled(this),
                 savedInstanceState != null, skipSplash, forceSplash);
         if (playingSplash) {
             // Keep one still frame under the splash so its cross-fade has no blank backdrop.
@@ -443,22 +455,24 @@ public class SandboxActivity extends Activity {
         }
 
         setContentView(rootScreen);
+        updatePermissionBanner();
 
         // Kick off heavy VirtualCore/IPC desktop loading strictly AFTER Frame #1 is drawn so
         // BrandSplashView starts animating immediately upon launch with zero cold-start freeze!
         rootScreen.post(this::refreshDesktop);
-        if (!playingSplash) {
+        if (!playingSplash && !themeChange) {
             rootScreen.post(this::afterHomeReady);
         }
     }
 
-    private void toggleDayNightOnHome() {
-        UiKit.toggleDayNightQuick(this);
-        if (getIntent() != null) {
-            getIntent().putExtra("skip_splash", true);
-        }
-        recreate();
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+    private void toggleDayNightOnHome(View origin) {
+        if (themeTransition.isRunning()) return;
+        int scrollY = homeScroll == null ? 0 : homeScroll.getScrollY();
+        themeTransition.change(origin, () -> {
+            UiKit.toggleDayNightQuick(this);
+            buildHome(new Bundle(), true);
+            homeScroll.post(() -> homeScroll.scrollTo(0, scrollY));
+        });
     }
 
     private void afterHomeReady() {
@@ -597,11 +611,8 @@ public class SandboxActivity extends Activity {
         homeResumed = true;
         UiKit.syncTheme(this);
         if (UiKit.isDark() != createdDarkState) {
-            if (getIntent() != null) {
-                getIntent().putExtra("skip_splash", true);
-            }
-            recreate();
-            return;
+            // Returning from settings already carries the chosen theme; no Activity handoff is needed.
+            buildHome(new Bundle(), true);
         }
         updatePermissionBanner();
         meetingPermissions.refresh();
@@ -625,6 +636,7 @@ public class SandboxActivity extends Activity {
 
     @Override
     protected void onPause() {
+        themeTransition.finish();
         homeResumed = false;
         mainHandler.removeCallbacks(shortcutConfirmationCheck);
         super.onPause();
@@ -681,7 +693,11 @@ public class SandboxActivity extends Activity {
     private void updatePermissionBanner() {
         boolean granted = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED;
-        permissionBanner.setVisibility(granted ? View.GONE : View.VISIBLE);
+        int visibility = granted ? View.GONE : View.VISIBLE;
+        if (permissionBanner.getVisibility() != visibility && permissionBanner.getParent() instanceof ViewGroup) {
+            UiTransitions.begin((ViewGroup) permissionBanner.getParent());
+            permissionBanner.setVisibility(visibility);
+        }
     }
 
     private void refreshDesktop() {
@@ -905,27 +921,36 @@ public class SandboxActivity extends Activity {
         View spacer = new View(this);
         topRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
+        TextView spacePill = null;
         if (!entry.spaceBadge.isEmpty()) {
-            TextView spacePill = new TextView(this);
+            spacePill = new TextView(this);
             spacePill.setText(entry.spaceBadge);
             spacePill.setTextSize(10.5f);
             spacePill.setTypeface(null, Typeface.BOLD);
             spacePill.setTextColor(UiKit.ROSE_DARK);
             spacePill.setPadding(dp(7), dp(2.5f), dp(7), dp(2.5f));
             spacePill.setBackground(UiKit.squircle(UiKit.CHIP, dp(7)));
-            LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(-2, -2);
-            spLp.rightMargin = dp(4);
-            spLp.topMargin = dp(2);
-            topRow.addView(spacePill, spLp);
+            // Put the optional label below the top row so it cannot squeeze the action target.
         }
 
         FrameLayout moreBtn = new FrameLayout(this);
-        KIconView moreIcon = new KIconView(this, KIconView.Type.MORE, UiKit.TEXT_2);
-        moreBtn.addView(moreIcon, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
-        UiKit.bindPressScale(moreBtn, 0.90f, () -> showAppActionSheet(entry, globalCfg), null);
-        topRow.addView(moreBtn, new LinearLayout.LayoutParams(dp(28), dp(26)));
+        moreBtn.setTag("app-more:" + entry.packageName + ":" + entry.userId);
+        moreBtn.setContentDescription("更多操作 · " + entry.label);
+        moreBtn.setBackground(UiKit.squircleBorder(UiKit.CHIP, UiKit.LINE, 1f, dp(14)));
+        moreBtn.setForeground(new RippleDrawable(ColorStateList.valueOf(
+                UiKit.isDark() ? 0x33FFFFFF : 0x33DF6E5B), null, UiKit.squircle(Color.WHITE, dp(14))));
+        KIconView moreIcon = new KIconView(this, KIconView.Type.MORE, UiKit.INK);
+        moreBtn.addView(moreIcon, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        UiKit.bindPressScale(moreBtn, 0.96f, () -> showAppActionSheet(entry, globalCfg),
+                () -> showAppActionSheet(entry, globalCfg));
+        topRow.addView(moreBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         card.addView(topRow, new LinearLayout.LayoutParams(-1, -2));
+        if (spacePill != null) {
+            LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(-2, -2);
+            badgeLp.topMargin = dp(5);
+            card.addView(spacePill, badgeLp);
+        }
 
         TextView nameView = new TextView(this);
         nameView.setText(entry.label);
@@ -1208,6 +1233,11 @@ public class SandboxActivity extends Activity {
     }
 
     private void showShortcutSheet(DesktopEntry entry, String title, String explanation, boolean canRequest) {
+        showShortcutSheet(entry, title, explanation, canRequest, false);
+    }
+
+    private void showShortcutSheet(DesktopEntry entry, String title, String explanation, boolean canRequest,
+                                   boolean needsAttention) {
         if (isFinishing() || isDestroyed() || !homeResumed) return;
         if (shortcutSheet != null) shortcutSheet.dismiss();
         KSheet sheet = new KSheet(this, title, entry.label + (entry.spaceBadge.isEmpty() ? "" : " · " + entry.spaceBadge));
@@ -1219,7 +1249,20 @@ public class SandboxActivity extends Activity {
                 shortcutSheetEntry = null;
             }
         });
-        if (entry.icon != null) {
+        if (needsAttention) {
+            sheet.setWarningTitle();
+            TextView warning = new TextView(this);
+            warning.setText("添加尚未完成，请先检查桌面快捷方式权限");
+            warning.setTextColor(UiKit.warningText());
+            warning.setTextSize(15f);
+            warning.setTypeface(null, Typeface.BOLD);
+            warning.setPadding(dp(14), dp(12), dp(14), dp(12));
+            warning.setBackground(UiKit.squircle(UiKit.warningSurface(), dp(14)));
+            LinearLayout.LayoutParams warningLp = new LinearLayout.LayoutParams(-1, -2);
+            warningLp.bottomMargin = dp(12);
+            sheet.getBody().addView(warning, warningLp);
+        }
+        if (!needsAttention && entry.icon != null) {
             ImageView preview = new ImageView(this);
             preview.setContentDescription("桌面分身图标预览");
             preview.setImageBitmap(CloneShortcutIcon.render(entry.icon));
@@ -1234,7 +1277,7 @@ public class SandboxActivity extends Activity {
         text.setTextColor(UiKit.INK);
         text.setPadding(0, 0, 0, dp(12));
         sheet.getBody().addView(text, new LinearLayout.LayoutParams(-1, -2));
-        sheet.addOption(KIconView.Type.SHIELD, "开启桌面快捷方式权限", "打开本应用的系统设置，手动检查权限", false, () -> {
+        Runnable openPermissionSettings = () -> {
             shortcutSettingsEntry = entry;
             try {
                 startActivity(DesktopShortcuts.permissionSettings(this));
@@ -1242,8 +1285,14 @@ public class SandboxActivity extends Activity {
                 shortcutSettingsEntry = null;
                 Toast.makeText(this, "无法打开设置，请在系统应用管理中检查本应用的权限", Toast.LENGTH_LONG).show();
             }
-        });
-        if (canRequest) sheet.addPrimaryButton("请求添加", () -> requestDesktopShortcut(entry));
+        };
+        sheet.addOption(KIconView.Type.EXTERNAL_LINK, "开启桌面快捷方式权限",
+                "点此进入系统设置 → 权限或其他权限", false, openPermissionSettings);
+        if (needsAttention) {
+            if (canRequest) sheet.addOption(KIconView.Type.REFRESH, "重新请求添加", "已允许权限或取消过弹窗时可重试",
+                    false, () -> requestDesktopShortcut(entry));
+            sheet.addPrimaryButton("去设置开启权限", openPermissionSettings);
+        } else if (canRequest) sheet.addPrimaryButton("请求添加", () -> requestDesktopShortcut(entry));
         else sheet.addPrimaryButton("关闭", null);
         sheet.show();
     }
@@ -1263,7 +1312,7 @@ public class SandboxActivity extends Activity {
         shortcutWarningShown = true;
         showShortcutSheet(entry, "尚未收到桌面确认",
                 "添加请求已发出，但尚未收到桌面确认。请求可能仍在等待、已取消，或受到桌面权限限制。\n\n"
-                        + "如果回到手机桌面看不到图标，请允许本应用的「桌面快捷方式」权限，然后返回重试。", true);
+                        + "如果回到手机桌面看不到图标，请点「去设置开启权限」，在本应用的「权限」或「其他权限」中允许「桌面快捷方式」，然后返回重试。", true, true);
     }
 
     private void requestDesktopShortcut(DesktopEntry entry) {
@@ -1296,7 +1345,7 @@ public class SandboxActivity extends Activity {
                             "桌面已登记这个分身，图标和名称已请求更新。若仍看不到，请检查其他桌面页面和「桌面快捷方式」权限。", false);
                 } else {
                     showShortcutSheet(entry, "暂时无法添加",
-                            "桌面未接受添加或更新请求，也可能不支持此功能。请检查「桌面快捷方式」权限后重试。", true);
+                            "桌面未接受添加或更新请求，也可能不支持此功能。请检查「桌面快捷方式」权限后重试。", true, true);
                 }
             });
         });
@@ -1603,6 +1652,7 @@ public class SandboxActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        themeTransition.finish();
         homeResumed = false;
         if (homeUpdateCheck != null) homeUpdateCheck.cancel();
         homeUpdateCheck = null;

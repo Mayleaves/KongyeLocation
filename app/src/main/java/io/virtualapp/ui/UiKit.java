@@ -68,6 +68,14 @@ public final class UiKit {
     private UiKit() {
     }
 
+    public static int warningText() {
+        return sIsDark ? 0xFFFFB4AB : 0xFFB3261E;
+    }
+
+    public static int warningSurface() {
+        return sIsDark ? 0xFF3C232A : 0xFFFFEDEA;
+    }
+
     public static boolean isDark() {
         return sIsDark;
     }

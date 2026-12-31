@@ -109,7 +109,16 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:taskAffinity="${applicationId}.launcher"
-            android:theme="@android:style/Theme.NoDisplay" />
+            android:theme="@style/KongyeLauncherEntrySystem" />
+        <activity android:name=".LauncherEntryActivity$Dark" android:exported="false"
+            android:excludeFromRecents="true" android:noHistory="true"
+            android:taskAffinity="${applicationId}.launcher" android:theme="@style/KongyeLauncherEntryDark" />
+        <activity android:name=".LauncherEntryActivity$Light" android:exported="false"
+            android:excludeFromRecents="true" android:noHistory="true"
+            android:taskAffinity="${applicationId}.launcher" android:theme="@style/KongyeLauncherEntryLight" />
+        <activity android:name=".LauncherEntryActivity$System" android:exported="false"
+            android:excludeFromRecents="true" android:noHistory="true"
+            android:taskAffinity="${applicationId}.launcher" android:theme="@style/KongyeLauncherEntrySystem" />
 
         <!-- Dynamic Day / Night / System Launcher Aliases (Default: Dark Mode) -->
         <activity-alias
@@ -119,7 +128,7 @@
             android:icon="@mipmap/ic_launcher_dark"
             android:label="${kongyeAppLabel}"
             android:roundIcon="@mipmap/ic_launcher_dark_round"
-            android:targetActivity=".LauncherEntryActivity">
+            android:targetActivity=".LauncherEntryActivity$Dark">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -133,7 +142,7 @@
             android:icon="@mipmap/ic_launcher_light"
             android:label="${kongyeAppLabel}"
             android:roundIcon="@mipmap/ic_launcher_light_round"
-            android:targetActivity=".LauncherEntryActivity">
+            android:targetActivity=".LauncherEntryActivity$Light">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -147,7 +156,7 @@
             android:icon="@mipmap/ic_launcher"
             android:label="${kongyeAppLabel}"
             android:roundIcon="@mipmap/ic_launcher_round"
-            android:targetActivity=".LauncherEntryActivity">
+            android:targetActivity=".LauncherEntryActivity$System">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

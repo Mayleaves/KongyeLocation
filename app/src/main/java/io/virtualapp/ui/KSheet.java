@@ -31,6 +31,8 @@ public final class KSheet {
     private final FrameLayout rootOverlay;
     private final LinearLayout sheetPanel;
     private final boolean warmLight;
+    private TextView titleView;
+    private final View dimView;
 
     public KSheet(Activity activity, String title, String subtitle) {
         this(activity, title, subtitle, false);
@@ -48,7 +50,9 @@ public final class KSheet {
         int subColor = this.warmLight ? 0xFF6B7080 : UiKit.TEXT_2;
 
         rootOverlay = new FrameLayout(activity);
-        rootOverlay.setBackgroundColor(this.warmLight ? 0x4212151E : 0x8006070C);
+        dimView = new View(activity);
+        dimView.setBackgroundColor(this.warmLight ? 0x4212151E : 0x8006070C);
+        rootOverlay.addView(dimView, new FrameLayout.LayoutParams(-1, -1));
         rootOverlay.setOnClickListener(v -> dismiss());
 
         sheetPanel = new LinearLayout(activity);
@@ -72,7 +76,7 @@ public final class KSheet {
         sheetPanel.addView(grabber, grabLp);
 
         if (!TextUtils.isEmpty(title)) {
-            TextView titleView = new TextView(activity);
+            titleView = new TextView(activity);
             titleView.setText(title);
             titleView.setTextSize(17.5f);
             titleView.setTypeface(null, Typeface.BOLD);
@@ -91,7 +95,8 @@ public final class KSheet {
 
         ScrollView scroll = new ScrollView(activity);
         scroll.setVerticalScrollBarEnabled(false);
-        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, -2);
+        // Let long content shrink and scroll while the primary action remains visible below it.
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, 0, 1f);
         scrollLp.topMargin = UiKit.dp(activity, 14);
         sheetPanel.addView(scroll, scrollLp);
 
@@ -107,6 +112,8 @@ public final class KSheet {
         Window win = dialog.getWindow();
         if (win != null) {
             win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            win.setWindowAnimations(0);
+            win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
             win.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
             win.setStatusBarColor(Color.TRANSPARENT);
@@ -125,6 +132,10 @@ public final class KSheet {
         dialog.setOnDismissListener(d -> {
             if (onDismiss != null) onDismiss.run();
         });
+    }
+
+    public void setWarningTitle() {
+        if (titleView != null) titleView.setTextColor(UiKit.warningText());
     }
 
     public LinearLayout getBody() {
@@ -207,7 +218,7 @@ public final class KSheet {
         btn.setBackground(UiKit.squircle(UiKit.ROSE, UiKit.dp(activity, 16)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, UiKit.dp(activity, 48));
         lp.topMargin = UiKit.dp(activity, 14);
-        contentContainer.addView(btn, lp);
+        sheetPanel.addView(btn, lp);
         UiKit.bindPressScale(btn, 0.97f, () -> {
             if (dismissOnClick) dismiss();
             if (onClick != null) onClick.run();
@@ -217,16 +228,17 @@ public final class KSheet {
     public void show() {
         if (activity.isFinishing() || activity.isDestroyed()) return;
         if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            rootOverlay.setAlpha(1f);
+            dimView.setAlpha(1f);
             sheetPanel.setTranslationY(0f);
             dialog.show();
             return;
         }
-        rootOverlay.setAlpha(0f);
+        // Keep sheet content fully opaque; fading its parent made actions unreadable on entry.
+        dimView.setAlpha(0f);
         sheetPanel.setTranslationY(UiKit.dp(activity, 200));
         dialog.show();
         sheetPanel.post(() -> {
-            rootOverlay.animate().alpha(1f).setDuration(180).start();
+            dimView.animate().alpha(1f).setDuration(180).start();
             sheetPanel.animate()
                     .translationY(0f)
                     .setDuration(220)
@@ -238,6 +250,8 @@ public final class KSheet {
     public void dismiss() {
         if (!dialog.isShowing()) return;
         try {
+            dimView.animate().cancel();
+            sheetPanel.animate().cancel();
             dialog.dismiss();
         } catch (Throwable ignored) {
         }
