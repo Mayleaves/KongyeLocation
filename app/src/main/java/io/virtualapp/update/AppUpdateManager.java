@@ -486,6 +486,13 @@ public final class AppUpdateManager {
     public static List<ReleaseInfo> getBuiltInHistory() {
         List<ReleaseInfo> list = new ArrayList<>();
         list.add(new ReleaseInfo(
+                "v1.0.29", "1.0.29", "空叶定位 1.0.29",
+                "• 长按分身卡片可重命名并恢复原名；名称编号默认隐藏，需要时勾选显示。\n"
+                        + "• 可为分身选择自定义图片图标并自动裁剪，也可恢复原应用图标。\n"
+                        + "• 每个分身可单独添加手机桌面快捷方式，改名或更换图标后会尝试更新已有入口。\n"
+                        + "• 完善桌面快捷方式权限提示；名称和编号显示设置随备份保存。",
+                "2026-12-31", "", "", "", 0L, false));
+        list.add(new ReleaseInfo(
                 "v1.0.28", "1.0.28", "空叶定位 1.0.28",
                 "• 开启「后台常驻防掉线」后自动刷新保活状态，无需退出再进入设置。",
                 "2026-12-22", "", "", "", 0L, false));
