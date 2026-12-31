@@ -9,6 +9,11 @@ on:
         description: 'Existing release tag, for example v1.0.29'
         required: true
         type: string
+      build_run_id:
+        description: 'Optional successful signed build run to resume without rebuilding'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -19,6 +24,7 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_run_id == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -104,25 +110,37 @@ jobs:
 
   publish:
     needs: build
+    if: ${{ always() && !cancelled() && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.build_run_id != '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
+      actions: read
     env:
+      BUILD_RUN_ID: ${{ inputs.build_run_id || '' }}
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Check out the verified source tag
+      - name: Check out trusted publication helpers from main
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: main
+          fetch-depth: 0
           persist-credentials: false
 
+      - name: Check publication helper regressions
+        run: python3 -I qa/release/test_release.py
+
       - name: Download the verified build artifacts
+        if: ${{ !inputs.build_run_id }}
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: signed-release-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/release
+
+      - name: Resume a previously verified signed build
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_run_id != '' }}
+        run: python3 -I qa/release/resume.py "$BUILD_RUN_ID" --tag "$RELEASE_TAG" --directory build/release
 
       - name: Verify downloaded checksums and metadata
         run: python3 -I qa/release/release.py verify-bundle "$RELEASE_TAG" --output build/release

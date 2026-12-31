@@ -61,6 +61,20 @@ def verify_uploaded(repository, tag, assets, directory):
                     raise ValueError("An uploaded release asset checksum is incorrect")
 
 
+def find_release(repository, tag):
+    # The tag endpoint returns published releases only. Drafts are visible in the authenticated list.
+    for page in range(1, 101):
+        records = json.loads(gh("api", f"repos/{repository}/releases?per_page=100&page={page}"))
+        matches = [record for record in records if record["tag_name"] == tag]
+        if len(matches) > 1:
+            raise ValueError("Several release drafts use this tag; refusing to choose one")
+        if matches:
+            return matches[0]
+        if len(records) < 100:
+            return None
+    raise ValueError("Release lookup exceeded its page limit")
+
+
 def publish(directory, tag, repository):
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise ValueError("Invalid GitHub repository")
@@ -69,12 +83,13 @@ def publish(directory, tag, repository):
         raise ValueError("Release tag and verified APK source commit differ")
     version = tag[1:]
     assets = [directory / metadata["apk"], directory / f"SHA256SUMS-{version}.txt"]
-    response = gh("api", f"repos/{repository}/releases/tags/{tag}", missing_ok=True)
-    if response is None:
+    release = find_release(repository, tag)
+    if release is None:
         gh("release", "create", tag, "--repo", repository, "--verify-tag", "--draft",
            "--title", f"空叶定位 {tag}", "--notes-file", str(directory / "release-notes.md"))
-        response = gh("api", f"repos/{repository}/releases/tags/{tag}")
-    release = json.loads(response)
+        release = find_release(repository, tag)
+    if release is None:
+        raise ValueError("Created release draft is not visible yet; retry this release")
     if not release["draft"]:
         raise ValueError("Release is already public; refusing to modify it")
     existing = {asset["name"] for asset in release["assets"]}
@@ -83,11 +98,15 @@ def publish(directory, tag, repository):
     for asset in assets:
         if asset.name not in existing:
             gh("release", "upload", tag, str(asset), "--repo", repository)
-    release = json.loads(gh("api", f"repos/{repository}/releases/tags/{tag}"))
+    release = find_release(repository, tag)
+    if release is None:
+        raise ValueError("Release disappeared during publication")
     verify_uploaded(repository, tag, release["assets"], assets)
     gh("release", "edit", tag, "--repo", repository, "--verify-tag", "--draft=false",
        "--latest", "--prerelease=false", "--title", f"空叶定位 {tag}", "--notes-file", str(directory / "release-notes.md"))
-    release = json.loads(gh("api", f"repos/{repository}/releases/tags/{tag}"))
+    release = find_release(repository, tag)
+    if release is None:
+        raise ValueError("Release disappeared during publication")
     if release["draft"] or release["prerelease"]:
         raise ValueError("Release was not published as a stable version")
     print("Published signed release: " + release["html_url"])

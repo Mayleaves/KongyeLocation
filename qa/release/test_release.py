@@ -17,6 +17,9 @@ spec.loader.exec_module(release)
 publish_spec = importlib.util.spec_from_file_location("kongye_publish_checks", Path(__file__).with_name("publish.py"))
 publisher = importlib.util.module_from_spec(publish_spec)
 publish_spec.loader.exec_module(publisher)
+resume_spec = importlib.util.spec_from_file_location("kongye_resume_checks", Path(__file__).with_name("resume.py"))
+resumer = importlib.util.module_from_spec(resume_spec)
+resume_spec.loader.exec_module(resumer)
 
 
 class ReleaseChecks(unittest.TestCase):
@@ -134,6 +137,21 @@ class PublishChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publisher.gh("api", "release", missing_ok=True)
 
+    def test_draft_is_found_in_the_release_list(self):
+        draft = {"id": 123, "tag_name": "v1.0.29", "draft": True, "assets": []}
+        with patch.object(publisher, "gh", return_value=json.dumps([draft])) as github:
+            self.assertEqual(draft, publisher.find_release("owner/repository", "v1.0.29"))
+            self.assertIn("releases?", github.call_args.args[1])
+            self.assertNotIn("/tags/", github.call_args.args[1])
+        with patch.object(publisher, "gh", return_value="[]"):
+            self.assertIsNone(publisher.find_release("owner/repository", "v1.0.29"))
+
+    def test_ambiguous_drafts_are_not_modified(self):
+        draft = {"id": 123, "tag_name": "v1.0.29", "draft": True, "assets": []}
+        with patch.object(publisher, "gh", return_value=json.dumps([draft, dict(draft, id=456)])):
+            with self.assertRaises(ValueError):
+                publisher.find_release("owner/repository", "v1.0.29")
+
     def test_tag_resolves_to_the_source_commit(self):
         responses = [json.dumps({"object": {"type": "tag", "sha": "b" * 40}}),
                      json.dumps({"object": {"type": "commit", "sha": "a" * 40}})]
@@ -144,11 +162,11 @@ class PublishChecks(unittest.TestCase):
         metadata = {"commit": "a" * 40, "apk": "KongyeLocation-1.0.29.apk"}
         with patch.object(publisher, "validate_bundle", return_value=metadata), \
                 patch.object(publisher, "tag_commit", return_value="a" * 40), \
-                patch.object(publisher, "gh", return_value=json.dumps({"draft": False})) as github:
+                patch.object(publisher, "find_release", return_value={"draft": False}), \
+                patch.object(publisher, "gh") as github:
             with self.assertRaises(ValueError):
                 publisher.publish(Path("unused"), "v1.0.29", "owner/repository")
-            self.assertEqual(1, github.call_count)
-            self.assertEqual("api", github.call_args.args[0])
+            github.assert_not_called()
 
     def test_mismatched_source_tag_never_uploads(self):
         metadata = {"commit": "a" * 40, "apk": "KongyeLocation-1.0.29.apk"}
@@ -172,6 +190,31 @@ class PublishChecks(unittest.TestCase):
                     publisher.verify_uploaded("owner/repository", "v1.0.29", [record], [asset])
             with self.assertRaises(ValueError):
                 publisher.verify_uploaded("owner/repository", "v1.0.29", [valid, valid], [asset])
+
+
+class ResumeChecks(unittest.TestCase):
+    def source(self):
+        run = {"id": 123, "run_attempt": 1, "workflow_id": 456, "event": "push",
+               "status": "completed", "head_sha": "a" * 40, "conclusion": "failure"}
+        jobs = [{"name": "build", "conclusion": "success", "steps": [
+            {"name": name, "conclusion": "success"} for name in resumer.REQUIRED_STEPS]}]
+        return run, jobs
+
+    def test_successful_build_can_resume_a_failed_publication(self):
+        run, jobs = self.source()
+        self.assertEqual("signed-release-123-1", resumer.artifact_name(run, 456, jobs))
+
+    def test_pr_or_other_workflow_artifacts_are_rejected(self):
+        run, jobs = self.source()
+        for changed in (dict(run, event="pull_request"), dict(run, workflow_id=999), dict(run, status="in_progress")):
+            with self.assertRaises(ValueError):
+                resumer.artifact_name(changed, 456, jobs)
+
+    def test_unverified_build_is_rejected(self):
+        run, jobs = self.source()
+        for changed in ([dict(jobs[0], conclusion="failure")], [dict(jobs[0], steps=[])], []):
+            with self.assertRaises(ValueError):
+                resumer.artifact_name(run, 456, changed)
 
 
 if __name__ == "__main__":
