@@ -78,7 +78,7 @@ public final class UiKit {
 
     /** Control surfaces use explicit contrast rather than the platform's translucent switch tint. */
     public static int switchTrack(boolean checked) {
-        return checked ? ROSE : (sIsDark ? 0xFF626B82 : 0xFF727B8D);
+        return checked ? ROSE : (sIsDark ? 0xFF5C667A : 0xFF8791A5);
     }
 
     public static int switchOutline() {
@@ -90,28 +90,28 @@ public final class UiKit {
     }
 
     public static int sheetSurface(boolean light, boolean translucent) {
-        int color = light ? 0xFFFFFFFF : 0xFF202534;
-        return translucent ? (color & 0x00FFFFFF) | 0xEB000000 : color;
+        int color = light ? 0xFFFCFCFE : 0xFF202430;
+        return translucent ? (color & 0x00FFFFFF) | 0xF5000000 : color;
     }
 
     public static int sheetOutline(boolean light) {
-        return light ? 0xFFBBC3D1 : 0xFF647089;
+        return light ? 0xFFE5E8F0 : 0xFF343A49;
     }
 
     public static int sheetRowSurface(boolean light) {
-        return light ? 0xFFF1F3F8 : 0xFF323B4D;
+        return light ? 0xFFF0F2F7 : 0xFF2D3341;
     }
 
     public static int sheetRowOutline(boolean light) {
-        return light ? 0xFF8590A3 : 0xFF7D8AA5;
+        return light ? 0xFFE5E8F0 : 0xFF343A49;
     }
 
     public static int sheetSecondaryText(boolean light) {
-        return light ? 0xFF505969 : 0xFFCBC8D2;
+        return light ? 0xFF656B79 : 0xFFBAB5C3;
     }
 
     public static int sheetScrim(boolean light) {
-        return light ? 0x2412151E : 0x3306070C;
+        return light ? 0x2A161A24 : 0x55080B11;
     }
 
     public static boolean isDark() {

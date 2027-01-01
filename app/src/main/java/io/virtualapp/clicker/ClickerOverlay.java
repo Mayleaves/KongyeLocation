@@ -12,6 +12,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -118,8 +119,7 @@ final class ClickerOverlay {
     }
 
     boolean ownsLiveWindow(int id) {
-        return id >= 0 && ((panel != null && panel.getAccessibilityWindowId() == id)
-                || (marker != null && marker.getAccessibilityWindowId() == id));
+        return id >= 0 && (windowId(panel) == id || windowId(marker) == id);
     }
 
     ClickerGeometry.Bounds controlBounds() {
@@ -389,8 +389,22 @@ final class ClickerOverlay {
         markerParams = null;
     }
 
+    /** Use the public SDK node API, and examine only this module's own attached views. */
+    private static int windowId(View view) {
+        if (view == null || !view.isAttachedToWindow()) return -1;
+        AccessibilityNodeInfo node = null;
+        try {
+            node = view.createAccessibilityNodeInfo();
+            return node != null ? node.getWindowId() : -1;
+        } catch (RuntimeException unavailable) {
+            return -1;
+        } finally {
+            if (node != null) node.recycle();
+        }
+    }
+
     private void rememberWindow(View view) {
-        int id = view.getAccessibilityWindowId();
+        int id = windowId(view);
         if (id < 0) return;
         if (retiredWindowIds.size() == 16) retiredWindowIds.removeFirst();
         retiredWindowIds.addLast(id);

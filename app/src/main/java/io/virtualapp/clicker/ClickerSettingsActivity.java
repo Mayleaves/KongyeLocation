@@ -9,7 +9,6 @@ import android.text.InputFilter;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.ViewGroup;
-import android.view.WindowInsets;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -23,6 +22,7 @@ import io.virtualapp.R;
 import io.virtualapp.ui.KIconView;
 import io.virtualapp.ui.KSheet;
 import io.virtualapp.ui.KSwitch;
+import io.virtualapp.ui.UiInsets;
 import io.virtualapp.ui.UiKit;
 
 /**
@@ -60,18 +60,11 @@ public final class ClickerSettingsActivity extends Activity {
 
     private void buildSettings() {
         UiKit.syncTheme(this);
-        UiKit.applySystemBars(this, false);
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(UiKit.BG));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(UiKit.BG);
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
-            root.setOnApplyWindowInsetsListener((view, insets) -> {
-                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return insets;
-            });
-        }
+        UiInsets.content(this, root);
         FrameLayout navigation = new FrameLayout(this);
         navigation.setPadding(dp(18), dp(6), dp(18), dp(6));
         root.addView(navigation, new LinearLayout.LayoutParams(-1, dp(56)));

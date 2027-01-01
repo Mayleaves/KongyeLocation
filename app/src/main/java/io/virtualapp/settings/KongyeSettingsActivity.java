@@ -22,7 +22,6 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowInsets;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -39,6 +38,7 @@ import java.util.concurrent.Executors;
 import io.virtualapp.BuildConfig;
 import io.virtualapp.clicker.ClickerController;
 import io.virtualapp.ui.KSwitch;
+import io.virtualapp.ui.UiInsets;
 import io.virtualapp.backup.BackupManager;
 import io.virtualapp.location.AppLocationStore;
 import io.virtualapp.location.LocationPickerActivity;
@@ -99,7 +99,6 @@ public final class KongyeSettingsActivity extends Activity {
 
     private void buildSettings() {
         UiKit.syncTheme(this);
-        UiKit.applySystemBars(this, false);
         final boolean dark = UiKit.isDark();
         renderedDark = dark;
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(UiKit.BG));
@@ -108,32 +107,22 @@ public final class KongyeSettingsActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(UiKit.BG);
 
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
-            root.setOnApplyWindowInsetsListener((v, insets) -> {
-                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return insets;
-            });
-        }
+        root.setTag("settings-edge-root");
+        UiInsets.content(this, root);
 
         // The pinned bar has its own opaque surface and a boundary above the scroll region.
         FrameLayout appBar = new FrameLayout(this);
         appBar.setTag("settings-app-bar");
         appBar.setBackgroundColor(UiKit.BG);
-        UiKit.applySoftShadow(appBar, 0f, dp(1));
+        UiKit.applySoftShadow(appBar, 0f, 0f);
         root.addView(appBar, new LinearLayout.LayoutParams(-1, dp(54)));
         FrameLayout navBar = new FrameLayout(this);
         navBar.setPadding(dp(20), dp(10), dp(20), dp(8));
         appBar.addView(navBar, new FrameLayout.LayoutParams(-1, -1));
-        View barBoundary = new View(this);
-        barBoundary.setBackgroundColor(UiKit.appBarDivider());
-        barBoundary.setAlpha(0.55f);
-        appBar.addView(barBoundary, new FrameLayout.LayoutParams(-1, Math.max(1, dp(1)), Gravity.BOTTOM));
 
         FrameLayout backBtn = new FrameLayout(this);
         backBtn.setContentDescription("返回");
-        backBtn.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(13)));
+        backBtn.setBackground(UiKit.squircle(UiKit.CHIP, dp(13)));
         KIconView backIco = new KIconView(this, KIconView.Type.BACK, UiKit.INK);
         backBtn.addView(backIco, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
         UiKit.bindPressScale(backBtn, 0.92f, this::finish, null);
@@ -160,11 +149,10 @@ public final class KongyeSettingsActivity extends Activity {
         scrollEdge.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{UiKit.BG, UiKit.BG & 0x00FFFFFF}));
         scrollEdge.setAlpha(0f);
-        scrollRegion.addView(scrollEdge, new FrameLayout.LayoutParams(-1, dp(18), Gravity.TOP));
+        scrollRegion.addView(scrollEdge, new FrameLayout.LayoutParams(-1, dp(14), Gravity.TOP));
         scroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
-            float strength = Math.min(1f, Math.max(0, y) / (float) Math.max(1, dp(18)));
-            appBar.setElevation(dp(1) + dp(5) * strength);
-            barBoundary.setAlpha(0.55f + 0.45f * strength);
+            float strength = Math.min(1f, Math.max(0, y) / (float) Math.max(1, dp(14)));
+            appBar.setElevation(dp(4) * strength);
             scrollEdge.setAlpha(strength);
         });
 

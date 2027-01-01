@@ -1,18 +1,19 @@
 package io.virtualapp.ui;
 
 import android.app.Activity;
-import android.app.Dialog;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
-import android.os.Build;
+import android.graphics.drawable.RippleDrawable;
+import android.support.design.widget.BottomSheetBehavior;
+import android.support.design.widget.BottomSheetDialog;
+import android.support.design.widget.CoordinatorLayout;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
-import android.view.WindowInsets;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
@@ -20,21 +21,23 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/**
- * Smooth bottom sheet modal supporting both default Twilight Dark mode (Home/Settings)
- * and Warm Oatmeal Light mode (Map Picker, avoiding harsh dark-on-light contrast).
- */
-public final class KSheet {
+import io.virtualapp.R;
 
+/** A real, draggable bottom sheet. Only its top corners round; status bars are never dimmed. */
+public final class KSheet {
     private final Activity activity;
-    private final Dialog dialog;
+    private final BottomSheetDialog dialog;
     private final LinearLayout contentContainer;
     private final FrameLayout rootOverlay;
-    private final LinearLayout sheetPanel;
-    private final boolean warmLight;
-    private TextView titleView;
+    private final FrameLayout sheetContainer;
+    private final SheetPanel sheetPanel;
     private final View dimView;
+    private final BottomSheetBehavior<FrameLayout> behavior;
+    private final boolean warmLight;
+    private final boolean lightStatus;
+    private TextView titleView;
     private Runnable onDismiss;
+    private ViewTreeObserver.OnPreDrawListener entering;
 
     public KSheet(Activity activity, String title, String subtitle) {
         this(activity, title, subtitle, false);
@@ -44,238 +47,184 @@ public final class KSheet {
         this(activity, title, subtitle, warmLight, false);
     }
 
-    /** Optional surface transparency never fades the text, controls or option cards. */
+    /** Slight transparency belongs to the surface, not to text or option cards. */
     public KSheet(Activity activity, String title, String subtitle, boolean warmLight, boolean translucent) {
         this.activity = activity;
         this.warmLight = warmLight || !UiKit.isDark();
-        this.dialog = new Dialog(activity);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        this.lightStatus = UiInsets.ownerLightStatus(activity);
+        dialog = new BottomSheetDialog(activity, this.warmLight
+                ? R.style.KongyeBottomSheetLight : R.style.KongyeBottomSheetDark);
+        dialog.setCancelable(true);
+        dialog.setCanceledOnTouchOutside(true);
 
-        int panelBg = UiKit.sheetSurface(this.warmLight, translucent);
-        int grabColor = UiKit.sheetOutline(this.warmLight);
-        int titleColor = this.warmLight ? 0xFF181A20 : 0xFFF5EFE8;
-        int subColor = UiKit.sheetSecondaryText(this.warmLight);
-
-        rootOverlay = new FrameLayout(activity);
-        dimView = new View(activity);
-        dimView.setBackgroundColor(UiKit.sheetScrim(this.warmLight));
-        rootOverlay.addView(dimView, new FrameLayout.LayoutParams(-1, -1));
-        rootOverlay.setOnClickListener(v -> dismiss());
-
-        sheetPanel = new LinearLayout(activity);
+        sheetPanel = new SheetPanel(activity);
         sheetPanel.setOrientation(LinearLayout.VERTICAL);
         sheetPanel.setClickable(true);
-        sheetPanel.setBackground(UiKit.squircleBorder(panelBg, UiKit.sheetOutline(this.warmLight),
-                Math.max(1, UiKit.dp(activity, 1)), UiKit.dp(activity, 26)));
-        sheetPanel.setPadding(
-                UiKit.dp(activity, 20),
-                UiKit.dp(activity, 10),
-                UiKit.dp(activity, 20),
-                UiKit.dp(activity, 24));
-
+        sheetPanel.setPadding(dp(20), dp(10), dp(20), dp(24));
         View grabber = new View(activity);
-        grabber.setBackground(UiKit.squircle(grabColor, UiKit.dp(activity, 2)));
-        LinearLayout.LayoutParams grabLp = new LinearLayout.LayoutParams(
-                UiKit.dp(activity, 36), UiKit.dp(activity, 4));
-        grabLp.gravity = Gravity.CENTER_HORIZONTAL;
-        grabLp.bottomMargin = UiKit.dp(activity, 14);
-        sheetPanel.addView(grabber, grabLp);
-
+        grabber.setBackground(UiKit.squircle(this.warmLight ? 0xFFB9BFCC : 0xFF6C7385, dp(2)));
+        LinearLayout.LayoutParams grab = new LinearLayout.LayoutParams(dp(36), dp(4));
+        grab.gravity = Gravity.CENTER_HORIZONTAL;
+        grab.bottomMargin = dp(14);
+        sheetPanel.addView(grabber, grab);
+        int ink = this.warmLight ? 0xFF181A20 : 0xFFF5EFE8;
         if (!TextUtils.isEmpty(title)) {
             titleView = new TextView(activity);
             titleView.setText(title);
             titleView.setTextSize(17.5f);
             titleView.setTypeface(null, Typeface.BOLD);
-            titleView.setTextColor(titleColor);
+            titleView.setTextColor(ink);
             titleView.setMaxLines(2);
             titleView.setEllipsize(TextUtils.TruncateAt.END);
             sheetPanel.addView(titleView);
         }
         if (!TextUtils.isEmpty(subtitle)) {
-            TextView subView = new TextView(activity);
-            subView.setText(subtitle);
-            subView.setTextSize(12.5f);
-            subView.setTextColor(subColor);
-            subView.setMaxLines(2);
-            subView.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
-            subLp.topMargin = UiKit.dp(activity, 3);
-            sheetPanel.addView(subView, subLp);
+            TextView sub = new TextView(activity);
+            sub.setText(subtitle);
+            sub.setTextSize(12.5f);
+            sub.setTextColor(UiKit.sheetSecondaryText(this.warmLight));
+            sub.setMaxLines(2);
+            sub.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
+            layout.topMargin = dp(3);
+            sheetPanel.addView(sub, layout);
         }
-
         ScrollView scroll = new ScrollView(activity);
         scroll.setVerticalScrollBarEnabled(false);
-        // Let long content shrink and scroll while the primary action remains visible below it.
-        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, 0, 1f);
-        scrollLp.topMargin = UiKit.dp(activity, 14);
-        sheetPanel.addView(scroll, scrollLp);
-
+        scroll.setNestedScrollingEnabled(true);
+        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        LinearLayout.LayoutParams scrollLayout = new LinearLayout.LayoutParams(-1, 0, 1f);
+        scrollLayout.topMargin = dp(14);
+        sheetPanel.addView(scroll, scrollLayout);
         contentContainer = new LinearLayout(activity);
         contentContainer.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(contentContainer, new ViewGroup.LayoutParams(-1, -2));
 
-        FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        panelLp.topMargin = UiKit.dp(activity, 52);
-        rootOverlay.addView(sheetPanel, panelLp);
-
-        dialog.setContentView(rootOverlay, new ViewGroup.LayoutParams(-1, -1));
-        Window win = dialog.getWindow();
-        if (win != null) {
-            win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            win.setWindowAnimations(0);
-            win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
-            win.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
-                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
-            win.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
-            win.setStatusBarColor(Color.TRANSPARENT);
-            win.setNavigationBarColor(UiKit.sheetSurface(this.warmLight, false));
-            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            if (Build.VERSION.SDK_INT >= 29) {
-                // Avoid a separate system contrast scrim over the scenic home header.
-                win.setStatusBarContrastEnforced(false);
-                win.setNavigationBarContrastEnforced(false);
+        dialog.setContentView(sheetPanel, new ViewGroup.LayoutParams(-1, -2));
+        rootOverlay = dialog.findViewById(android.support.design.R.id.container);
+        CoordinatorLayout coordinator = dialog.findViewById(android.support.design.R.id.coordinator);
+        sheetContainer = dialog.findViewById(android.support.design.R.id.design_bottom_sheet);
+        dimView = dialog.findViewById(android.support.design.R.id.touch_outside);
+        rootOverlay.setTag("kongye-sheet-root");
+        rootOverlay.setFitsSystemWindows(false);
+        coordinator.setFitsSystemWindows(false);
+        sheetContainer.setFitsSystemWindows(false);
+        sheetContainer.setTag("kongye-bottom-sheet");
+        sheetContainer.setBackground(UiKit.topSquircle(UiKit.sheetSurface(this.warmLight, translucent), dp(26)));
+        dimView.setTag("kongye-sheet-scrim");
+        dimView.setBackgroundColor(UiKit.sheetScrim(this.warmLight));
+        behavior = BottomSheetBehavior.from(sheetContainer);
+        behavior.setFitToContents(true);
+        behavior.setHideable(true);
+        behavior.setSkipCollapsed(true);
+        behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+        configureWindow();
+        UiInsets.listen(rootOverlay, insets -> {
+            // The outer frame shrinks the coordinator above IME. Nav insets pad content only:
+            // the sheet background still reaches the physical bottom with no extra bar or line.
+            rootOverlay.setPadding(0, 0, 0, insets.ime);
+            sheetPanel.setPadding(dp(20) + insets.left, dp(10), dp(20) + insets.right,
+                    dp(24) + Math.max(0, insets.bottom - insets.ime));
+            CoordinatorLayout.LayoutParams scrim = (CoordinatorLayout.LayoutParams) dimView.getLayoutParams();
+            if (scrim.topMargin != insets.top) {
+                scrim.topMargin = insets.top;
+                dimView.setLayoutParams(scrim);
             }
-            int ownerFlags = activity.getWindow().getDecorView().getSystemUiVisibility();
-            int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    | (ownerFlags & View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-            if (this.warmLight) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-            win.getDecorView().setSystemUiVisibility(flags);
-            if (Build.VERSION.SDK_INT >= 30) {
-                win.setDecorFitsSystemWindows(false);
-                android.view.WindowInsetsController barsController = win.getInsetsController();
-                if (barsController != null) {
-                    int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                            | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                    int appearance = (ownerFlags & View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR) != 0
-                            ? android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS : 0;
-                    if (this.warmLight) appearance |= android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                    barsController.setSystemBarsAppearance(appearance, mask);
-                }
-                rootOverlay.setOnApplyWindowInsetsListener((view, insets) -> {
-                    android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-                    int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
-                    // The one full-window scrim covers status bar and home equally; only the panel is inset.
-                    rootOverlay.setPadding(0, 0, 0, keyboard);
-                    sheetPanel.setPadding(UiKit.dp(activity, 20) + bars.left, UiKit.dp(activity, 10),
-                            UiKit.dp(activity, 20) + bars.right, UiKit.dp(activity, 24)
-                                    + (keyboard > 0 ? 0 : bars.bottom));
-                    int top = Math.max(UiKit.dp(activity, 52), bars.top + UiKit.dp(activity, 16));
-                    if (panelLp.topMargin != top) {
-                        panelLp.topMargin = top;
-                        sheetPanel.setLayoutParams(panelLp);
-                    }
-                    return insets;
-                });
-            }
-        }
+            int full = rootOverlay.getHeight() > 0 ? rootOverlay.getHeight()
+                    : activity.getResources().getDisplayMetrics().heightPixels;
+            int viewport = Math.max(dp(96), full - insets.ime);
+            sheetPanel.setMaximumHeight(Math.max(dp(96), Math.min(Math.round(viewport * 0.92f),
+                    viewport - insets.top - dp(16))));
+        });
         dialog.setOnDismissListener(ignored -> {
+            stopEntering();
             dimView.animate().cancel();
-            sheetPanel.animate().cancel();
+            sheetContainer.animate().cancel();
             UiTransitions.end(rootOverlay);
-            UiTransitions.end(contentContainer);
             if (onDismiss != null) onDismiss.run();
         });
     }
 
-    public void setOnDismissListener(final Runnable onDismiss) {
-        this.onDismiss = onDismiss;
+    private void configureWindow() {
+        if (dialog.getWindow() == null) return;
+        dialog.getWindow().setWindowAnimations(0);
+        dialog.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        UiInsets.configure(dialog.getWindow(), lightStatus, warmLight);
     }
 
+    public void setOnDismissListener(Runnable onDismiss) { this.onDismiss = onDismiss; }
     public boolean isShowing() { return dialog.isShowing(); }
-
-    /** Animate mode/error changes without relocating the window or hiding primary actions. */
     public void beginContentTransition() { UiTransitions.begin(rootOverlay); }
-
+    public LinearLayout getBody() { return contentContainer; }
     public void setWarningTitle() {
-        if (titleView != null) titleView.setTextColor(UiKit.warningText());
-    }
-
-    public LinearLayout getBody() {
-        return contentContainer;
+        if (titleView != null) titleView.setTextColor(warmLight ? 0xFFB3261E : 0xFFFFB4AB);
     }
 
     public void addOption(KIconView.Type icon, String title, String subtitle,
-                          boolean destructive, final Runnable onClick) {
-        Context ctx = activity;
-        int rowBg = UiKit.sheetRowSurface(warmLight);
-        int rowLine = UiKit.sheetRowOutline(warmLight);
+                          boolean destructive, Runnable onClick) {
         int ink = warmLight ? 0xFF181A20 : 0xFFF5EFE8;
-        int subColor = UiKit.sheetSecondaryText(warmLight);
-        int chevColor = subColor;
-
-        LinearLayout row = new LinearLayout(ctx);
+        int secondary = UiKit.sheetSecondaryText(warmLight);
+        int tint = destructive ? (warmLight ? 0xFFB3261E : 0xFFFFB4AB) : ink;
+        LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(UiKit.dp(ctx, 15), UiKit.dp(ctx, 13), UiKit.dp(ctx, 14), UiKit.dp(ctx, 13));
-        row.setMinimumHeight(UiKit.dp(ctx, 60));
-        row.setBackground(UiKit.squircleBorder(rowBg, rowLine, Math.max(1, UiKit.dp(ctx, 1)), UiKit.dp(ctx, 16)));
-
-        int tint = destructive ? (warmLight ? 0xFFB3261E : 0xFFFFB4AB) : ink;
+        row.setPadding(dp(15), dp(13), dp(14), dp(13));
+        row.setMinimumHeight(dp(60));
+        row.setBackground(UiKit.squircle(UiKit.sheetRowSurface(warmLight), dp(16)));
+        row.setForeground(new RippleDrawable(ColorStateList.valueOf(warmLight ? 0x12000000 : 0x20FFFFFF),
+                null, UiKit.squircle(Color.WHITE, dp(16))));
         if (icon != null) {
-            KIconView ico = new KIconView(ctx, icon,
-                    icon == KIconView.Type.PIN_FILLED || icon == KIconView.Type.HEART_FILLED || icon == KIconView.Type.PORTAL
-                            ? UiKit.ROSE : tint);
-            LinearLayout.LayoutParams icoLp = new LinearLayout.LayoutParams(
-                    UiKit.dp(ctx, 20), UiKit.dp(ctx, 20));
-            icoLp.rightMargin = UiKit.dp(ctx, 12);
-            row.addView(ico, icoLp);
+            KIconView view = new KIconView(activity, icon,
+                    icon == KIconView.Type.PIN_FILLED || icon == KIconView.Type.HEART_FILLED
+                            || icon == KIconView.Type.PORTAL ? UiKit.ROSE : tint);
+            LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(dp(20), dp(20));
+            layout.rightMargin = dp(12);
+            row.addView(view, layout);
         }
-
-        LinearLayout textCol = new LinearLayout(ctx);
-        textCol.setOrientation(LinearLayout.VERTICAL);
-        TextView tv = new TextView(ctx);
-        tv.setText(title);
-        tv.setTextSize(15);
-        tv.setTypeface(null, Typeface.BOLD);
-        tv.setTextColor(tint);
-        tv.setMaxLines(2);
-        tv.setEllipsize(TextUtils.TruncateAt.END);
-        textCol.addView(tv);
-
+        LinearLayout text = new LinearLayout(activity);
+        text.setOrientation(LinearLayout.VERTICAL);
+        TextView label = new TextView(activity);
+        label.setText(title);
+        label.setTextSize(15f);
+        label.setTypeface(null, Typeface.BOLD);
+        label.setTextColor(tint);
+        label.setMaxLines(2);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        text.addView(label);
         if (!TextUtils.isEmpty(subtitle)) {
-            TextView sub = new TextView(ctx);
+            TextView sub = new TextView(activity);
             sub.setText(subtitle);
-            sub.setTextSize(12);
-            sub.setTextColor(subColor);
+            sub.setTextSize(12f);
+            sub.setTextColor(secondary);
             sub.setMaxLines(2);
             sub.setEllipsize(TextUtils.TruncateAt.END);
-            textCol.addView(sub);
+            text.addView(sub);
         }
-        row.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1f));
-
-        KIconView chev = new KIconView(ctx, KIconView.Type.CHEVRON_RIGHT, chevColor);
-        row.addView(chev, new LinearLayout.LayoutParams(UiKit.dp(ctx, 16), UiKit.dp(ctx, 16)));
-
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        if (contentContainer.getChildCount() > 0) {
-            lp.topMargin = UiKit.dp(ctx, 8);
-        }
-        contentContainer.addView(row, lp);
-
-        UiKit.bindPressScale(row, 0.97f, () -> {
+        row.addView(text, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(new KIconView(activity, KIconView.Type.CHEVRON_RIGHT, secondary),
+                new LinearLayout.LayoutParams(dp(16), dp(16)));
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
+        if (contentContainer.getChildCount() > 0) layout.topMargin = dp(8);
+        contentContainer.addView(row, layout);
+        UiKit.bindPressScale(row, 0.98f, () -> {
             dismiss();
             if (onClick != null) onClick.run();
         }, null);
     }
 
-    public void addPrimaryButton(String label, final Runnable onClick) {
-        addPrimaryButton(label, onClick, true);
-    }
-
-    /** Keep an input sheet open until validation and asynchronous saving have succeeded. */
-    public void addPrimaryButton(String label, final Runnable onClick, boolean dismissOnClick) {
-        TextView btn = new TextView(activity);
-        btn.setText(label);
-        btn.setTextSize(15.5f);
-        btn.setTypeface(null, Typeface.BOLD);
-        btn.setTextColor(0xFFFAF4EC);
-        btn.setGravity(Gravity.CENTER);
-        btn.setBackground(UiKit.squircle(UiKit.ROSE, UiKit.dp(activity, 16)));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, UiKit.dp(activity, 48));
-        lp.topMargin = UiKit.dp(activity, 14);
-        sheetPanel.addView(btn, lp);
-        UiKit.bindPressScale(btn, 0.97f, () -> {
+    public void addPrimaryButton(String label, Runnable onClick) { addPrimaryButton(label, onClick, true); }
+    public void addPrimaryButton(String label, Runnable onClick, boolean dismissOnClick) {
+        TextView button = new TextView(activity);
+        button.setText(label);
+        button.setTextSize(15.5f);
+        button.setTypeface(null, Typeface.BOLD);
+        button.setTextColor(0xFFFAF4EC);
+        button.setGravity(Gravity.CENTER);
+        button.setBackground(UiKit.squircle(UiKit.ROSE, dp(16)));
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, dp(48));
+        layout.topMargin = dp(14);
+        sheetPanel.addView(button, layout);
+        UiKit.bindPressScale(button, 0.97f, () -> {
             if (dismissOnClick) dismiss();
             if (onClick != null) onClick.run();
         }, null);
@@ -283,34 +232,52 @@ public final class KSheet {
 
     public void show() {
         if (activity.isFinishing() || activity.isDestroyed()) return;
-        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            dimView.setAlpha(1f);
-            sheetPanel.setTranslationY(0f);
-            dialog.show();
-            return;
+        stopEntering();
+        configureWindow();
+        boolean animate = android.animation.ValueAnimator.areAnimatorsEnabled();
+        dimView.setAlpha(animate ? 0f : 1f);
+        sheetContainer.setTranslationY(animate ? activity.getResources().getDisplayMetrics().heightPixels : 0f);
+        if (animate) {
+            entering = () -> {
+                stopEntering();
+                if (!dialog.isShowing()) return true;
+                sheetContainer.setTranslationY(sheetContainer.getHeight());
+                dimView.animate().alpha(1f).setDuration(160).start();
+                sheetContainer.animate().translationY(0f).setDuration(240)
+                        .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+                return true;
+            };
+            sheetContainer.getViewTreeObserver().addOnPreDrawListener(entering);
         }
-        // Keep sheet content fully opaque; fading its parent made actions unreadable on entry.
-        dimView.setAlpha(0f);
-        sheetPanel.setTranslationY(UiKit.dp(activity, 200));
         dialog.show();
-        sheetPanel.post(() -> {
-            if (!dialog.isShowing()) return;
-            dimView.animate().alpha(1f).setDuration(180).start();
-            sheetPanel.animate()
-                    .translationY(0f)
-                    .setDuration(220)
-                    .setInterpolator(new DecelerateInterpolator(1.6f))
-                    .start();
-        });
+        configureWindow();
+        rootOverlay.requestApplyInsets();
+    }
+
+    private void stopEntering() {
+        if (entering != null && sheetContainer.getViewTreeObserver().isAlive()) {
+            sheetContainer.getViewTreeObserver().removeOnPreDrawListener(entering);
+        }
+        entering = null;
     }
 
     public void dismiss() {
-        if (!dialog.isShowing()) return;
-        try {
-            dimView.animate().cancel();
-            sheetPanel.animate().cancel();
-            dialog.dismiss();
-        } catch (Throwable ignored) {
+        if (dialog.isShowing()) dialog.dismiss();
+    }
+
+    private int dp(float value) { return UiKit.dp(activity, value); }
+
+    /** Measure the scrolling region against a height cap, never clip sticky buttons after layout. */
+    private static final class SheetPanel extends LinearLayout {
+        private int maximumHeight = Integer.MAX_VALUE;
+        SheetPanel(Context context) { super(context); }
+        void setMaximumHeight(int height) {
+            if (maximumHeight != height) { maximumHeight = height; requestLayout(); }
+        }
+        @Override protected void onMeasure(int width, int height) {
+            int available = View.MeasureSpec.getMode(height) == View.MeasureSpec.UNSPECIFIED
+                    ? maximumHeight : Math.min(View.MeasureSpec.getSize(height), maximumHeight);
+            super.onMeasure(width, View.MeasureSpec.makeMeasureSpec(available, View.MeasureSpec.AT_MOST));
         }
     }
 }

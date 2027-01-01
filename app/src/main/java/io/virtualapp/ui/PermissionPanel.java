@@ -121,8 +121,7 @@ public final class PermissionPanel {
         row.setOrientation(LinearLayout.VERTICAL);
         int padding = UiKit.dp(host, 14);
         row.setPadding(padding, padding, padding, padding);
-        row.setBackground(UiKit.squircleBorder(UiKit.sheetRowSurface(!UiKit.isDark()),
-                UiKit.sheetRowOutline(!UiKit.isDark()), Math.max(1, UiKit.dp(host, 1)), UiKit.dp(host, 14)));
+        row.setBackground(UiKit.squircle(UiKit.sheetRowSurface(!UiKit.isDark()), UiKit.dp(host, 14)));
         LinearLayout header = new LinearLayout(host);
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView label = text(title, 15, UiKit.INK);

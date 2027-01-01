@@ -269,6 +269,7 @@ public final class DesktopFeatureCheck extends Instrumentation {
     }
 
     private void checkOptionalNumberingUi() throws Exception {
+        foregroundHome(); // Reconnect accessibility to the application window after the input dialog.
         press("办公探针", true);
         tapAny(new String[]{"重命名"}, false);
         tapAny(new String[]{"显示分身编号"}, false);
@@ -279,6 +280,7 @@ public final class DesktopFeatureCheck extends Instrumentation {
         check(pinned(second).getShortLabel().toString().equals("生活探针"), "Numbering affected another clone");
         JSONObject archive = new JSONObject(BackupManager.exportBackupJson(host));
         check(archive.getJSONArray("appNumbered").length() == 1, "Backup lost the explicit numbering choice");
+        foregroundHome();
         press("办公探针", true);
         tapAny(new String[]{"重命名"}, false);
         AccessibilityNodeInfo number = waitNode("显示分身编号", false, false);
@@ -352,7 +354,7 @@ public final class DesktopFeatureCheck extends Instrumentation {
             }
             if (image == null) screenshot("picker-before-cleanup.png");
             check(image != null, "System picker did not show the synthetic image");
-            touch(image, false);
+            tapPickerImage(image);
             await(() -> customIconColor() == Color.MAGENTA, "System image selection did not update the clone icon");
             check(host.checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES)
                     != android.content.pm.PackageManager.PERMISSION_GRANTED, "Picker required broad photo permission");
@@ -477,9 +479,12 @@ public final class DesktopFeatureCheck extends Instrumentation {
     }
 
     private void foregroundHome() throws Exception {
-        Intent home = new Intent(host, SandboxActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        Intent home = new Intent(host, SandboxActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)
                 .putExtra("skip_splash", true).putExtra("show_probe", true);
-        host.startActivity(home);
+        android.app.Activity homeActivity = startActivitySync(home);
+        runOnMainSync(() -> homeActivity.overridePendingTransition(0, 0));
+        await(homeActivity::hasWindowFocus, "Home did not regain its input window after the dialog");
         waitForIdleSync();
         SystemClock.sleep(300);
         await(() -> hasNode("工作探针", false) || hasNode("办公探针", false),
@@ -559,6 +564,9 @@ public final class DesktopFeatureCheck extends Instrumentation {
     }
 
     private AccessibilityNodeInfo findIn(AccessibilityNodeInfo node, String text, boolean description, boolean button) {
+        // Older accessibility caches can retain a removed card's text after the UI has redrawn.
+        // Refresh each descendant, not only the root, without relaxing visibility or label checks.
+        if (!node.refresh()) return null;
         CharSequence value = description ? node.getContentDescription() : node.getText();
         if (value != null && text.equalsIgnoreCase(value.toString()) && node.isVisibleToUser()
                 && (!button || "android.widget.Button".contentEquals(node.getClassName()))) {
@@ -575,6 +583,28 @@ public final class DesktopFeatureCheck extends Instrumentation {
             }
         }
         return null;
+    }
+
+    private void tapPickerImage(AccessibilityNodeInfo image) {
+        Rect bounds = new Rect();
+        try {
+            String pkg = image.getPackageName() == null ? "" : image.getPackageName().toString();
+            check("com.android.documentsui".equals(pkg) || "com.google.android.documentsui".equals(pkg),
+                    "Image selection left the system document picker");
+            image.getBoundsInScreen(bounds);
+            check(image.isVisibleToUser() && !bounds.isEmpty(), "Synthetic document is not visible");
+        } finally { image.recycle(); }
+        // Android 9's file label does not expose a clickable ancestor. Exercise the real
+        // document-row touch; the caller still requires the selected pixels to be persisted.
+        long down = SystemClock.uptimeMillis();
+        for (int action : new int[]{android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP}) {
+            android.view.MotionEvent event = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                    bounds.exactCenterX(), bounds.exactCenterY(), 0);
+            event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+            try { check(getUiAutomation().injectInputEvent(event, true), "System document touch failed"); }
+            finally { event.recycle(); }
+            SystemClock.sleep(50);
+        }
     }
 
     private void touch(AccessibilityNodeInfo node, boolean longPress) {

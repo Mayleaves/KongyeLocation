@@ -178,7 +178,8 @@
             android:name=".settings.KongyeSettingsActivity"
             android:exported="false"
             android:screenOrientation="portrait"
-            android:theme="@style/KongyeRoseTheme" />
+            android:theme="@style/KongyeRoseTheme"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".clicker.ClickerSettingsActivity"
             android:exported="false"

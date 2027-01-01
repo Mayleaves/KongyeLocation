@@ -1,6 +1,6 @@
 # 界面细节与可选工具回归
 
-这里的命令与人工步骤是待运行检查，不代表已通过。本轮没有执行构建、安装、无障碍授权或设备输入；之前启动／更新检查的通过记录不覆盖新增工具。
+下面保留可重复运行的检查命令。提交 `b2ee0ca` 增加工具时尚未执行这些检查；后续 Bottom Sheet 修复的实际运行结果单独记录，不能把旧的启动／更新记录当作新增工具已经通过。
 
 只使用没有个人数据的可丢弃模拟器和独立 Lab 包，不能指向日常使用的手机或正式包。
 
@@ -24,6 +24,34 @@ adb -s emulator-5580 shell am instrument -w -r \
 - 点击分身菜单：只有面板表面轻微透明，选项文字与卡片不透明；从状态栏到主页背景没有额外的横向色带。
 - 长标题、长说明、小屏幕及键盘出现时，主要按钮仍完整可见，说明可以滚动。
 - 关闭开屏并冷启动：加载状态在结果到达后过渡到卡片，不增加固定等待；系统动画关闭时直接呈现结果。
+
+## 真正的 Bottom Sheet 与系统 Insets
+
+```sh
+bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest \
+  -Pkongye.labBuild=true -Pkongye.sheetTests=true --console=plain
+adb -s emulator-5580 install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5580 install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s emulator-5580 shell am instrument -w -r -e navigation gesture \
+  com.kongye.sandbox.lab.test/io.virtualapp.ui.BottomSheetFeatureCheck
+```
+
+在可丢弃模拟器里分别选择手势和三键导航后运行；截图写入 Lab 包外部私有目录 `files/bottom_sheet_qa/`。必须看到 `PASS BottomSheetFeatureCheck` 与 `INSTRUMENTATION_CODE: -1`。
+
+检查会实际打开宿主首页的三点菜单，再进入重命名输入页和系统软键盘，不启动原生分身进程。检查真实 `BottomSheetDialog` / `BottomSheetBehavior`、仅顶部圆角、横向无边距与物理屏幕贴底、无选项描边、状态栏前后像素不变、透明导航栏、输入时主按钮完整可见，以及设置页滚到底部后内容不被系统栏遮挡。开关逐像素检查白色滑块的上下及端部内边距；两种主题、开启和关闭分别截图。
+
+Android 30+ 通过 typed `WindowInsets` 与 `WindowInsetsAnimation.Callback` 应用键盘中间帧；较旧系统采用 `adjustResize` 与可见窗口检测，不把已经缩小的窗口再加一遍键盘高度。界面背景延伸到系统栏下，交互内容保留真实安全区。面板遮罩从状态栏以下开始，系统状态栏不暗化；底部背景延伸到导航区域，不另画色带或分割线。
+
+本轮实际结果：
+
+- Android 35、手势导航：`PASS BottomSheetFeatureCheck: 111 assertions`，`INSTRUMENTATION_CODE: -1`。这一版检查覆盖面板类型、贴底、无描边、状态栏像素、开关、软键盘及设置底部安全区。
+- Android 9、真实三键导航：扩展真实下滑关闭后通过 `143 assertions`，`INSTRUMENTATION_CODE: -1`，同时检查系统栏和旧系统键盘适配。测试仅临时关闭 Activity 窗口／任务转场以排除截图时机干扰，控件动画保持开启；结束后恢复原设置。旧模拟器使用真实屏幕尺寸，避免强制缩放后的截图坐标混淆。
+- 两种主题的菜单、键盘、开关开启／关闭及设置滚到底部的截图均已查看。证据在本机 `build/qa/bottom-sheet-evidence-gesture/` 和 `build/qa/bottom-sheet-evidence-api28-stable/`。
+- Android 35 的三键那一轮两次因模拟器图形进程退出而中断，未记作通过；三键验证改在 Android 9 完成。没有在用户真机安装或测试，也不验证原生分身启动或连点器的实际点击。
+- 原有桌面功能回归：`PASS DesktopFeatureCheck: 154 assertions`，`INSTRUMENTATION_CODE: -1`。命名、可选编号、独立快捷方式、自定义图片保存／恢复、系统实际选图与取消、主题和移除快捷方式均通过；`uiOnly=true` 明确跳过原生分身启动。
+- 旧系统测试器曾在返回窗口、保存名称后的节点读取和系统文件行点击处失败。现在显式创建新的首页测试任务并等待焦点，刷新辅助功能节点；输入窗口关闭后重连首页，文件行使用真实点按，并继续检查实际保存的图标像素。没有将失败的旧运行当作通过，也没有放宽名称、权限或图片结果断言。
+- 最终独立 Debug 构建成功，APK 签名验证成功，包名仍为 `com.kongye.sandbox.debug`。
+
 
 ## 内置图标
 

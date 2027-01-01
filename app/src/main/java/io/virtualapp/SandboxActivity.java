@@ -150,6 +150,7 @@ public class SandboxActivity extends Activity {
     private boolean desktopContentReady;
     private BrandSplashView activeSplashView;
     private DesktopEntry pendingLaunchEntry;
+    private KSheet appActionSheet;
     private KSheet renameAppSheet;
     private KSheet customIconSheet;
     private String pendingIconPackage;
@@ -1043,7 +1044,10 @@ public class SandboxActivity extends Activity {
                 ? ("当前虚拟位置：" + entry.locConfig.displayLabel(globalCfg))
                 : "当前使用手机真实位置";
 
+        if (appActionSheet != null) appActionSheet.dismiss();
         KSheet sheet = new KSheet(this, fullName, sub, false, true);
+        appActionSheet = sheet;
+        sheet.setOnDismissListener(() -> { if (appActionSheet == sheet) appActionSheet = null; });
 
         if (MeetingPermissions.WECOM.equals(entry.packageName)) {
             sheet.addOption(KIconView.Type.SHIELD, "相机与会议权限", "人脸识别、拍照、扫一扫、麦克风和悬浮窗", false,
@@ -1698,6 +1702,10 @@ public class SandboxActivity extends Activity {
         homeUpdateCheck = null;
         pendingUpdate = null;
         UpdateDialogHelper.dismissFor(this);
+        if (appActionSheet != null) {
+            appActionSheet.dismiss();
+            appActionSheet = null;
+        }
         if (shortcutSheet != null) {
             shortcutSheet.dismiss();
             shortcutSheet = null;
