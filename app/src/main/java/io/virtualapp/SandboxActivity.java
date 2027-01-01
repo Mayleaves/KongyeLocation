@@ -19,8 +19,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
 import android.text.InputFilter;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -69,6 +71,7 @@ import io.virtualapp.ui.KIconView;
 import io.virtualapp.ui.KSheet;
 import io.virtualapp.ui.KongyeWordmarkView;
 import io.virtualapp.ui.SquircleAppIconView;
+import io.virtualapp.ui.SelectionCard;
 import io.virtualapp.ui.UiKit;
 import io.virtualapp.ui.StartupPolicy;
 import io.virtualapp.ui.LaunchWindow;
@@ -153,6 +156,7 @@ public class SandboxActivity extends Activity {
     private KSheet appActionSheet;
     private KSheet renameAppSheet;
     private KSheet customIconSheet;
+    private final List<SelectionCard> appearancePreviews = new ArrayList<>();
     private String pendingIconPackage;
     private int pendingIconUser = -1;
     private String pendingIconOriginalLabel;
@@ -1099,12 +1103,82 @@ public class SandboxActivity extends Activity {
         sheet.show();
     }
 
+    /** The same chosen icon and opt-in name numbering are previewed in all appearance sheets. */
+    private final class AppearancePreview {
+        private final DesktopEntry entry;
+        private final LinearLayout card;
+        private final TextView name;
+        private final TextView numbering;
+        private final SelectionCard selection;
+
+        AppearancePreview(KSheet sheet, DesktopEntry entry) {
+            this.entry = entry;
+            card = new LinearLayout(SandboxActivity.this);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding(dp(14), dp(12), dp(14), dp(12));
+            ImageView icon = new ImageView(SandboxActivity.this);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            icon.setPadding(dp(5), dp(5), dp(5), dp(5));
+            icon.setBackground(UiKit.squircle(UiKit.BG_SUBTLE, dp(14)));
+            icon.setContentDescription("所选应用图标预览，不自动添加编号");
+            if (entry.icon != null) {
+                try { icon.setImageBitmap(CloneShortcutIcon.render(entry.icon)); }
+                catch (RuntimeException unavailable) { icon.setImageResource(android.R.drawable.sym_def_app_icon); }
+            } else icon.setImageResource(android.R.drawable.sym_def_app_icon);
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(64), dp(64));
+            iconLp.rightMargin = dp(12);
+            card.addView(icon, iconLp);
+            LinearLayout details = new LinearLayout(SandboxActivity.this);
+            details.setOrientation(LinearLayout.VERTICAL);
+            name = new TextView(SandboxActivity.this);
+            name.setTextSize(15f);
+            name.setTypeface(null, Typeface.BOLD);
+            name.setMaxLines(2);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            details.addView(name, new LinearLayout.LayoutParams(-1, -2));
+            numbering = new TextView(SandboxActivity.this);
+            numbering.setTextSize(12f);
+            numbering.setMaxLines(2);
+            numbering.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams numberLp = new LinearLayout.LayoutParams(-1, -2);
+            numberLp.topMargin = dp(5);
+            details.addView(numbering, numberLp);
+            card.addView(details, new LinearLayout.LayoutParams(0, -2, 1f));
+            selection = new SelectionCard(card, name, dp(16), progress ->
+                    numbering.setTextColor(SelectionCard.blendColor(UiKit.TEXT_2, UiKit.ROSE_DARK, progress)));
+            appearancePreviews.add(selection);
+            LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
+            cardLp.bottomMargin = dp(12);
+            sheet.getBody().addView(card, cardLp);
+            update(entry.label, !entry.spaceBadge.isEmpty(), false);
+        }
+
+        void update(String draftName, boolean showNumber, boolean animate) {
+            String base = draftName == null || draftName.trim().isEmpty() ? entry.originalLabel : draftName.trim();
+            boolean numbered = showNumber && entry.userId > 0;
+            name.setText(CloneNameStore.displayName(Collections.emptyMap(), entry.packageName, entry.userId,
+                    base, numbered));
+            numbering.setText((entry.userId > 0 ? (numbered ? "名称显示分身编号" : "名称不显示分身编号")
+                    : "名称与图标预览") + " · 图标不会自动加编号");
+            card.setContentDescription("应用外观预览，" + name.getText() + "，" + numbering.getText());
+            selection.setSelected(numbered, animate);
+        }
+
+        void finish() {
+            selection.finish();
+            appearancePreviews.remove(selection);
+        }
+    }
+
     private void showRenameAppSheet(final DesktopEntry entry) {
         if (renameAppSheet != null) renameAppSheet.dismiss();
         final KSheet sheet = new KSheet(this, entry.userId > 0 ? "重命名分身" : "重命名应用",
                 "仅修改显示名称，不影响原应用、账号数据和定位设置");
         renameAppSheet = sheet;
+        final AppearancePreview preview = new AppearancePreview(sheet, entry);
         sheet.setOnDismissListener(() -> {
+            preview.finish();
             if (renameAppSheet == sheet) renameAppSheet = null;
         });
         final EditText edit = new EditText(this);
@@ -1118,7 +1192,7 @@ public class SandboxActivity extends Activity {
         edit.setHint("例如：工作微信");
         edit.setHintTextColor(UiKit.TEXT_2);
         edit.setPadding(dp(14), dp(12), dp(14), dp(12));
-        edit.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(14)));
+        edit.setBackground(UiKit.squircle(UiKit.CARD_GRAY, dp(14)));
         sheet.getBody().addView(edit, new LinearLayout.LayoutParams(-1, -2));
         final CheckBox showNumber = new CheckBox(this);
         showNumber.setText("显示分身编号");
@@ -1126,6 +1200,15 @@ public class SandboxActivity extends Activity {
         showNumber.setChecked(!entry.spaceBadge.isEmpty());
         showNumber.setVisibility(entry.userId > 0 ? View.VISIBLE : View.GONE);
         sheet.getBody().addView(showNumber, new LinearLayout.LayoutParams(-1, -2));
+        showNumber.setOnCheckedChangeListener((button, checked) ->
+                preview.update(edit.getText().toString(), checked, true));
+        edit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable text) {
+                preview.update(text.toString(), showNumber.isChecked(), true);
+            }
+        });
         final boolean[] saving = {false};
         sheet.addPrimaryButton("保存名称", () -> {
             if (saving[0]) return;
@@ -1186,18 +1269,11 @@ public class SandboxActivity extends Activity {
         if (customIconSheet != null) customIconSheet.dismiss();
         KSheet sheet = new KSheet(this, "自定义图标", entry.label);
         customIconSheet = sheet;
+        final AppearancePreview preview = new AppearancePreview(sheet, entry);
         sheet.setOnDismissListener(() -> {
+            preview.finish();
             if (customIconSheet == sheet) customIconSheet = null;
         });
-        if (entry.icon != null) {
-            ImageView preview = new ImageView(this);
-            preview.setContentDescription("当前应用图标");
-            preview.setImageDrawable(entry.icon);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(72), dp(72));
-            lp.gravity = Gravity.CENTER_HORIZONTAL;
-            lp.bottomMargin = dp(12);
-            sheet.getBody().addView(preview, lp);
-        }
         sheet.addOption(KIconView.Type.FOLDER, "选择图片", "自动居中裁成正方形，无需相册全部访问权限", false, () -> {
             pendingIconPackage = entry.packageName;
             pendingIconUser = entry.userId;
@@ -1287,12 +1363,6 @@ public class SandboxActivity extends Activity {
         KSheet sheet = new KSheet(this, title, entry.label + (entry.spaceBadge.isEmpty() ? "" : " · " + entry.spaceBadge));
         shortcutSheet = sheet;
         shortcutSheetEntry = entry;
-        sheet.setOnDismissListener(() -> {
-            if (shortcutSheet == sheet) {
-                shortcutSheet = null;
-                shortcutSheetEntry = null;
-            }
-        });
         if (needsAttention) {
             sheet.setWarningTitle();
             TextView warning = new TextView(this);
@@ -1306,15 +1376,14 @@ public class SandboxActivity extends Activity {
             warningLp.bottomMargin = dp(12);
             sheet.getBody().addView(warning, warningLp);
         }
-        if (!needsAttention && entry.icon != null) {
-            ImageView preview = new ImageView(this);
-            preview.setContentDescription("桌面分身图标预览");
-            preview.setImageBitmap(CloneShortcutIcon.render(entry.icon));
-            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(64), dp(64));
-            iconLp.gravity = Gravity.CENTER_HORIZONTAL;
-            iconLp.bottomMargin = dp(12);
-            sheet.getBody().addView(preview, iconLp);
-        }
+        final AppearancePreview preview = needsAttention ? null : new AppearancePreview(sheet, entry);
+        sheet.setOnDismissListener(() -> {
+            if (preview != null) preview.finish();
+            if (shortcutSheet == sheet) {
+                shortcutSheet = null;
+                shortcutSheetEntry = null;
+            }
+        });
         TextView text = new TextView(this);
         text.setText(explanation);
         text.setTextSize(14);
@@ -1697,6 +1766,8 @@ public class SandboxActivity extends Activity {
     @Override
     protected void onDestroy() {
         themeTransition.finish();
+        for (SelectionCard preview : appearancePreviews) preview.finish();
+        appearancePreviews.clear();
         homeResumed = false;
         if (homeUpdateCheck != null) homeUpdateCheck.cancel();
         homeUpdateCheck = null;

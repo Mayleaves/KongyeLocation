@@ -9,6 +9,7 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -23,6 +24,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.widget.AbsListView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -54,10 +56,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import io.virtualapp.ui.KIconView;
+import io.virtualapp.ui.SelectionCard;
 import io.virtualapp.ui.SquircleAppIconView;
 import io.virtualapp.ui.UiKit;
 
@@ -295,6 +299,13 @@ public final class AppImportActivity extends Activity {
 
         adapter = new HostAppAdapter();
         listView.setAdapter(adapter);
+        listView.setRecyclerListener(adapter::onRowRecycled);
+        listView.setOnScrollListener(new AbsListView.OnScrollListener() {
+            @Override public void onScrollStateChanged(AbsListView view, int state) { }
+            @Override public void onScroll(AbsListView view, int first, int count, int total) {
+                adapter.finishHiddenRows();
+            }
+        });
         listView.setOnItemClickListener((parent, view, position, id) -> {
             if (importing || position < 0 || position >= filteredApps.size()) return;
             HostAppItem item = filteredApps.get(position);
@@ -581,6 +592,7 @@ public final class AppImportActivity extends Activity {
     }
 
     private void applyFilter() {
+        if (adapter != null) adapter.finishAnimations();
         String q = searchInput.getText().toString().trim().toLowerCase(Locale.ROOT);
         filteredApps.clear();
         for (HostAppItem item : allApps) {
@@ -600,6 +612,7 @@ public final class AppImportActivity extends Activity {
     }
 
     private void updateConfirmBar() {
+        if (importing && adapter != null) adapter.finishAnimations();
         int count = selectedPackages.size();
         boolean active = count > 0 && !importing;
         confirmBtn.setEnabled(active);
@@ -848,6 +861,8 @@ public final class AppImportActivity extends Activity {
     }
 
     private final class HostAppAdapter extends BaseAdapter {
+        private final Set<RowHolder> rows = Collections.newSetFromMap(new WeakHashMap<RowHolder, Boolean>());
+
         @Override public int getCount() { return filteredApps.size(); }
         @Override public HostAppItem getItem(int position) { return filteredApps.get(position); }
         @Override public long getItemId(int position) { return position; }
@@ -905,6 +920,7 @@ public final class AppImportActivity extends Activity {
                 row.addView(checkWrap, new LinearLayout.LayoutParams(dp(24), dp(24)));
 
                 holder = new RowHolder(row, icon, name, badge, detail, checkWrap, checkIcon);
+                rows.add(holder);
                 row.setTag(holder);
                 convertView = row;
             } else {
@@ -913,19 +929,17 @@ public final class AppImportActivity extends Activity {
 
             HostAppItem item = getItem(position);
             boolean isSelected = selectedPackages.contains(item.packageName);
-
-            holder.root.setBackground(UiKit.squircleBorder(
-                    isSelected ? UiKit.ROSE_SOFT : UiKit.CARD_GRAY,
-                    isSelected ? UiKit.ROSE : UiKit.LINE,
-                    1f,
-                    dp(18)));
-            holder.name.setText(item.label);
-
-            if (!item.versionName.isEmpty()) {
-                holder.detail.setText("版本 " + item.versionName);
-            } else {
-                holder.detail.setText(item.isUserApp ? "手机应用" : "系统应用");
+            boolean sameBinding = item.packageName.equals(holder.boundPackage);
+            if (!sameBinding) {
+                holder.selection.reset();
+                bindAppIcon(holder.icon, item.packageName);
             }
+            holder.boundPackage = item.packageName;
+            holder.boundPosition = position;
+            holder.name.setText(item.label);
+            String detail = item.versionName.isEmpty() ? (item.isUserApp ? "手机应用" : "系统应用")
+                    : "版本 " + item.versionName;
+            holder.detail.setText((isSelected ? "已选中" : "点击选择") + " · " + detail);
 
             if (item.alreadyImported) {
                 holder.badge.setVisibility(View.VISIBLE);
@@ -936,17 +950,34 @@ public final class AppImportActivity extends Activity {
                 holder.badge.setVisibility(View.GONE);
             }
 
-            if (isSelected) {
-                holder.checkWrap.setBackground(UiKit.squircle(UiKit.ROSE, dp(12)));
-                holder.checkIcon.setVisibility(View.VISIBLE);
-            } else {
-                holder.checkWrap.setBackground(UiKit.squircleBorder(
-                        UiKit.BG_SUBTLE, UiKit.isDark() ? 0xFF45495C : 0xFFC8CEDB, Math.max(1f, dp(1.4f)), dp(12)));
-                holder.checkIcon.setVisibility(View.GONE);
-            }
-
-            bindAppIcon(holder.icon, item.packageName);
+            holder.root.setContentDescription(item.label + "，" + holder.detail.getText()
+                    + (item.alreadyImported ? "，已添加" : ""));
+            holder.selection.setSelected(isSelected, sameBinding);
             return convertView;
+        }
+
+        void onRowRecycled(View view) {
+            if (!(view.getTag() instanceof RowHolder)) return;
+            RowHolder holder = (RowHolder) view.getTag();
+            // ListView also scraps visible rows during notifyDataSetChanged. Preserve that row's
+            // current colors for the same package; a different binding resets in getView instead.
+            boolean visibleRebind = listView.getWindowVisibility() == View.VISIBLE
+                    && holder.boundPosition >= listView.getFirstVisiblePosition()
+                    && holder.boundPosition <= listView.getLastVisiblePosition()
+                    && holder.boundPosition >= 0 && holder.boundPosition < filteredApps.size()
+                    && filteredApps.get(holder.boundPosition).packageName.equals(holder.boundPackage);
+            if (!visibleRebind) holder.selection.finish();
+        }
+
+        void finishHiddenRows() {
+            for (RowHolder holder : rows) {
+                if (listView.getWindowVisibility() != View.VISIBLE || !holder.root.isShown()
+                        || listView.indexOfChild(holder.root) < 0) holder.selection.finish();
+            }
+        }
+
+        void finishAnimations() {
+            for (RowHolder holder : rows) holder.selection.finish();
         }
     }
 
@@ -958,6 +989,10 @@ public final class AppImportActivity extends Activity {
         final TextView detail;
         final FrameLayout checkWrap;
         final KIconView checkIcon;
+        final SelectionCard selection;
+        final GradientDrawable checkSurface = new GradientDrawable();
+        String boundPackage;
+        int boundPosition = -1;
 
         RowHolder(LinearLayout root, SquircleAppIconView icon, TextView name,
                   TextView badge, TextView detail, FrameLayout checkWrap, KIconView checkIcon) {
@@ -968,11 +1003,36 @@ public final class AppImportActivity extends Activity {
             this.detail = detail;
             this.checkWrap = checkWrap;
             this.checkIcon = checkIcon;
+            checkSurface.setShape(GradientDrawable.OVAL);
+            checkWrap.setBackground(checkSurface);
+            checkWrap.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            checkIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            selection = new SelectionCard(root, name, UiKit.dp(root.getContext(), 18), progress -> {
+                checkSurface.setColor(SelectionCard.blendColor(UiKit.CHIP, UiKit.ROSE, progress));
+                checkIcon.setScaleX(progress);
+                checkIcon.setScaleY(progress);
+                icon.setScaleX(1f + 0.035f * progress);
+                icon.setScaleY(1f + 0.035f * progress);
+                detail.setTextColor(SelectionCard.blendColor(UiKit.TEXT_2, UiKit.ROSE_DARK, progress));
+            });
         }
     }
 
     @Override
+    protected void onStop() {
+        if (adapter != null) adapter.finishAnimations();
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
+        if (adapter != null) adapter.finishAnimations();
+        if (listView != null) {
+            listView.setRecyclerListener(null);
+            listView.setOnScrollListener(null);
+            listView.setOnItemClickListener(null);
+            listView.setAdapter(null);
+        }
         worker.shutdownNow();
         mainHandler.removeCallbacksAndMessages(null);
         super.onDestroy();

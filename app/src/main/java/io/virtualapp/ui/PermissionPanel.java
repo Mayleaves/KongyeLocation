@@ -49,7 +49,7 @@ public final class PermissionPanel {
                         : granted(host, Manifest.permission.NEARBY_WIFI_DEVICES) ? Access.ALLOWED : Access.DENIED;
             case OVERLAY: return Settings.canDrawOverlays(host) ? Access.ALLOWED : Access.DENIED;
             case INSTALL: return host.getPackageManager().canRequestPackageInstalls() ? Access.ALLOWED : Access.DENIED;
-            case CLICKER: return ClickerController.isServiceEnabled(host) ? Access.ALLOWED : Access.DENIED;
+            case CLICKER: return ClickerController.isBackendAuthorized(host) ? Access.ALLOWED : Access.DENIED;
             case SHORTCUTS:
                 // Support is not the manufacturer's permission grant. No portable API exposes that grant.
                 return Access.UNKNOWN;
@@ -71,7 +71,8 @@ public final class PermissionPanel {
         if (kind == Kind.OVERLAY) return new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, packageUri);
         if (kind == Kind.INSTALL) return new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, packageUri);
         if (kind == Kind.BATTERY) return new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
-        if (kind == Kind.CLICKER) return ClickerController.accessibilitySettingsIntent(host);
+        if (kind == Kind.CLICKER) return ClickerController.backend(host) == io.virtualapp.clicker.ClickerBackend.SHIZUKU
+                ? ClickerController.settingsIntent(host) : ClickerController.accessibilitySettingsIntent(host);
         return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri);
     }
 
@@ -104,7 +105,7 @@ public final class PermissionPanel {
         add(Kind.INSTALL, "安装更新包", "下载更新后调起系统安装器；安装仍需你确认。");
         add(Kind.SHORTCUTS, "桌面快捷方式", "到本应用的「权限」或「其他权限」中查找此项；部分系统没有单独开关。");
         add(Kind.BATTERY, "电池优化", "豁免优化可能减少后台限制，但不能防止低内存、崩溃或强行停止。");
-        add(Kind.CLICKER, "连点器无障碍", "仅在主动打开的目标中执行手动开始的点击；核对窗口身份，不记录页面文字。功能默认关闭，无需另开全局悬浮窗权限。");
+        add(Kind.CLICKER, "连点器执行权限", "仅在主动打开的目标中执行手动开始的点击，不记录页面文字。默认无障碍方式无需普通悬浮窗权限；可选 Shizuku 方式需 Shizuku 授权与普通悬浮窗权限。选择的方式在连点器设置中管理。");
     }
 
     private void add(Kind kind, String title, String purpose) {
@@ -140,6 +141,10 @@ public final class PermissionPanel {
         action.setBackground(UiKit.squircle(UiKit.ROSE_SOFT, UiKit.dp(host, 10)));
         UiKit.bindPressScale(action, 0.97f, () -> {
             if (kind == Kind.CLICKER) {
+                if (ClickerController.backend(host) == io.virtualapp.clicker.ClickerBackend.SHIZUKU) {
+                    host.startActivity(ClickerController.settingsIntent(host));
+                    return;
+                }
                 if (!ClickerController.openAccessibilitySettings(host)) Toast.makeText(host,
                         "请在系统无障碍中选择「" + ClickerController.serviceLabel(host) + "」", Toast.LENGTH_LONG).show();
                 return;

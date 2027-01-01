@@ -31,6 +31,11 @@ final class ClickerStore {
 
     boolean enabled() { return preferences.getBoolean("enabled", false); }
     boolean hidden() { return preferences.getBoolean("hidden", false); }
+    ClickerBackend backend() { return ClickerBackend.from(preferences.getString("backend", null)); }
+    void backend(ClickerBackend backend) {
+        if (backend == null) throw new IllegalArgumentException("Missing clicker backend");
+        requireSaved(preferences.edit().putString("backend", backend.key).commit());
+    }
 
     void enabled(boolean enabled) {
         SharedPreferences.Editor edit = preferences.edit().putBoolean("enabled", enabled);

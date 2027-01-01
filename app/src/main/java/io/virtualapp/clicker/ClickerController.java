@@ -21,7 +21,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import io.virtualapp.R;
 
 /**
- * Integration interface. Never starts/binds a service, writes secure settings, or starts clicking.
+ * Host launch interface. Never writes secure settings or starts clicking. Only the explicitly
+ * selected Shizuku backend starts its user-visible runtime after an authorized target launch.
  *
  * UI mutations (enabled/visibility/profile methods) must be called on the main thread. Queries,
  * beginLaunch, cancelLaunch and onAppLaunch may be called on any thread. Register the service
@@ -43,20 +44,43 @@ public final class ClickerController {
     private static final Handler LAUNCH_UI = new Handler(Looper.getMainLooper());
     private static final String ACCESSIBILITY_DETAILS = "android.settings.ACCESSIBILITY_DETAILS_SETTINGS";
     private static volatile ClickerAccessibilityService connected;
+    private static volatile ClickerShizukuService shizukuConnected;
     private static Runnable pendingExpiry;
 
     private ClickerController() { }
 
     public static boolean isEnabled(Context context) { return new ClickerStore(context).enabled(); }
+    public static ClickerBackend backend(Context context) { return new ClickerStore(context).backend(); }
+
+    public static void setBackend(Context context, ClickerBackend backend) {
+        requireMainThread();
+        synchronized (LAUNCHES) {
+            clearPending(context);
+            if (connected != null) connected.closeSession();
+            if (shizukuConnected != null) shizukuConnected.closeSession();
+            new ClickerStore(context).backend(backend);
+            if (connected != null) connected.preferencesChanged();
+            context.stopService(new Intent(context, ClickerShizukuService.class));
+            ClickerDiagnostics.record(context, "backend=" + backend.key);
+        }
+    }
+
+    public static boolean isBackendAuthorized(Context context) {
+        if (backend(context) == ClickerBackend.ACCESSIBILITY) return isServiceEnabled(context);
+        return ClickerShizukuBridge.running() && ClickerShizukuBridge.supported() && ClickerShizukuBridge.granted()
+                && Settings.canDrawOverlays(context);
+    }
 
     public static void setEnabled(Context context, boolean enabled) {
         requireMainThread();
         synchronized (LAUNCHES) {
             clearPending(context);
-            ClickerAccessibilityService service = service(context);
-            if (service != null) service.closeSession();
+            if (connected != null) connected.closeSession();
+            if (shizukuConnected != null) shizukuConnected.closeSession();
             new ClickerStore(context).enabled(enabled);
-            if (service != null) service.preferencesChanged();
+            if (connected != null) connected.preferencesChanged();
+            if (!enabled) context.stopService(new Intent(context, ClickerShizukuService.class));
+            ClickerDiagnostics.record(context, "enabled=" + enabled);
         }
     }
 
@@ -159,7 +183,7 @@ public final class ClickerController {
      */
     public static long beginLaunch(Context context, String packageName, int userId) {
         synchronized (LAUNCHES) {
-            if (!isEnabled(context) || !isServiceEnabled(context)) {
+            if (!isEnabled(context) || !isBackendAuthorized(context)) {
                 clearPending(context);
                 return 0L;
             }
@@ -173,9 +197,27 @@ public final class ClickerController {
             // versions. A NEW accepted explicit launch restores display, not running state.
             new ClickerStore(context).hidden(false);
             LAUNCHES.offer(request);
+            ClickerDiagnostics.record(context, "launch=" + token + " backend=" + backend(context).key);
             deliverPending(context);
+            if (backend(context) == ClickerBackend.SHIZUKU && service(context) == null) startShizukuRuntime(context, token);
             return token;
         }
+    }
+
+    private static void startShizukuRuntime(Context context, long token) {
+        Context host = context.getApplicationContext();
+        LAUNCH_UI.post(() -> {
+            synchronized (LAUNCHES) {
+                ClickerLaunchRequests.Request pending = LAUNCHES.pending(host.getPackageName(), SystemClock.uptimeMillis());
+                if (pending == null || pending.token != token || backend(host) != ClickerBackend.SHIZUKU || !isEnabled(host) || !isBackendAuthorized(host)) return;
+                try { host.startForegroundService(new Intent(host, ClickerShizukuService.class)); }
+                catch (RuntimeException refused) {
+                    LAUNCHES.cancel(token);
+                    refreshPendingExpiry(host);
+                    ClickerDiagnostics.record(host, "shizuku foreground-start-refused");
+                }
+            }
+        });
     }
 
     /** Cancels only that launch. A delayed failure from an older launch cannot cancel a newer one. */
@@ -184,7 +226,7 @@ public final class ClickerController {
         synchronized (LAUNCHES) {
             LAUNCHES.cancel(token);
             refreshPendingExpiry(context);
-            ClickerAccessibilityService service = service(context);
+            ClickerRuntime service = service(context);
             if (service != null) service.cancelLaunch(token);
         }
     }
@@ -199,7 +241,7 @@ public final class ClickerController {
         requireMainThread();
         synchronized (LAUNCHES) {
             new ClickerStore(context).hidden(false);
-            ClickerAccessibilityService service = service(context);
+            ClickerRuntime service = service(context);
             if (service != null) service.restoreControls();
         }
     }
@@ -209,7 +251,7 @@ public final class ClickerController {
         requireMainThread();
         synchronized (LAUNCHES) {
             clearPending(context);
-            ClickerAccessibilityService service = service(context);
+            ClickerRuntime service = service(context);
             if (service != null) service.hideControls();
             new ClickerStore(context).hidden(true);
         }
@@ -220,7 +262,7 @@ public final class ClickerController {
         requireMainThread();
         synchronized (LAUNCHES) {
             clearPending(context);
-            ClickerAccessibilityService service = service(context);
+            ClickerRuntime service = service(context);
             if (service != null) service.closeSession();
             new ClickerStore(context).hidden(true);
             if (service != null) service.preferencesChanged();
@@ -230,7 +272,7 @@ public final class ClickerController {
     /** Optional immediate hook for the host's Home/Settings onResume; does not erase saved plans. */
     public static void onHostUiResumed(Context context) {
         requireMainThread();
-        ClickerAccessibilityService service = service(context);
+        ClickerRuntime service = service(context);
         if (service != null) service.hostUiResumed();
     }
 
@@ -282,15 +324,32 @@ public final class ClickerController {
 
     public static String statusText(Context context) {
         if (!isEnabled(context)) return context.getString(R.string.kongye_clicker_disabled);
+        if (backend(context) == ClickerBackend.SHIZUKU) {
+            if (!ClickerShizukuBridge.installed(context)) return context.getString(R.string.kongye_clicker_shizuku_missing);
+            if (!ClickerShizukuBridge.running()) return context.getString(R.string.kongye_clicker_shizuku_stopped);
+            if (!ClickerShizukuBridge.supported()) return context.getString(R.string.kongye_clicker_shizuku_unsupported);
+            if (!ClickerShizukuBridge.granted()) return context.getString(R.string.kongye_clicker_shizuku_permission);
+            if (!Settings.canDrawOverlays(context)) return context.getString(R.string.kongye_clicker_overlay_permission);
+            ClickerRuntime runtime = service(context);
+            return runtime == null ? context.getString(R.string.kongye_clicker_wait_launch) : runtime.statusText();
+        }
         if (!isServiceEnabled(context)) return context.getString(R.string.kongye_clicker_permission_needed);
-        ClickerAccessibilityService service = service(context);
+        ClickerRuntime service = service(context);
         return service == null ? context.getString(R.string.kongye_clicker_disconnected) : service.statusText();
+    }
+
+    public static String diagnostics(Context context) {
+        return "backend=" + backend(context).key + " enabled=" + isEnabled(context)
+                + " savedAccessibility=" + isServiceEnabled(context) + " connected=" + isServiceConnected(context)
+                + " shizukuRunning=" + ClickerShizukuBridge.running() + " shizukuGranted=" + ClickerShizukuBridge.granted()
+                + " overlayGranted=" + Settings.canDrawOverlays(context) + "\n" + statusText(context)
+                + "\n" + ClickerDiagnostics.history(context);
     }
 
     static void attach(ClickerAccessibilityService service) {
         synchronized (LAUNCHES) {
             connected = service;
-            deliverPending(service);
+            if (backend(service) == ClickerBackend.ACCESSIBILITY) deliverPending(service);
         }
     }
 
@@ -300,7 +359,20 @@ public final class ClickerController {
             // Do not copy the disconnected service's target/progress into pending. A different,
             // still-fresh explicit launch made while disconnected is allowed to wait here.
             // An actual authorization loss, unlike connection loss, cancels pending authority.
-            if (!isServiceEnabled(service)) clearPending(service);
+            if (backend(service) == ClickerBackend.ACCESSIBILITY && !isServiceEnabled(service)) clearPending(service);
+        }
+    }
+
+    static void attach(ClickerShizukuService service) {
+        synchronized (LAUNCHES) {
+            shizukuConnected = service;
+            if (backend(service) == ClickerBackend.SHIZUKU) deliverPending(service);
+        }
+    }
+    static void detach(ClickerShizukuService service) {
+        synchronized (LAUNCHES) {
+            if (shizukuConnected == service) shizukuConnected = null;
+            if (backend(service) == ClickerBackend.SHIZUKU && !isBackendAuthorized(service)) clearPending(service);
         }
     }
 
@@ -308,11 +380,11 @@ public final class ClickerController {
     private static void deliverPending(Context context) {
         ClickerLaunchRequests.Request request = LAUNCHES.pending(context.getPackageName(), SystemClock.uptimeMillis());
         if (request != null) {
-            if (!isEnabled(context) || !isServiceEnabled(context)) {
+            if (!isEnabled(context) || !isBackendAuthorized(context)) {
                 clearPending(context);
                 return;
             }
-            ClickerAccessibilityService service = service(context);
+            ClickerRuntime service = service(context);
             if (service != null && service.requestLaunch(request.token, request.packageName, request.userId, request.launchedAt)) {
                 LAUNCHES.delivered(request.token);
             }
@@ -342,19 +414,18 @@ public final class ClickerController {
         LAUNCH_UI.postDelayed(pendingExpiry, request.remainingMs(now));
     }
 
-    private static ClickerAccessibilityService service(Context context) {
-        ClickerAccessibilityService service = connected;
-        return service != null && service.connected() && service.getPackageName().equals(context.getPackageName())
-                ? service : null;
+    private static ClickerRuntime service(Context context) {
+        ClickerRuntime service = backend(context) == ClickerBackend.SHIZUKU ? shizukuConnected : connected;
+        return service != null && service.connected() && service.getPackageName().equals(context.getPackageName()) ? service : null;
     }
 
     private static void pauseForEdit(Context context) {
-        ClickerAccessibilityService service = service(context);
+        ClickerRuntime service = service(context);
         if (service != null) service.pauseForEdit();
     }
 
     private static void refreshProfile(Context context) {
-        ClickerAccessibilityService service = service(context);
+        ClickerRuntime service = service(context);
         if (service != null) service.profileChanged();
     }
 

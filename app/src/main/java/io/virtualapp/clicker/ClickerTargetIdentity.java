@@ -119,6 +119,12 @@ final class ClickerTargetIdentity {
         return verifyVirtual(windowPackage, null, null);
     }
 
+    /** Shizuku supplies global focused component metadata; virtual task/process/user checks remain mandatory. */
+    Binding verifyFocusedComponent(ComponentName focused) {
+        if (focused == null || userId < 0 || !hostPackage.equals(focused.getPackageName())) return null;
+        return verifyVirtual(hostPackage, hostPackage, focused.getClassName());
+    }
+
     private Binding verifyVirtual(String windowPackage, String eventPackage, String eventClass) {
         if (userId < 0 || !acceptsPackage(windowPackage)) return null;
         try {

@@ -5,7 +5,8 @@ final class ClickerDock {
     private ClickerDock() { }
 
     static int edgeX(boolean right, int size, ClickerGeometry.Bounds safe) {
-        return Math.round(right ? safe.right - size / 2f : safe.left);
+        // Keep a full-size touch window inside the safe area; its glyph supplies the visual half.
+        return Math.round(right ? Math.max(safe.left, safe.right - size) : safe.left);
     }
 
     static int keepY(float y, int size, ClickerGeometry.Bounds safe) {

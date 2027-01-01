@@ -4,12 +4,11 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
-import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.support.annotation.Nullable;
-import android.support.v7.widget.DividerItemDecoration;
 import android.support.v7.widget.OrientationHelper;
+import android.support.v7.widget.SimpleItemAnimator;
 import android.support.v7.widget.StaggeredGridLayoutManager;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -32,6 +31,7 @@ import io.virtualapp.home.adapters.CloneAppListAdapter;
 import io.virtualapp.home.models.AppInfo;
 import io.virtualapp.home.models.AppInfoLite;
 import io.virtualapp.sys.Installd;
+import io.virtualapp.ui.UiKit;
 import io.virtualapp.widgets.DragSelectRecyclerView;
 
 
@@ -76,19 +76,23 @@ public class ListAppFragment extends VFragment<ListAppContract.ListAppPresenter>
     @Override
     public void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        mAdapter.saveInstanceState(outState);
+        if (mAdapter != null) mAdapter.saveInstanceState(outState);
     }
 
     @Override
     public void onViewCreated(View view, Bundle savedInstanceState) {
+        view.setBackgroundColor(UiKit.BG);
         mRecyclerView = (DragSelectRecyclerView) view.findViewById(R.id.select_app_recycler_view);
         mProgressBar = (ProgressBar) view.findViewById(R.id.select_app_progress_bar);
         mInstallButton = (Button) view.findViewById(R.id.select_app_install_btn);
+        mInstallButton.setEnabled(false);
         mRecyclerView.setLayoutManager(new StaggeredGridLayoutManager(1, OrientationHelper.VERTICAL));
-        DividerItemDecoration dividerItemDecoration = new DividerItemDecoration(getContext(), DividerItemDecoration.VERTICAL);
-        dividerItemDecoration.setDrawable(new ColorDrawable(0x1f000000));
-        mRecyclerView.addItemDecoration(dividerItemDecoration);
+        if (mRecyclerView.getItemAnimator() instanceof SimpleItemAnimator) {
+            // Keep the same holder on a selection notification; the card animates its own colors.
+            ((SimpleItemAnimator) mRecyclerView.getItemAnimator()).setSupportsChangeAnimations(false);
+        }
         mAdapter = new CloneAppListAdapter(getActivity(), getSelectFrom());
+        mAdapter.setMaxSelectionCount(9);
         mRecyclerView.setAdapter(mAdapter);
         mAdapter.setOnItemClickListener(new CloneAppListAdapter.ItemEventListener() {
             @Override
@@ -109,6 +113,7 @@ public class ListAppFragment extends VFragment<ListAppContract.ListAppPresenter>
             }
         });
         mAdapter.setSelectionListener(count -> {
+            if (mInstallButton == null) return;
             mInstallButton.setEnabled(count > 0);
             mInstallButton.setText(String.format(Locale.ENGLISH, XApp.getApp().getResources().getString(R.string.install_d), count));
         });
@@ -134,13 +139,32 @@ public class ListAppFragment extends VFragment<ListAppContract.ListAppPresenter>
     }
 
     @Override
+    public void onDestroyView() {
+        if (mRecyclerView != null) {
+            mRecyclerView.setDragSelectActive(false, 0);
+            mRecyclerView.setAdapter(null);
+        }
+        if (mAdapter != null) {
+            mAdapter.setSelectionListener(null);
+            mAdapter.setOnItemClickListener(null);
+        }
+        mAdapter = null;
+        mRecyclerView = null;
+        mProgressBar = null;
+        mInstallButton = null;
+        super.onDestroyView();
+    }
+
+    @Override
     public void startLoading() {
+        if (mProgressBar == null || mRecyclerView == null) return;
         mProgressBar.setVisibility(View.VISIBLE);
         mRecyclerView.setVisibility(View.GONE);
     }
 
     @Override
     public void loadFinish(List<AppInfo> infoList) {
+        if (mAdapter == null || mRecyclerView == null || mProgressBar == null) return;
         mAdapter.setList(infoList);
         mRecyclerView.setDragSelectActive(false, 0);
         mAdapter.setSelected(0, false);

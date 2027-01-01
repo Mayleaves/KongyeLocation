@@ -31,6 +31,7 @@ final class ClickerScheduler {
     private final Timer timer;
     private final Dispatcher dispatcher;
     private final Listener listener;
+    private final long resultTimeoutMs;
     private boolean running;
     private boolean inFlight;
     private long generation;
@@ -45,9 +46,15 @@ final class ClickerScheduler {
     private Runnable timeout;
 
     ClickerScheduler(Timer timer, Dispatcher dispatcher, Listener listener) {
+        this(timer, dispatcher, listener, RESULT_TIMEOUT_MS);
+    }
+
+    ClickerScheduler(Timer timer, Dispatcher dispatcher, Listener listener, long resultTimeoutMs) {
+        if (resultTimeoutMs < RESULT_TIMEOUT_MS || resultTimeoutMs > 20_000L) throw new IllegalArgumentException("Invalid callback timeout");
         this.timer = timer;
         this.dispatcher = dispatcher;
         this.listener = listener;
+        this.resultTimeoutMs = resultTimeoutMs;
     }
 
     boolean start(int intervalMs, int count, boolean resetProgress) {
@@ -140,7 +147,7 @@ final class ClickerScheduler {
                     if (inFlight && inFlightId == gestureId) pause(Reason.TIMEOUT);
                 }
             };
-            timer.postDelayed(timeout, RESULT_TIMEOUT_MS);
+            timer.postDelayed(timeout, resultTimeoutMs);
         }
     }
 

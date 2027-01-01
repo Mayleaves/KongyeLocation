@@ -85,7 +85,7 @@ public final class ClickerPolicyCheck {
 
     private static void docking() {
         ClickerGeometry.Bounds safe = new ClickerGeometry.Bounds(20, 60, 1060, 2300);
-        equal(1036, ClickerDock.edgeX(true, 48, safe));
+        equal(1012, ClickerDock.edgeX(true, 48, safe));
         equal(20, ClickerDock.edgeX(false, 48, safe));
         equal(60, ClickerDock.keepY(-200, 48, safe));
         equal(2252, ClickerDock.keepY(3000, 48, safe));

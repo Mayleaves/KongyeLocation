@@ -23,7 +23,7 @@ android {
                 ? 'io.virtualapp.update.StartupUpdateFeatureCheck' : 'io.virtualapp.home.DesktopFeatureCheck'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
     }
-    buildFeatures { buildConfig true }
+    buildFeatures { buildConfig true; aidl true }
     packaging { jniLibs { useLegacyPackaging true } }
     sourceSets { main { assets.srcDir layout.buildDirectory.dir('generated/probe-assets').get().asFile } }
     def releaseKeystore = System.getenv('KONGYE_RELEASE_KEYSTORE_PATH')
@@ -70,6 +70,8 @@ def bundleProbe = tasks.register('bundleProbe', Sync) {
 tasks.named('preBuild').configure { dependsOn bundleProbe }
 dependencies {
     implementation project(':lib')
+    implementation('dev.rikka.shizuku:api:13.1.5') { exclude group: 'androidx.annotation', module: 'annotation' }
+    implementation('dev.rikka.shizuku:provider:13.1.5') { exclude group: 'androidx.annotation', module: 'annotation' }
     implementation 'com.android.support:multidex:1.0.3'
     implementation 'com.android.support:appcompat-v7:28.0.0'
     implementation 'com.android.support:support-compat:28.0.0'
@@ -129,6 +131,10 @@ dependencies {
         source 'src/main/java/io/virtualapp/clicker/ClickerServiceAuthorization.java'
         source 'src/main/java/io/virtualapp/clicker/ClickerTargetAcquisition.java'
         source 'src/main/java/io/virtualapp/clicker/ClickerDock.java'
+        source 'src/main/java/io/virtualapp/clicker/ClickerPointerGesture.java'
+        source 'src/main/java/io/virtualapp/clicker/ClickerWindowRecovery.java'
+        source 'src/main/java/io/virtualapp/clicker/ClickerBackend.java'
+        source 'src/main/java/io/virtualapp/clicker/ClickerShellWindowSnapshot.java'
         source fileTree('src/clickerCheck/java') { include '**/*.java' }
         classpath = files()
         destinationDirectory.set(clickerClasses)
@@ -149,7 +155,19 @@ dependencies {
         classpath = files(clickerClasses)
         mainClass.set('io.virtualapp.clicker.ClickerLaunchLifecycleCheck')
     }
+    def checkInteraction = tasks.register("check${variant}ClickerInteraction", JavaExec) {
+        group = 'verification'
+        dependsOn compileClicker
+        classpath = files(clickerClasses)
+        mainClass.set('io.virtualapp.clicker.ClickerInteractionCheck')
+    }
+    def checkShellWindows = tasks.register("check${variant}ClickerShellWindows", JavaExec) {
+        group = 'verification'
+        dependsOn compileClicker
+        classpath = files(clickerClasses)
+        mainClass.set('io.virtualapp.clicker.ClickerShellWindowSnapshotCheck')
+    }
     tasks.withType(Test).matching { it.name == "test${variant}UnitTest" }.configureEach {
-        dependsOn checkNames, checkStartup, checkClicker, checkLifecycle
+        dependsOn checkNames, checkStartup, checkClicker, checkLifecycle, checkInteraction, checkShellWindows
     }
 }

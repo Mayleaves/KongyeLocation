@@ -114,8 +114,8 @@ def main():
         check(command("acquire").get("token", 0) > 0, "Explicit already-foreground launch was not accepted")
         state = wait(lambda s: s.get("visible") and not s.get("expanded"),
                      "Already-foreground target never received the default bubble")
-        check(abs(state["bounds"][2] - state["bounds"][0] - 24 * density) <= 2,
-              "Default bubble was not half hidden")
+        check(abs(state["bounds"][2] - state["bounds"][0] - 48 * density) <= 2,
+              "Default entry did not retain the full touch window")
         check(state["pid"] == pid, "Displaying controls restarted the host process")
         shot("bubble-default.png")
         tap(*point(state["bounds"]))
@@ -166,13 +166,15 @@ def main():
         x, y = point(state["bounds"])
         adb("shell", "input", "draganddrop", round(x), round(y), round(16 * density), round(y + 64 * density), 650)
         state = wait(lambda s: s.get("visible") and s.get("bounds", [999])[0] <= 1
-                     and abs(s["bounds"][2] - s["bounds"][0] - 24 * density) <= 2,
+                     and abs(s["bounds"][2] - s["bounds"][0] - 48 * density) <= 2,
                      "Released bubble did not dock half hidden at the left edge")
         shot("bubble-left.png")
         tap(*point(state["bounds"]))
-        wait(lambda s: s.get("expanded"), "Left-edge bubble did not expand")
-        wait(lambda s: s.get("visible") and not s.get("expanded"), "Paused idle controls did not fold", timeout=9)
-        check(counter()["count"] == 3 and counter()["pid"] == native_pid, "Idle fold restarted the target or resumed clicks")
+        state = wait(lambda s: s.get("expanded"), "Left-edge bubble did not expand")
+        left, top, right, bottom = state["bounds"]
+        tap(left + (right - left) / 4, top + 220 * density)
+        wait(lambda s: s.get("visible") and not s.get("expanded"), "Manual Fold did not restore the entry")
+        check(counter()["count"] == 3 and counter()["pid"] == native_pid, "Manual fold restarted the target or resumed clicks")
         command("settings")
         wait(lambda s: not s.get("visible") and s.get("granted"), "Controls did not hide on host Settings")
         wait_focus(f"{HOST}/io.virtualapp.clicker.ClickerSettingsActivity")

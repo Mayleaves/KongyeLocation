@@ -1,6 +1,29 @@
 # 界面细节与可选工具回归
 
+## Shizuku、悬浮入口与卡片修复：本次代码检查
+
+本次没有启动模拟器、安装 APK 或执行设备交互，按用户要求只做代码检查和编译。Shizuku 在设置中由用户主动选择，SDK/Provider 固定为 `13.1.5`；默认仍是无障碍方式。SDK 的普通注解传递依赖不进入 Runtime，保留现有 Support UI，不迁移 AndroidX。
+
+```sh
+python3 -I app/src/uiCheck/check_card_states.py "$PWD"
+bash ./gradlew :app:checkDebugClickerPolicy :app:checkReleaseClickerPolicy \
+  :app:checkDebugClickerLifecycle :app:checkReleaseClickerLifecycle \
+  :app:checkDebugClickerInteraction :app:checkReleaseClickerInteraction \
+  :app:checkDebugClickerShellWindows :app:checkReleaseClickerShellWindows \
+  :app:compileReleaseJavaWithJavac :app:assembleDebug --console=plain
+```
+
+已执行的结果：卡片源码检查 `19` 项通过；Debug／Release 分别通过连点策略 `611`、授权与启动状态 `81`、交互模型 `24`、Shell 窗口元数据解析 `293` 条断言。命名 `60`、开屏与更新 `47` 条旧检查也分别通过。两个构建的 Android Java 编译以及普通 Debug 打包成功。日志：本机 `build/qa/clicker-shizuku-final-build.log`。首次编译曾因 AIDL 仅给 destroy 编号而失败，已给所有方法显式编号并重编成功；未把失败记作通过。
+
+代码检查覆盖：直接拖动而非移动取消长按、取消触摸不误点击、完整 48dp 触摸窗与半图标、短暂窗口缺失只暂停不立即拆窗、关闭后不复活；Shell 前台组件／token／显示／边界／可见性／遮挡与自有随机 Overlay prefix 的严格解析；当前 AppImportActivity 的 HostAppAdapter、旧列表、图标编辑与外观预览的无描边选择动画、重绑、回收、隐藏和销毁。源码检查不等于验证了设备上动画效果或 Shizuku 实际输入。
+
+可选 Shizuku 用户服务只接受已核实宿主 UID，tap 限制为宿主窗口；执行固定 dumpsys/input 参数数组，每条命令有输出和时间上限。不写入 Secure、不提供永久授权开关、不移除系统 10 秒确认。宿主同时核实 opaque stub、OS／虚拟任务、虚拟进程及用户；无有效元数据、第三方遮挡、权限失效或焦点变化时不发后续点击。dumpsys 与 input 并非原子目标投递，前台切换仍受系统调度影响。用户手机上的 Manager 授权、后台限制、窗口格式、悬浮触摸和实际点击均尚未验证，需用户安装测试；不兼容时可切回无障碍。
+
+本机 Debug 包：`build/qa/KongyeLocation-shizuku-clicker-debug.apk`，包名 `com.kongye.sandbox.debug`，签名与 SHA-256 校验通过；不会覆盖正式版。以下设备命令与旧结果仅供历史记录和以后回归。
+
 下面保留可重复运行的检查命令，实际结果按改动阶段分别记录。提交 `b2ee0ca` 增加工具时尚未执行这些检查，不能把旧的启动／更新记录或其他阶段的结果当作本次新增行为已经通过。
+
+本次 Shizuku 与卡片修复按用户要求只做源码／纯 Java 检查和编译，不启动模拟器、不使用 adb、不执行设备交互。下面保留的设备命令用于以后手动回归；旧设备结果单独标注，不能当作新版已通过。
 
 只使用没有个人数据的可丢弃模拟器和独立 Lab 包，不能指向日常使用的手机或正式包。
 
@@ -105,7 +128,7 @@ adb -s emulator-5580 shell am instrument -w -r \
 - 新安装默认关闭；仅打开设置不授权无障碍、不开始点击。
 - 启用但未授权时，首屏提供系统入口和准确的正式／调试／测试服务名称；已授权待连接不等于未授权。系统允许时直达详情，受保护时回到公开列表；不反复申请，不用 Shizuku 绕过。撤销授权立即不可运行。
 - 从宿主打开目标应用后显示控制，不自动开始；其他应用与宿主主页／设置不允许点击。
-- 默认半隐藏靠边，点击展开。暂停闲置约 5 秒收起，运行中不自动收起；长按拖动，底部关闭目标出现，松手关闭本次会话。
+- 默认半隐藏箭头靠边，整个 48dp 入口可点按／拖动；点击展开、手动收起，不再闲置自动收起。长按拖动时底部关闭目标出现，松手关闭本次会话。
 - 关闭按钮和拖动关闭后，再从宿主打开目标可恢复悬浮球，不要求回设置、卸载或重启；恢复后仍需手动开始。
 - 最小整数间隔、有限次数、无限模式和偏移半径都可配置；实际点击必须串行等待系统回调，不承诺配置值等于实际频率。
 - 保存多个方案，重开软件后参数仍在但运行状态不恢复；可以选择、重命名、删除方案。
@@ -131,9 +154,9 @@ python3 -I qa/ui-tools/check_clicker_overlay.py \
 
 测试桥仅参与 Debug 编译，调用受 `android.permission.DUMP` 限制，且运行时只接受 `.lab` 包；普通 Debug 拒绝操作，Release 不含此桥。目标固定为无账号、无网络的原生计数页面，不接受任意目标参数。脚本拒绝非模拟器，不安装／卸载软件、不授予权限、不使用 Root 或 Shizuku。它通过真实 `adb input` 操作悬浮窗，计数页只向自身测试结果文件写入次数和 PID。
 
-检查已经在前台、没有新的窗口事件的目标仍能获得半隐藏入口；点击展开、手动开始并实际送达 3 次手势；关闭后连续 6 次新启动请求可恢复，不重启宿主／目标，不重复授权，也不自动点击。还检查长按底部关闭、左侧吸附、暂停闲置收起，以及宿主设置和系统无障碍页的真实窗口焦点。截图必须在页面获得焦点后采集，不能把 `startActivity` 返回当作页面已绘制。
+检查已经在前台、没有新的窗口事件的目标仍能获得半隐藏入口；点击展开、手动开始并实际送达 3 次手势；关闭后连续 6 次新启动请求可恢复，不重启宿主／目标，不重复授权，也不自动点击。还检查长按底部关闭、左侧吸附、手动收起，以及宿主设置和系统无障碍页的真实窗口焦点。截图必须在页面获得焦点后采集，不能把 `startActivity` 返回当作页面已绘制。
 
-### 本轮验证范围
+### `6d79cc2` 验证范围（历史，不代表当前新增方式）
 
 - Debug／Release 纯 Java 检查分别通过：命名 `60`、启动与更新 `47`、连点策略 `611`、授权与启动／窗口获取状态 `81` 条断言。后者新增只读授权解析检查，不依赖是否已经绑定服务。日志：`build/qa/clicker-shared-regression-build.log`、`build/qa/clicker-consent-lab-build.log`。
 - 新关闭动画检查通过 `7` 条断言，采样到 `9` 个中间位置；共享面板回归通过 `143` 条断言，均有 `INSTRUMENTATION_CODE: -1`。后者覆盖明暗主题、系统栏、键盘、真实菜单及下滑关闭；最新截图已查看，位于 `build/qa/clicker-shared-sheet-evidence/`。

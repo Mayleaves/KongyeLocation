@@ -34,6 +34,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.virtualapp.ui.KSheet;
+import io.virtualapp.ui.SelectionCard;
 import io.virtualapp.ui.UiKit;
 
 /** An opt-in, native editor. Drafts live only in the sheet until an explicit successful save. */
@@ -222,6 +223,7 @@ public final class BuiltInIconSheet {
 
         void dismissed() {
             if (!closed.compareAndSet(false, true)) return;
+            if (ui != null) ui.stopAnimations();
             ui = null; // Do not retain EditTexts, previews or the Activity's dialog during worker completion.
             if (active.get() == this) active = new WeakReference<>(null);
             // cancel and the final atomic replacement are serialized. A committed save is not undone.
@@ -243,6 +245,7 @@ public final class BuiltInIconSheet {
             if (request != null) request.cancel();
             request = null;
             onSaved = null;
+            if (ui != null) ui.stopAnimations();
             ui = null;
             if (active.get() == this) active = new WeakReference<>(null);
             if (registered) {
@@ -358,13 +361,16 @@ public final class BuiltInIconSheet {
         final TextView status;
         final TextView count;
         final EditText text;
+        final TextView cancel;
         final ColorControls background;
         final ColorControls foreground;
         final LinearLayout patterns;
         final LinearLayout textSection;
         final List<View> controls = new ArrayList<>();
         final List<TextView> modeButtons = new ArrayList<>();
+        final List<SelectionCard> modeCards = new ArrayList<>();
         final List<LinearLayout> patternButtons = new ArrayList<>();
+        final List<SelectionCard> patternCards = new ArrayList<>();
         final List<PreviewView> patternPreviews = new ArrayList<>();
         IconStyle.Mode mode = IconStyle.Mode.PATTERN;
         IconStyle.Pattern pattern = IconStyle.Pattern.STAR;
@@ -399,8 +405,9 @@ public final class BuiltInIconSheet {
                 button.setGravity(Gravity.CENTER);
                 modes.addView(button, cell(dp(48), modes.getChildCount() > 0));
                 modeButtons.add(button);
+                modeCards.add(new SelectionCard(button, button, dp(14)));
                 controls.add(button);
-                UiKit.bindPressScale(button, 0.97f, () -> {
+                UiKit.bindPressScaleOpaque(button, 0.97f, () -> {
                     if (!editor.interactive() || mode == option) return;
                     sheet.beginContentTransition();
                     mode = option;
@@ -426,9 +433,10 @@ public final class BuiltInIconSheet {
                     tile.addView(name, spaced(3));
                     row.addView(tile, cell(-2, row.getChildCount() > 0));
                     patternButtons.add(tile);
+                    patternCards.add(new SelectionCard(tile, name, dp(14)));
                     patternPreviews.add(small);
                     controls.add(tile);
-                    UiKit.bindPressScale(tile, 0.97f, () -> {
+                    UiKit.bindPressScaleOpaque(tile, 0.97f, () -> {
                         if (!editor.interactive()) return;
                         pattern = choice;
                         updatePreview();
@@ -455,15 +463,15 @@ public final class BuiltInIconSheet {
             body.addView(foreground.section, new LinearLayout.LayoutParams(-1, -2));
             text.addTextChangedListener(watcher(this::updatePreview));
 
-            TextView cancel = label("取消，不更改图标", 14, UiKit.TEXT_2);
+            cancel = label("取消，不更改图标", 14, UiKit.TEXT_2);
             cancel.setGravity(Gravity.CENTER);
             cancel.setMinimumHeight(dp(48));
             cancel.setPadding(dp(8), dp(10), dp(8), dp(10));
-            cancel.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(14)));
+            cancel.setBackground(UiKit.squircle(UiKit.CARD_GRAY, dp(14)));
             LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(-1, -2);
             cancelLp.topMargin = dp(14);
             body.addView(cancel, cancelLp);
-            UiKit.bindPressScale(cancel, 0.97f, editor::dismiss, null);
+            UiKit.bindPressScaleOpaque(cancel, 0.97f, editor::dismiss, null);
             sheet.addPrimaryButton("保存图标", editor::save, false);
         }
 
@@ -518,19 +526,14 @@ public final class BuiltInIconSheet {
             for (int i = 0; i < modes.length; i++) {
                 TextView button = modeButtons.get(i);
                 boolean selected = modes[i] == mode;
-                button.setTextColor(selected ? UiKit.ROSE_DARK : UiKit.INK);
-                button.setBackground(UiKit.squircleBorder(selected ? UiKit.ROSE_SOFT : UiKit.CARD_GRAY,
-                        selected ? UiKit.ROSE : UiKit.LINE, 1f, dp(14)));
-                button.setSelected(selected);
+                modeCards.get(i).setSelected(selected, true);
                 button.setContentDescription(modes[i].label + (selected ? "，已选中" : ""));
             }
             IconStyle.Pattern[] choices = IconStyle.Pattern.values();
             for (int i = 0; i < choices.length; i++) {
                 boolean selected = choices[i] == pattern;
                 LinearLayout tile = patternButtons.get(i);
-                tile.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY,
-                        selected ? UiKit.ROSE : UiKit.LINE, selected ? dp(2) : 1f, dp(14)));
-                tile.setSelected(selected);
+                patternCards.get(i).setSelected(selected, true);
                 tile.setContentDescription(choices[i].label + (selected ? "，已选中" : ""));
                 patternPreviews.get(i).setStyle(new IconStyle(IconStyle.Mode.PATTERN, choices[i],
                         effectiveBackground, foregroundColor, ""));
@@ -580,11 +583,21 @@ public final class BuiltInIconSheet {
         }
 
         void setInputsEnabled(boolean enabled) {
-            for (View view : controls) {
-                view.setEnabled(enabled);
-                view.setAlpha(enabled ? 1f : 0.55f);
-            }
+            for (View view : controls) view.setEnabled(enabled);
             updateTransparentChoice(enabled);
+        }
+
+        void stopAnimations() {
+            for (SelectionCard card : modeCards) card.finish();
+            for (SelectionCard card : patternCards) card.finish();
+            background.stopAnimations();
+            foreground.stopAnimations();
+            for (View view : controls) {
+                view.animate().cancel();
+                view.setScaleX(1f);
+                view.setScaleY(1f);
+            }
+            cancel.animate().cancel();
         }
 
         void updateTransparentChoice(boolean enabled) {
@@ -593,11 +606,7 @@ public final class BuiltInIconSheet {
             TextView choice = background.transparent;
             choice.setText(allowed ? "透明背景 · 只保留图案或文字" : "透明背景仅适用于图案或文字");
             choice.setEnabled(enabled && allowed);
-            choice.setAlpha(enabled && allowed ? 1f : 0.55f);
-            choice.setSelected(selected);
-            choice.setTextColor(selected ? UiKit.ROSE_DARK : UiKit.TEXT_2);
-            choice.setBackground(UiKit.squircleBorder(selected ? UiKit.ROSE_SOFT : UiKit.CARD_GRAY,
-                    selected ? UiKit.ROSE : UiKit.LINE, 1f, dp(14)));
+            background.transparentCard.setSelected(selected, true);
             choice.setContentDescription("透明背景" + (selected ? "，已选中" : "")
                     + (allowed ? "，再次点击切换回纯色背景" : "，纯色图标不可使用"));
         }
@@ -612,6 +621,7 @@ public final class BuiltInIconSheet {
             final LinearLayout section;
             final EditText hex;
             final TextView transparent;
+            final SelectionCard transparentCard;
             final List<SwatchView> swatches = new ArrayList<>();
 
             ColorControls(String title, boolean allowTransparent) {
@@ -631,7 +641,7 @@ public final class BuiltInIconSheet {
                         row.addView(swatch, cell(dp(48), row.getChildCount() > 0));
                         swatches.add(swatch);
                         controls.add(swatch);
-                        UiKit.bindPressScale(swatch, 0.94f, () -> {
+                        UiKit.bindPressScaleOpaque(swatch, 0.94f, () -> {
                             if (!editor.interactive()) return;
                             hex.setText(IconStyle.toHex(choice.color));
                         }, null);
@@ -639,13 +649,14 @@ public final class BuiltInIconSheet {
                     section.addView(row, spaced(3));
                 }
                 transparent = allowTransparent ? label("透明背景 · 只保留图案或文字", 14, UiKit.TEXT_2) : null;
+                transparentCard = transparent == null ? null : new SelectionCard(transparent, transparent, dp(14));
                 if (transparent != null) {
                     transparent.setGravity(Gravity.CENTER);
                     transparent.setMinimumHeight(dp(48));
                     transparent.setPadding(dp(8), dp(10), dp(8), dp(10));
                     section.addView(transparent, spaced(4));
                     controls.add(transparent);
-                    UiKit.bindPressScale(transparent, 0.97f, () -> {
+                    UiKit.bindPressScaleOpaque(transparent, 0.97f, () -> {
                         if (!editor.interactive() || mode == IconStyle.Mode.SOLID) return;
                         transparentBackground = !transparentBackground;
                         updatePreview();
@@ -665,6 +676,11 @@ public final class BuiltInIconSheet {
             void update(int color) {
                 for (SwatchView swatch : swatches) swatch.select(swatch.choice.color == color);
             }
+
+            void stopAnimations() {
+                for (SwatchView swatch : swatches) swatch.selection.finish();
+                if (transparentCard != null) transparentCard.finish();
+            }
         }
 
         EditText input(String hint, String description) {
@@ -676,7 +692,7 @@ public final class BuiltInIconSheet {
             edit.setHintTextColor(UiKit.TEXT_2);
             edit.setContentDescription(description);
             edit.setPadding(dp(14), dp(11), dp(14), dp(11));
-            edit.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, dp(14)));
+            edit.setBackground(UiKit.squircle(UiKit.CARD_GRAY, dp(14)));
             return edit;
         }
 
@@ -819,18 +835,18 @@ public final class BuiltInIconSheet {
         final String title;
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Path check = new Path();
-        boolean selected;
+        final SelectionCard selection;
 
         SwatchView(Context context, String title, BuiltInIcons.Swatch choice) {
             super(context);
             this.title = title;
             this.choice = choice;
+            selection = new SelectionCard(this, null, UiKit.dp(context, 14));
             select(false);
         }
 
         void select(boolean selected) {
-            this.selected = selected;
-            setSelected(selected);
+            selection.setSelected(selected, true);
             setContentDescription(title + "，" + choice.label + "，" + IconStyle.toHex(choice.color)
                     + (selected ? "，已选中" : ""));
             invalidate();
@@ -844,11 +860,11 @@ public final class BuiltInIconSheet {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(choice.color);
             canvas.drawCircle(cx, cy, radius, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(UiKit.dp(getContext(), selected ? 2 : 1));
-            paint.setColor(selected ? UiKit.ROSE : UiKit.LINE);
-            canvas.drawCircle(cx, cy, radius + UiKit.dp(getContext(), selected ? 4 : 0), paint);
-            if (selected) {
+            float progress = selection.getProgress();
+            if (progress > 0f) {
+                int save = canvas.save();
+                canvas.scale(progress, progress, cx, cy);
+                paint.setStyle(Paint.Style.STROKE);
                 int color = choice.color;
                 int brightness = ((color >> 16 & 255) * 299 + (color >> 8 & 255) * 587 + (color & 255) * 114) / 1000;
                 paint.setColor(brightness > 160 ? 0xFF242834 : 0xFFFFFFFF);
@@ -860,6 +876,7 @@ public final class BuiltInIconSheet {
                 check.lineTo(cx - radius * 0.1f, cy + radius * 0.35f);
                 check.lineTo(cx + radius * 0.5f, cy - radius * 0.35f);
                 canvas.drawPath(check, paint);
+                canvas.restoreToCount(save);
             }
         }
     }

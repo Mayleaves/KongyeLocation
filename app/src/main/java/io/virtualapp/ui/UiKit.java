@@ -1,5 +1,6 @@
 package io.virtualapp.ui;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Context;
@@ -362,6 +363,13 @@ public final class UiKit {
         return new SquircleDrawable(fillColor, 0, 0f, radiusPx, false);
     }
 
+    /** Reuse the path and drawable during color transitions instead of allocating every frame. */
+    static void setSquircleFill(Drawable drawable, int color) {
+        SquircleDrawable surface = (SquircleDrawable) drawable;
+        surface.fillPaint.setColor(color);
+        surface.invalidateSelf();
+    }
+
     public static Drawable squircleBorder(final int fillColor, final int strokeColor,
                                           final float strokeWidthPx, final float radiusPx) {
         return new SquircleDrawable(fillColor, strokeColor, strokeWidthPx, radiusPx, false);
@@ -389,6 +397,27 @@ public final class UiKit {
 
     public static void bindPressScale(final View view, final float targetScale,
                                       final Runnable onClick, final Runnable onLongClick) {
+        bindPressScale(view, targetScale, onClick, onLongClick, true);
+    }
+
+    /** Selection cards keep their surface, app icon and text fully opaque while pressed. */
+    public static void bindPressScaleOpaque(final View view, final float targetScale,
+                                            final Runnable onClick, final Runnable onLongClick) {
+        bindPressScale(view, targetScale, onClick, onLongClick, false);
+        view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { }
+            @Override public void onViewDetachedFromWindow(View v) {
+                v.animate().cancel();
+                v.setScaleX(1f);
+                v.setScaleY(1f);
+                v.setAlpha(1f);
+            }
+        });
+    }
+
+    private static void bindPressScale(final View view, final float targetScale,
+                                       final Runnable onClick, final Runnable onLongClick,
+                                       final boolean dimOnPress) {
         view.setClickable(true);
         if (onClick != null) {
             view.setOnClickListener(v -> onClick.run());
@@ -396,7 +425,7 @@ public final class UiKit {
         if (onLongClick != null) {
             view.setLongClickable(true);
             view.setOnLongClickListener(v -> {
-                v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(120).start();
+                animatePress(v, 1f, 1f, 120L);
                 onLongClick.run();
                 return true;
             });
@@ -404,26 +433,24 @@ public final class UiKit {
         view.setOnTouchListener((v, event) -> {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN && v.isEnabled()) {
-                v.animate().cancel();
-                v.animate()
-                        .scaleX(targetScale)
-                        .scaleY(targetScale)
-                        .alpha(0.86f)
-                        .setDuration(85)
-                        .setInterpolator(new DecelerateInterpolator())
-                        .start();
+                animatePress(v, targetScale, dimOnPress ? 0.86f : 1f, 85L);
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                v.animate().cancel();
-                v.animate()
-                        .scaleX(1f)
-                        .scaleY(1f)
-                        .alpha(1f)
-                        .setDuration(150)
-                        .setInterpolator(new DecelerateInterpolator())
-                        .start();
+                animatePress(v, 1f, 1f, 150L);
             }
             return false;
         });
+    }
+
+    private static void animatePress(View view, float scale, float alpha, long duration) {
+        view.animate().cancel();
+        if (!view.isAttachedToWindow() || !ValueAnimator.areAnimatorsEnabled()) {
+            view.setScaleX(scale);
+            view.setScaleY(scale);
+            view.setAlpha(alpha);
+            return;
+        }
+        view.animate().scaleX(scale).scaleY(scale).alpha(alpha).setDuration(duration)
+                .setInterpolator(new DecelerateInterpolator()).start();
     }
 
     private static final class SquircleDrawable extends Drawable {

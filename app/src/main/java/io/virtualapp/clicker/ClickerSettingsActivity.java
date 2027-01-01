@@ -121,21 +121,49 @@ public final class ClickerSettingsActivity extends Activity {
         moduleStatus = text("", 12.5f, UiKit.TEXT_2);
         moduleStatus.setPadding(dp(4), dp(6), dp(4), dp(4));
         enableCard.addView(moduleStatus);
-        // Keep the permission entry in the first viewport, before longer usage explanations.
+        LinearLayout backendCard = card(body);
+        TextView backend = text(getString(R.string.kongye_clicker_backend) + " · " + getString(ClickerController.backend(this) == ClickerBackend.SHIZUKU
+                ? R.string.kongye_clicker_backend_shizuku : R.string.kongye_clicker_backend_accessibility), 14.5f, UiKit.INK);
+        backend.setPadding(dp(4), dp(8), dp(4), dp(8));
+        backendCard.addView(backend, new LinearLayout.LayoutParams(-1, -2));
+        UiKit.bindPressScale(backendCard, 0.98f, this::chooseBackend, null);
+        // Keep the selected backend's permission entry before longer explanations.
         LinearLayout permissionCard = card(body);
         permissionStatus = text("", 13f, UiKit.INK);
         permissionStatus.setPadding(dp(4), dp(4), dp(4), dp(8));
         permissionCard.addView(permissionStatus);
-        action(permissionCard, R.string.kongye_clicker_open_accessibility,
-                () -> { if (!ClickerController.openAccessibilitySettings(this)) toast(R.string.kongye_clicker_accessibility_unavailable); });
-        TextView help = text(getString(R.string.kongye_clicker_permission_help, ClickerController.serviceLabel(this)), 12f, UiKit.TEXT_2);
-        help.setPadding(dp(4), dp(10), dp(4), dp(4));
-        help.setLineSpacing(dp(3), 1f);
-        permissionCard.addView(help, new LinearLayout.LayoutParams(-1, -2));
-        hint(permissionCard, R.string.kongye_clicker_permission_once);
-        hint(permissionCard, R.string.kongye_clicker_restricted_settings);
-        action(permissionCard, R.string.kongye_clicker_app_info,
-                () -> openSystemPage(ClickerController.applicationDetailsIntent(this)));
+        if (ClickerController.backend(this) == ClickerBackend.SHIZUKU) {
+            action(permissionCard, R.string.kongye_clicker_shizuku_open, () -> {
+                Intent manager = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+                if (manager == null) toast(R.string.kongye_clicker_shizuku_missing);
+                else openSystemPage(manager);
+            });
+            action(permissionCard, R.string.kongye_clicker_shizuku_authorize, () -> {
+                if (!ClickerShizukuBridge.requestPermission(this, 7104)) toast(R.string.kongye_clicker_shizuku_stopped);
+                refreshStatus();
+            });
+            action(permissionCard, R.string.kongye_clicker_overlay_open, () -> openSystemPage(new Intent(
+                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + getPackageName()))));
+            hint(permissionCard, R.string.kongye_clicker_no_shizuku);
+        } else {
+            action(permissionCard, R.string.kongye_clicker_open_accessibility,
+                    () -> { if (!ClickerController.openAccessibilitySettings(this)) toast(R.string.kongye_clicker_accessibility_unavailable); });
+            TextView help = text(getString(R.string.kongye_clicker_permission_help, ClickerController.serviceLabel(this)), 12f, UiKit.TEXT_2);
+            help.setPadding(dp(4), dp(10), dp(4), dp(4));
+            help.setLineSpacing(dp(3), 1f);
+            permissionCard.addView(help, new LinearLayout.LayoutParams(-1, -2));
+            hint(permissionCard, R.string.kongye_clicker_permission_once);
+            hint(permissionCard, R.string.kongye_clicker_restricted_settings);
+            action(permissionCard, R.string.kongye_clicker_app_info,
+                    () -> openSystemPage(ClickerController.applicationDetailsIntent(this)));
+        }
+        action(permissionCard, R.string.kongye_clicker_diagnostics, () -> {
+            android.content.ClipboardManager clipboard = getSystemService(android.content.ClipboardManager.class);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("连点器诊断", ClickerController.diagnostics(this)));
+                toast(R.string.kongye_clicker_diagnostics_copied);
+            }
+        });
         hint(body, R.string.kongye_clicker_bubble_help);
         hint(body, R.string.kongye_clicker_privacy);
         hint(body, R.string.kongye_clicker_scope);
@@ -205,12 +233,35 @@ public final class ClickerSettingsActivity extends Activity {
     private void refreshStatus() {
         if (moduleStatus != null) moduleStatus.setText(ClickerController.statusText(this));
         if (permissionStatus != null) {
-            int status = !ClickerController.isServiceEnabled(this) ? R.string.kongye_clicker_unauthorized
-                    : ClickerController.isServiceConnected(this) ? R.string.kongye_clicker_authorized_connected
-                    : R.string.kongye_clicker_authorized_disconnected;
-            permissionStatus.setText(status);
-            permissionStatus.setTextColor(ClickerController.isServiceEnabled(this) ? UiKit.TEXT_2 : UiKit.warningText());
+            if (ClickerController.backend(this) == ClickerBackend.SHIZUKU) {
+                String status = !ClickerShizukuBridge.installed(this) ? getString(R.string.kongye_clicker_shizuku_missing)
+                        : !ClickerShizukuBridge.running() ? getString(R.string.kongye_clicker_shizuku_stopped)
+                        : !ClickerShizukuBridge.supported() ? getString(R.string.kongye_clicker_shizuku_unsupported)
+                        : !ClickerShizukuBridge.granted() ? getString(R.string.kongye_clicker_shizuku_permission)
+                        : !android.provider.Settings.canDrawOverlays(this) ? getString(R.string.kongye_clicker_overlay_permission)
+                        : "Shizuku 已授权 · " + (ClickerController.isServiceConnected(this) ? "运行已连接" : "等待主动打开目标");
+                permissionStatus.setText(status);
+                permissionStatus.setTextColor(ClickerController.isBackendAuthorized(this) ? UiKit.TEXT_2 : UiKit.warningText());
+            } else {
+                int status = !ClickerController.isServiceEnabled(this) ? R.string.kongye_clicker_unauthorized
+                        : ClickerController.isServiceConnected(this) ? R.string.kongye_clicker_authorized_connected
+                        : R.string.kongye_clicker_authorized_disconnected;
+                permissionStatus.setText(status);
+                permissionStatus.setTextColor(ClickerController.isServiceEnabled(this) ? UiKit.TEXT_2 : UiKit.warningText());
+            }
         }
+    }
+
+    private void chooseBackend() {
+        KSheet sheet = newSheet(R.string.kongye_clicker_backend, getString(R.string.kongye_clicker_backend_hint));
+        for (ClickerBackend backend : ClickerBackend.values()) {
+            sheet.addOption(null, getString(backend == ClickerBackend.SHIZUKU ? R.string.kongye_clicker_backend_shizuku : R.string.kongye_clicker_backend_accessibility),
+                    backend == ClickerController.backend(this) ? "当前方式" : "切换后重新从宿主打开目标", false, () -> {
+                        ClickerController.setBackend(this, backend);
+                        buildSettings();
+                    });
+        }
+        sheet.show();
     }
 
     private void editParameters() {
@@ -371,7 +422,7 @@ public final class ClickerSettingsActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(12), dp(14), dp(12));
-        card.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, dp(1), dp(18)));
+        card.setBackground(UiKit.squircle(UiKit.CARD_GRAY, dp(18)));
         LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
         layout.topMargin = dp(10);
         parent.addView(card, layout);

@@ -1,26 +1,40 @@
 package io.virtualapp.home.adapters;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PathMeasure;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.support.annotation.Nullable;
 import android.support.v7.widget.RecyclerView;
 import android.support.v7.widget.StaggeredGridLayoutManager;
+import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import io.virtualapp.R;
 import io.virtualapp.abs.ui.VUiKit;
+import io.virtualapp.glide.GlideApp;
 import io.virtualapp.glide.GlideUtils;
 import io.virtualapp.home.models.AppInfo;
+import io.virtualapp.ui.SelectionCard;
+import io.virtualapp.ui.UiKit;
 import io.virtualapp.widgets.DragSelectRecyclerViewAdapter;
-import io.virtualapp.widgets.LabelView;
 
 /**
  * @author Lody
@@ -75,20 +89,32 @@ public class CloneAppListAdapter extends DragSelectRecyclerViewAdapter<CloneAppL
 
     private void applyFilters() {
         if (mFullList == null) return;
+        Set<String> selectedKeys = new HashSet<>();
+        for (int index : getSelectedIndices()) {
+            if (mAppList != null && index >= 0 && index < mAppList.size()) {
+                selectedKeys.add(appKey(mAppList.get(index)));
+            }
+        }
         String query = mCurrentQuery;
-        String lower = (query != null && !query.trim().isEmpty()) ? query.toLowerCase(Locale.US) : null;
+        String lower = (query != null && !query.trim().isEmpty()) ? query.trim().toLowerCase(Locale.US) : null;
         mAppList = new ArrayList<>();
         for (AppInfo info : mFullList) {
             if (lower != null) {
                 boolean nameMatch = info.name != null && info.name.toString().toLowerCase(Locale.US).contains(lower);
                 boolean pkgMatch = info.packageName != null && info.packageName.toLowerCase(Locale.US).contains(lower);
-                if (!nameMatch && !pkgMatch) {
-                    continue;
-                }
+                if (!nameMatch && !pkgMatch) continue;
             }
             mAppList.add(info);
         }
-        notifyDataSetChanged();
+        // Selection belongs to an app, not its former row number. Hidden rows are deselected.
+        clearSelected();
+        for (int i = 0; i < mAppList.size(); i++) {
+            if (selectedKeys.contains(appKey(mAppList.get(i)))) setSelected(i, true);
+        }
+    }
+
+    private static String appKey(AppInfo info) {
+        return info.packageName + "\n" + info.path;
     }
 
     @Override
@@ -96,7 +122,12 @@ public class CloneAppListAdapter extends DragSelectRecyclerViewAdapter<CloneAppL
         if (viewType == TYPE_FOOTER) {
             return new ViewHolder(mFooterView);
         }
-        return new ViewHolder(mInflater.inflate(R.layout.item_clone_app, null));
+        View card = mInflater.inflate(R.layout.item_clone_app, parent, false);
+        StaggeredGridLayoutManager.LayoutParams params = new StaggeredGridLayoutManager.LayoutParams(-1, -2);
+        params.setMargins(UiKit.dp(mContext, 16), UiKit.dp(mContext, 4),
+                UiKit.dp(mContext, 16), UiKit.dp(mContext, 4));
+        card.setLayoutParams(params);
+        return new ViewHolder(card);
     }
 
     @Override
@@ -106,41 +137,60 @@ public class CloneAppListAdapter extends DragSelectRecyclerViewAdapter<CloneAppL
         }
         super.onBindViewHolder(holder, position);
         AppInfo info = mAppList.get(position);
-
-        if (mFrom == null) {
-            GlideUtils.loadInstalledPackageIcon(mContext, info.packageName, holder.iconView, android.R.drawable.sym_def_app_icon);
-        } else {
-            GlideUtils.loadPackageIconFromApkFile(mContext, info.path, holder.iconView, android.R.drawable.sym_def_app_icon);
+        String key = appKey(info);
+        boolean sameBinding = key.equals(holder.boundKey);
+        if (!sameBinding) {
+            holder.selection.reset();
+            // Selection-only notifications must not flash Glide's placeholder over the app icon.
+            if (mFrom == null) {
+                GlideUtils.loadInstalledPackageIcon(mContext, info.packageName, holder.iconView, android.R.drawable.sym_def_app_icon);
+            } else {
+                GlideUtils.loadPackageIconFromApkFile(mContext, info.path, holder.iconView, android.R.drawable.sym_def_app_icon);
+            }
         }
-
-        holder.nameView.setText(String.format("%s: %s%s", info.name, info.version, info.splitApk ? " [S]" : ""));
-        if (isIndexSelected(position)) {
-            holder.iconView.setAlpha(1f);
-            holder.appCheckView.setImageResource(R.drawable.ic_check);
-        } else {
-            holder.iconView.setAlpha(0.65f);
-            holder.appCheckView.setImageResource(R.drawable.ic_no_check);
-        }
-        if (info.cloneCount > 0) {
-            holder.labelView.setVisibility(View.VISIBLE);
-            holder.labelView.setText(info.cloneCount + 1 + "");
-        } else {
-            holder.labelView.setVisibility(View.INVISIBLE);
-        }
-
-        holder.itemView.setOnClickListener(v -> {
-            mItemEventListener.onItemClick(info, position);
-        });
+        holder.boundKey = key;
+        holder.iconView.setAlpha(1f);
+        holder.nameView.setText(info.name == null ? info.packageName : info.name);
+        boolean selected = isIndexSelected(position);
+        String status = selected ? "已选中" : "点击选择";
+        if (info.version != null) status += " · " + info.version;
+        if (info.splitApk) status += " [S]";
+        if (info.cloneCount > 0) status += " · 已有 " + info.cloneCount + " 个分身";
+        holder.statusView.setText(status);
+        holder.itemView.setContentDescription(holder.nameView.getText() + "，" + status);
+        holder.selection.setSelected(selected, sameBinding);
     }
 
     @Override
-    public void onAttachedToRecyclerView(RecyclerView recyclerView) {
-        super.onAttachedToRecyclerView(recyclerView);
+    public void onViewDetachedFromWindow(ViewHolder holder) {
+        holder.stopAnimations();
+        super.onViewDetachedFromWindow(holder);
+    }
+
+    @Override
+    public void onViewRecycled(ViewHolder holder) {
+        holder.stopAnimations();
+        if (holder.selection != null) {
+            holder.selection.reset();
+            holder.boundKey = null;
+            GlideApp.with(mContext).clear(holder.iconView);
+        }
+        super.onViewRecycled(holder);
+    }
+
+    @Override
+    public void onDetachedFromRecyclerView(RecyclerView recyclerView) {
+        for (int i = 0; i < recyclerView.getChildCount(); i++) {
+            RecyclerView.ViewHolder holder = recyclerView.getChildViewHolder(recyclerView.getChildAt(i));
+            if (holder instanceof ViewHolder) ((ViewHolder) holder).stopAnimations();
+        }
+        super.onDetachedFromRecyclerView(recyclerView);
     }
 
     @Override
     protected boolean isIndexSelectable(int index) {
-        return mItemEventListener.isSelectable(index);
+        return mAppList != null && index >= 0 && index < mAppList.size()
+                && mItemEventListener != null && mItemEventListener.isSelectable(index);
     }
 
     @Override
@@ -170,17 +220,99 @@ public class CloneAppListAdapter extends DragSelectRecyclerViewAdapter<CloneAppL
     class ViewHolder extends RecyclerView.ViewHolder {
         private ImageView iconView;
         private TextView nameView;
-        private ImageView appCheckView;
-        private LabelView labelView;
+        private TextView statusView;
+        private SelectionCard selection;
+        private String boundKey;
 
         ViewHolder(View itemView) {
             super(itemView);
             if (itemView != mFooterView) {
                 iconView = (ImageView) itemView.findViewById(R.id.item_app_icon);
                 nameView = (TextView) itemView.findViewById(R.id.item_app_name);
-                appCheckView = (ImageView) itemView.findViewById(R.id.item_app_checked);
-                labelView = (LabelView) itemView.findViewById(R.id.item_app_clone_count);
+                statusView = new TextView(mContext);
+                statusView.setTextSize(12f);
+                statusView.setSingleLine(true);
+                statusView.setEllipsize(TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(-1, -2);
+                statusLp.topMargin = UiKit.dp(mContext, 3);
+                ((LinearLayout) nameView.getParent()).addView(statusView, statusLp);
+                // Counts are list metadata, not a number added to the chosen application icon.
+                itemView.findViewById(R.id.item_app_clone_count).setVisibility(View.GONE);
+                ImageView checked = (ImageView) itemView.findViewById(R.id.item_app_checked);
+                SelectionMark mark = new SelectionMark();
+                checked.setImageDrawable(mark);
+                checked.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                selection = new SelectionCard(itemView, nameView, UiKit.dp(mContext, 14), progress -> {
+                    mark.setProgress(progress);
+                    iconView.setScaleX(1f + 0.035f * progress);
+                    iconView.setScaleY(1f + 0.035f * progress);
+                    statusView.setTextColor(SelectionCard.blendColor(UiKit.TEXT_2, UiKit.ROSE_DARK, progress));
+                });
+                UiKit.bindPressScaleOpaque(itemView, 0.98f, () -> {
+                    int position = getAdapterPosition();
+                    if (position != RecyclerView.NO_POSITION && mAppList != null
+                            && position < mAppList.size() && mItemEventListener != null) {
+                        mItemEventListener.onItemClick(mAppList.get(position), position);
+                    }
+                }, null);
             }
         }
+
+        void stopAnimations() {
+            if (selection == null) return;
+            selection.finish();
+            itemView.animate().cancel();
+            itemView.setScaleX(1f);
+            itemView.setScaleY(1f);
+            itemView.setAlpha(1f);
+            iconView.animate().cancel();
+        }
+    }
+
+    /** A filled status glyph reveals its check path; no outline or ImageView crossfade. */
+    private static final class SelectionMark extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path check = new Path();
+        private final Path visibleCheck = new Path();
+        private final PathMeasure measure;
+        private float progress;
+
+        SelectionMark() {
+            check.moveTo(5.2f, 12.5f);
+            check.lineTo(10f, 17.2f);
+            check.lineTo(19f, 7.2f);
+            measure = new PathMeasure(check, false);
+        }
+
+        void setProgress(float progress) {
+            this.progress = progress;
+            invalidateSelf();
+        }
+
+        @Override public void draw(Canvas canvas) {
+            Rect bounds = getBounds();
+            float scale = Math.min(bounds.width(), bounds.height()) / 24f;
+            int save = canvas.save();
+            canvas.translate(bounds.exactCenterX() - 12f * scale, bounds.exactCenterY() - 12f * scale);
+            canvas.scale(scale, scale);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(SelectionCard.blendColor(UiKit.CHIP, UiKit.ROSE, progress));
+            canvas.drawCircle(12f, 12f, 10f, paint);
+            if (progress > 0f) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setColor(0xFFFFFFFF);
+                paint.setStrokeWidth(2.4f);
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setStrokeJoin(Paint.Join.ROUND);
+                visibleCheck.reset();
+                measure.getSegment(0f, measure.getLength() * progress, visibleCheck, true);
+                canvas.drawPath(visibleCheck, paint);
+            }
+            canvas.restoreToCount(save);
+        }
+
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
+        @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); invalidateSelf(); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 }
