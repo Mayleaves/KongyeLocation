@@ -67,6 +67,8 @@ final class ClickerOverlay {
     private ClickerAccessibilityService.Frame frame;
     private ClickerProfile profile;
     private boolean expanded;
+    // Clamping for an IME is temporary; only a deliberate drag changes the saved anchor.
+    private int preferredY;
     private boolean rightEdge = true;
     private boolean clickThrough;
     private boolean dragging;
@@ -156,7 +158,7 @@ final class ClickerOverlay {
     boolean ownsLiveWindow(AccessibilityWindowInfo window) { return ownsInfo(window, true); }
 
     private boolean ownsInfo(AccessibilityWindowInfo window, boolean liveOnly) {
-        if (window == null || window.getType() != windowType) return false;
+        if (window == null || window.getType() != ClickerWindowTypes.accessibilityCategory(windowType)) return false;
         // The title carries a private, per-instance token before accessibility nodes are ready.
         CharSequence title = window.getTitle();
         if (title != null && title.toString().startsWith(ownerPrefix())) {
@@ -197,6 +199,7 @@ final class ClickerOverlay {
 
     private void addBubble(int y) {
         expanded = false;
+        preferredY = y;
         int size = dp(48);
         bubble = owned("bubble");
         bubble.setClipChildren(true);
@@ -217,7 +220,7 @@ final class ClickerOverlay {
         afterLayout(added, () -> {
             if (bubble != added || expanded) return;
             removePanel();
-            listener.panelMoved(bubbleParams.x, bubbleParams.y);
+            listener.panelMoved(bubbleParams.x, preferredY);
             applyState();
         });
     }
@@ -234,7 +237,7 @@ final class ClickerOverlay {
         if (frame == null || dragging || expanded) return;
         listener.pause();
         stopDockAnimation();
-        int y = bubbleParams == null ? Math.round(frame.safe.top) + dp(8) : bubbleParams.y;
+        int y = bubbleParams == null ? Math.round(frame.safe.top) + dp(8) : preferredY;
         try {
             int width = Math.min(dp(196), (int) (frame.safe.right - frame.safe.left));
             if (width < dp(144)) return;
@@ -259,22 +262,14 @@ final class ClickerOverlay {
     }
 
     private int panelY(int preferred, int width, int height, int x) {
-        int[] choices = {ClickerDock.keepY(preferred, height, frame.safe),
-                ClickerDock.keepY(frame.safe.top + dp(8), height, frame.safe),
-                ClickerDock.keepY(frame.safe.bottom - height - dp(8), height, frame.safe)};
-        if (profile != null && profile.fitsDisplay(frame.width, frame.height, frame.rotation)) {
-            for (int y : choices) {
-                ClickerGeometry.Bounds box = new ClickerGeometry.Bounds(x, y, x + width, y + height);
-                if (ClickerGeometry.allows(profile.x, profile.y, profile.offsetRadiusPx, frame.safe, java.util.Collections.singletonList(box))) return y;
-            }
-        }
-        return choices[0];
+        ClickerProfile point = profile != null && profile.fitsDisplay(frame.width, frame.height, frame.rotation) ? profile : null;
+        return ClickerDock.panelY(preferred, x, width, height, dp(8), frame.safe, point);
     }
 
     private void collapse() {
         if (!expanded || frame == null) return;
         listener.pause();
-        int y = panelParams == null ? Math.round(frame.safe.top) + dp(8) : panelParams.y;
+        int y = panelParams == null ? Math.round(frame.safe.top) + dp(8) : preferredY;
         if (panelParams != null) rightEdge = ClickerDock.rightSide(panelParams.x, panelParams.width, frame.safe);
         removeMarker();
         try { addBubble(y); applyState(); } catch (RuntimeException unavailable) { hide(); }
@@ -284,7 +279,7 @@ final class ClickerOverlay {
         if (dragging || frame == null || dockAnimation != null) return;
         if (bubble != null && bubbleParams != null) {
             int x = ClickerDock.edgeX(rightEdge, dp(48), frame.safe);
-            int y = ClickerDock.keepY(bubbleParams.y, dp(48), frame.safe);
+            int y = ClickerDock.keepY(preferredY, dp(48), frame.safe);
             if (x != bubbleParams.x || y != bubbleParams.y) {
                 bubbleParams.x = x; bubbleParams.y = y;
                 manager.updateViewLayout(bubble, bubbleParams);
@@ -292,7 +287,7 @@ final class ClickerOverlay {
         }
         if (panel != null && panelParams != null) {
             int x = clamp(panelParams.x, (int) frame.safe.left, (int) frame.safe.right - panelParams.width);
-            int y = ClickerDock.keepY(panelParams.y, panelParams.height, frame.safe);
+            int y = panelY(preferredY, panelParams.width, panelParams.height, x);
             if (x != panelParams.x || y != panelParams.y) {
                 panelParams.x = x; panelParams.y = y;
                 manager.updateViewLayout(panel, panelParams);
@@ -375,7 +370,7 @@ final class ClickerOverlay {
                         boolean tap = pointer.finish(event.getActionMasked() == MotionEvent.ACTION_CANCEL);
                         dragging = false; removeCloseTarget();
                         if (delete) { listener.close(); return true; }
-                        if (wasDragging) { if (ball) dockBubble(); else collapse(); }
+                        if (wasDragging) { preferredY = layout.y; if (ball) dockBubble(); else collapse(); }
                         else if (ball && tap) view.performClick();
                         applyState(); return true;
                     default: return true;
@@ -414,7 +409,7 @@ final class ClickerOverlay {
         bubbleParams.x = ClickerDock.edgeX(rightEdge, dp(48), frame.safe);
         try { manager.updateViewLayout(bubble, bubbleParams); }
         catch (RuntimeException unavailable) { listener.close(); return; }
-        listener.panelMoved(bubbleParams.x, bubbleParams.y);
+        listener.panelMoved(bubbleParams.x, preferredY);
     }
 
     private void showCloseTarget() {

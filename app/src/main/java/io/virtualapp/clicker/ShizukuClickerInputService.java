@@ -83,14 +83,15 @@ public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub 
 
     @Override public boolean tap(String expectedComponent, String expectedToken, int x, int y,
                                   String ownWindowPrefix) {
-        if (!authorized() || expectedComponent == null || !expectedComponent.startsWith(HOST_PACKAGE + "/") || expectedComponent.length() > 512
+        if (!authorized() || expectedComponent == null || !(expectedComponent.startsWith(HOST_PACKAGE + "/")
+                    || (BuildConfig.DEBUG && HOST_PACKAGE.endsWith(".lab") && expectedComponent.startsWith("com.kongye.sandboxprobe/"))) || expectedComponent.length() > 512
                 || expectedToken == null || expectedToken.length() > 16 || x < 0 || y < 0
                 || !ClickerShellWindowSnapshot.validOwnWindowPrefix(ownWindowPrefix)
                 || !operation.compareAndSet(false, true)) return false;
         try {
             // Never trust the host's old snapshot, a package-only match, or a nonfocused overlay.
             ClickerShellWindowSnapshot fresh = readSnapshot(ownWindowPrefix);
-            if (!fresh.valid() || !expectedComponent.equals(fresh.component) || !expectedToken.equals(fresh.token)
+            if (!fresh.valid() || fresh.keyboardVisible || !expectedComponent.equals(fresh.component) || !expectedToken.equals(fresh.token)
                     || !fresh.contains(x, y) || fresh.obstructed(x, y) || destroyed) return false;
             byte[] result = execute(new String[]{"/system/bin/input", "tap", Integer.toString(x), Integer.toString(y)});
             // Successful input tap is silent. A ROM may print a rejection while returning 0;
@@ -108,7 +109,9 @@ public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub 
 
     private ClickerShellWindowSnapshot readSnapshot(String ownWindowPrefix)
             throws IOException, InterruptedException {
-        byte[] output = execute(new String[]{"/system/bin/dumpsys", "window", "windows"});
+        // Recent Android separates focus from the windows-only section and omits frames
+        // unless verbose output is requested. One bounded full dump proves both together.
+        byte[] output = execute(new String[]{"/system/bin/dumpsys", "window", "-a"});
         if (output == null || destroyed) return ClickerShellWindowSnapshot.invalid();
         return ClickerShellWindowSnapshot.parse(new String(output, StandardCharsets.UTF_8), ownWindowPrefix, hostUid);
     }

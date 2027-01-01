@@ -17,6 +17,21 @@ final class ClickerDock {
         return x + size / 2f >= (safe.left + safe.right) / 2f;
     }
 
+    /** Re-evaluate an unchanged user anchor after a keyboard/safe-area change. */
+    static int panelY(int preferred, int x, int width, int height, int margin,
+                      ClickerGeometry.Bounds safe, ClickerProfile point) {
+        int[] choices = {keepY(preferred, height, safe), keepY(safe.top + margin, height, safe),
+                keepY(safe.bottom - height - margin, height, safe)};
+        if (point != null) {
+            for (int y : choices) {
+                ClickerGeometry.Bounds box = new ClickerGeometry.Bounds(x, y, x + width, y + height);
+                if (ClickerGeometry.allows(point.x, point.y, point.offsetRadiusPx, safe,
+                        java.util.Collections.singletonList(box))) return y;
+            }
+        }
+        return choices[0];
+    }
+
     static ClickerGeometry.Bounds visible(float x, float y, int width, int height,
                                            ClickerGeometry.Bounds safe) {
         return new ClickerGeometry.Bounds(x, y, x + width, y + height).intersect(safe);

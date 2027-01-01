@@ -4,6 +4,9 @@ package io.virtualapp.clicker;
 public final class ClickerInteractionCheck {
     private static int assertions;
     public static void main(String[] args) {
+        check(ClickerWindowTypes.accessibilityCategory(2032) == 4, "Accessibility overlay compared WindowManager type 2032 against category 4");
+        check(ClickerWindowTypes.accessibilityCategory(2038) == 3, "Application overlay did not map to accessibility system category");
+        check(ClickerWindowTypes.accessibilityCategory(4) == -1, "Accessibility category was accepted as a layout type");
         ClickerPointerGesture pointer = new ClickerPointerGesture();
         pointer.down(10, 20);
         check(!pointer.move(12, 22, 8), "Small jitter unexpectedly dragged");
@@ -27,6 +30,15 @@ public final class ClickerInteractionCheck {
             ClickerGeometry.Bounds glyph = new ClickerGeometry.Bounds(x + glyphTranslation, 100, x + glyphTranslation + 48, 148).intersect(new ClickerGeometry.Bounds(x, 100, x + 48, 148));
             check(glyph.right - glyph.left == 24, "Docked glyph is not visually half visible");
         }
+        ClickerGeometry.Bounds full = new ClickerGeometry.Bounds(0, 24, 320, 592);
+        ClickerGeometry.Bounds keyboard = new ClickerGeometry.Bounds(0, 24, 320, 347);
+        ClickerProfile point = ClickerProfile.defaults().withPosition(64, 188, 320, 640, 0);
+        check(ClickerDock.panelY(222, 0, 196, 252, 8, full, point) == 222, "Safe user panel anchor moved without an obstruction");
+        check(ClickerDock.panelY(222, 0, 196, 252, 8, keyboard, point) == 95, "Keyboard did not temporarily clamp the panel");
+        check(ClickerDock.panelY(222, 0, 196, 252, 8, full, point) == 222, "Keyboard hiding did not restore the user anchor");
+        check(ClickerDock.panelY(95, 0, 196, 252, 8, full, point) == 332, "Re-evaluated panel still covered the click point");
+        check(ClickerDock.panelY(222, 0, 196, 252, 8, full, point.withParameters(100, 3, 50)) == 332, "Panel ignored the whole configured offset disk");
+        check(ClickerDock.keepY(500, 48, keyboard) == 299 && ClickerDock.keepY(500, 48, full) == 500, "Temporary keyboard clamp corrupted the preferred bubble position");
         ClickerWindowRecovery recovery = new ClickerWindowRecovery();
         check(!recovery.keepPaused(true, true, 100), "A never-displayed target retained an overlay");
         recovery.displayed();

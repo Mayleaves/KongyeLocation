@@ -126,7 +126,7 @@ public final class ClickerSettingsActivity extends Activity {
                 ? R.string.kongye_clicker_backend_shizuku : R.string.kongye_clicker_backend_accessibility), 14.5f, UiKit.INK);
         backend.setPadding(dp(4), dp(8), dp(4), dp(8));
         backendCard.addView(backend, new LinearLayout.LayoutParams(-1, -2));
-        UiKit.bindPressScale(backendCard, 0.98f, this::chooseBackend, null);
+        action(backendCard, R.string.kongye_clicker_backend_switch, this::chooseBackend);
         // Keep the selected backend's permission entry before longer explanations.
         LinearLayout permissionCard = card(body);
         permissionStatus = text("", 13f, UiKit.INK);

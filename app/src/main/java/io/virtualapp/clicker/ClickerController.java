@@ -206,11 +206,20 @@ public final class ClickerController {
 
     private static void startShizukuRuntime(Context context, long token) {
         Context host = context.getApplicationContext();
+        ClickerDiagnostics.record(context, "shizuku start-queued token=" + token);
         LAUNCH_UI.post(() -> {
             synchronized (LAUNCHES) {
                 ClickerLaunchRequests.Request pending = LAUNCHES.pending(host.getPackageName(), SystemClock.uptimeMillis());
-                if (pending == null || pending.token != token || backend(host) != ClickerBackend.SHIZUKU || !isEnabled(host) || !isBackendAuthorized(host)) return;
-                try { host.startForegroundService(new Intent(host, ClickerShizukuService.class)); }
+                if (pending == null || pending.token != token || backend(host) != ClickerBackend.SHIZUKU || !isEnabled(host) || !isBackendAuthorized(host)) {
+                    ClickerDiagnostics.record(host, "shizuku start-not-ready pending=" + (pending == null ? 0 : pending.token)
+                            + " token=" + token + " backend=" + backend(host).key + " enabled=" + isEnabled(host) + " authorized=" + isBackendAuthorized(host));
+                    return;
+                }
+                ClickerDiagnostics.record(host, "shizuku foreground-start token=" + token);
+                try {
+                    ComponentName started = host.startForegroundService(new Intent(host, ClickerShizukuService.class));
+                    ClickerDiagnostics.record(host, "shizuku foreground-result=" + started + " context=" + host.getClass().getSimpleName());
+                }
                 catch (RuntimeException refused) {
                     LAUNCHES.cancel(token);
                     refreshPendingExpiry(host);

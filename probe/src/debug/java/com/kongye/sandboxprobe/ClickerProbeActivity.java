@@ -39,6 +39,18 @@ public final class ClickerProbeActivity extends Activity {
         target.leftMargin = dp(8);
         target.topMargin = dp(128);
         root.addView(count, target);
+        android.widget.EditText editor = new android.widget.EditText(this);
+        editor.setTextSize(14);
+        editor.setSingleLine(true);
+        editor.setHint("点此显示键盘，验证悬浮入口");
+        editor.setContentDescription("键盘自检输入");
+        FrameLayout.LayoutParams editing = new FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP);
+        editing.setMargins(dp(16), dp(230), dp(16), 0);
+        root.addView(editor, editing);
+        root.setFocusableInTouchMode(true);
+        root.requestFocus();
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         TextView help = new TextView(this);
         help.setText("仅测试输入次数。离开此页后连点器必须暂停。\n可重复打开此页检查悬浮入口，不会自动开始点击。");
         help.setTextSize(13);

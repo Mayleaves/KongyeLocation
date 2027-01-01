@@ -18,9 +18,16 @@ public final class ClickerShellWindowSnapshotCheck {
         ambiguousAndMalformedFrames();
         higherWindows();
         visibilityAndMetadata();
+        keyboardWindows();
         ownOverlayNonce();
         serialization();
         limits();
+        if (args.length > 0) {
+            try {
+                String actual = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args[0])), java.nio.charset.StandardCharsets.UTF_8);
+                check(ClickerShellWindowSnapshot.parse(actual).valid(), "Actual platform window dump was rejected");
+            } catch (java.io.IOException failure) { throw new AssertionError(failure); }
+        }
         System.out.println("ClickerShellWindowSnapshotCheck: " + assertions + " assertions passed");
     }
 
@@ -58,6 +65,16 @@ public final class ClickerShellWindowSnapshotCheck {
         String multilineAttrs = basic().replace("ty=BASE_APPLICATION fmt=TRANSLUCENT}",
                 "fmt=TRANSLUCENT\n      ty=BASE_APPLICATION}");
         check(ClickerShellWindowSnapshot.parse(multilineAttrs).valid(), "Multiline mAttrs type was rejected");
+        String nested = basic().replace("ty=BASE_APPLICATION fmt=TRANSLUCENT}", "sim={adjust=resize}\n      ty=BASE_APPLICATION fmt=TRANSLUCENT}");
+        check(ClickerShellWindowSnapshot.parse(nested).valid(), "Nested sim attributes closed the outer block before its window type");
+        String hiddenUnknown = window(0, "1234", "DockedStackDivider", 1000, "DOCK_DIVIDER", "mFrame=[0,0][0,0]")
+                .replace("mHasSurface=true", "mHasSurface=false").replace("isOnScreen=true", "isOnScreen=false").replace("isVisible=true", "isVisible=false")
+                + window(1, TOKEN, TARGET, 10002, "BASE_APPLICATION", FRAME) + tail();
+        check(ClickerShellWindowSnapshot.parse(hiddenUnknown).valid(), "A proven hidden system helper window rejected the target");
+        String animator = "WINDOW MANAGER ANIMATOR\n    Window #0: WindowStateAnimator{abcd com.example.target/.MainActivity}\n";
+        equal(snapshot.encode(), ClickerShellWindowSnapshot.parse(animator + basic()).encode());
+        invalid(animator.replace("WindowStateAnimator{", "Window{") + basic());
+        invalid(animator.replace("Window #0:", "Window #0") + basic());
     }
 
     private static void identitiesAndDefaultDisplay() {
@@ -71,7 +88,8 @@ public final class ClickerShellWindowSnapshotCheck {
         invalid(basic().replace("mCurrentFocus=Window{" + TOKEN + " u0 " + TARGET,
                 "mCurrentFocus=Window{" + TOKEN + " u0 com.other/.Other"));
         invalid(basic().replace("mTopFocusedDisplayId=0", "mTopFocusedDisplayId=1"));
-        invalid(basic().replace("  mTopFocusedDisplayId=0\n", ""));
+        check(ClickerShellWindowSnapshot.parse(basic().replace("  mTopFocusedDisplayId=0\n", "")).valid(),
+                "Legacy global-display omission rejected a proved default-display focus window");
         invalid(basic().replace("mTopFocusedDisplayId=0", "mTopFocusedDisplayId=unknown"));
         invalid(basic() + "  mTopFocusedDisplayId=2\n");
         invalid(basic().replace("mDisplayId=0", "mDisplayId=1"));
@@ -173,7 +191,8 @@ public final class ClickerShellWindowSnapshotCheck {
         invalid(overlay.replace("mOwnerUid=10003", "mOwnerUid=unknown") + target + tail());
         invalid(overlay.replace("mOwnerUid=10003", "mOwnerUid=-1") + target + tail());
         invalid(overlay.replace("mOwnerUid=10003 showForAllUsers=false", "showForAllUsers=false") + target + tail());
-        invalid(overlay.replace("ty=2038", "ty=UNKNOWN_OEM") + target + tail());
+        ClickerShellWindowSnapshot unknown = ClickerShellWindowSnapshot.parse(overlay.replace("ty=2038", "ty=UNKNOWN_OEM") + target + tail());
+        check(unknown.valid() && unknown.obstructed(300, 400), "Unknown foreign window type was not retained as a blocker");
         invalid(overlay.replace("ty=2038", "unknown=2038") + target + tail());
         invalid(overlay.replace("fmt=TRANSLUCENT}", "fmt=TRANSLUCENT") + target + tail());
         invalid(overlay.replace("isVisible=true", "isVisible=maybe") + target + tail());
@@ -192,6 +211,45 @@ public final class ClickerShellWindowSnapshotCheck {
         invalid(hidden.replace("    isVisible=false\n", "") + target + tail());
         invalid(basic().replace("isVisible=true", "isVisible=false"));
         invalid(basic().replace("isOnScreen=true", "isOnScreen=false"));
+    }
+
+    private static void keyboardWindows() {
+        String target = window(1, TOKEN, TARGET, 10002, "BASE_APPLICATION", FRAME);
+        String ime = window(0, "1111", "InputMethod", 10003, "INPUT_METHOD", FRAME)
+                .replace(FRAME, FRAME + "\n    mGivenContentInsets=[0,1600][0,0] mGivenVisibleInsets=[0,1600][0,0]");
+        ClickerShellWindowSnapshot shown = ClickerShellWindowSnapshot.parse(ime + target + tail());
+        check(shown.valid() && shown.keyboardVisible, "Visible full-frame IME was not reported");
+        equal(1624, shown.keyboardTop);
+        check(shown.obstructed(400, 600), "IME insets weakened its input blocker");
+        ClickerShellWindowSnapshot decoded = ClickerShellWindowSnapshot.decode(shown.encode());
+        check(decoded.valid() && decoded.keyboardVisible, "Metadata roundtrip lost the keyboard pause");
+        equal(1624, decoded.keyboardTop);
+        equal(shown.encode(), decoded.encode());
+        String hidden = ime.replace("mHasSurface=true", "mHasSurface=false")
+                .replace("isOnScreen=true", "isOnScreen=false").replace("isVisible=true", "isVisible=false");
+        ClickerShellWindowSnapshot absent = ClickerShellWindowSnapshot.parse(hidden + target + tail());
+        check(absent.valid() && !absent.keyboardVisible, "Hidden IME kept input paused");
+        equal(-1, absent.keyboardTop);
+        String noInsets = window(0, "1111", "InputMethod", 10003, "2011", FRAME);
+        ClickerShellWindowSnapshot fallback = ClickerShellWindowSnapshot.parse(noInsets + target + tail());
+        check(fallback.valid() && fallback.keyboardVisible, "Missing IME insets lost the conservative pause");
+        equal(24, fallback.keyboardTop);
+        String floating = window(0, "1111", "InputMethod", 10003, "INPUT_METHOD", "mFrame=[200,1000][500,1400]");
+        ClickerShellWindowSnapshot floatingSnapshot = ClickerShellWindowSnapshot.parse(floating + target + tail());
+        check(floatingSnapshot.valid() && floatingSnapshot.keyboardVisible, "Floating keyboard did not pause input");
+        equal(-1, floatingSnapshot.keyboardTop);
+        String dialog = window(0, "1111", "InputMethod dialog", 10003, "INPUT_METHOD_DIALOG", "mFrame=[0,1600][1080,2300]");
+        ClickerShellWindowSnapshot dialogSnapshot = ClickerShellWindowSnapshot.parse(dialog + target + tail());
+        check(dialogSnapshot.valid() && dialogSnapshot.keyboardVisible, "IME dialog did not pause input");
+        equal(1600, dialogSnapshot.keyboardTop);
+        check(!ClickerShellWindowSnapshot.parse(ime.replace("INPUT_METHOD", "SYSTEM_ALERT") + target + tail()).keyboardVisible,
+                "Window title alone was accepted as an IME");
+        check(!ClickerShellWindowSnapshot.parse(ime.replace("mDisplayId=0", "mDisplayId=1") + target + tail()).keyboardVisible,
+                "Another display's keyboard paused the target");
+        for (String insets : Arrays.asList("[0,-1][0,0]", "[0,2300][0,0]", "[2000,0][0,0]", "UNKNOWN")) {
+            invalid(ime.replace("[0,1600][0,0] mGivenVisibleInsets", insets + " mGivenVisibleInsets") + target + tail());
+        }
+        invalid(ime.replace("mGivenVisibleInsets=[0,1600][0,0]", "mGivenContentInsets=[0,1][0,0]") + target + tail());
     }
 
     private static void ownOverlayNonce() {
@@ -231,7 +289,7 @@ public final class ClickerShellWindowSnapshotCheck {
                 + window(1, TOKEN, TARGET, 10002, "BASE_APPLICATION", FRAME) + tail();
         ClickerShellWindowSnapshot snapshot = ClickerShellWindowSnapshot.parse(fixture);
         String encoded = snapshot.encode();
-        equal("1|" + COMPONENT + "|" + TOKEN + "|0|24|1080|2300|1|200,300,500,600", encoded);
+        equal("2|" + COMPONENT + "|" + TOKEN + "|0|24|1080|2300|0|-1|1|200,300,500,600", encoded);
         ClickerShellWindowSnapshot decoded = ClickerShellWindowSnapshot.decode(encoded);
         check(decoded.valid(), "Metadata roundtrip was rejected");
         equal(encoded, decoded.encode());
@@ -241,7 +299,10 @@ public final class ClickerShellWindowSnapshotCheck {
             decoded.blockers.clear();
             throw new AssertionError("Blocker list was mutable");
         } catch (UnsupportedOperationException expected) { assertions++; }
-        for (String invalid : Arrays.asList(null, "", "1|", encoded + "|extra", encoded.replace("1|", "2|"),
+        for (String invalid : Arrays.asList(null, "", "2|", encoded + "|extra", "1|" + encoded.substring(2),
+                encoded.replace("|0|-1|1|", "|false|-1|1|"), encoded.replace("|0|-1|1|", "|0|100|1|"),
+                encoded.replace("|0|-1|1|", "|1|-2|1|"), encoded.replace("|0|-1|1|", "|1|2300|1|"),
+                encoded.replace("|0|-1|1|", "|1|23|1|"),
                 encoded.replace(COMPONENT, TARGET), encoded.replace(TOKEN, "not_hex"),
                 encoded.replace("|0|24|", "|-0|24|"), encoded.replace("|0|24|", "|00|24|"),
                 encoded.replace("|0|24|", "|+0|24|"), encoded.replace("|1080|", "|2147483648|"),

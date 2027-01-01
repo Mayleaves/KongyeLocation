@@ -30,6 +30,8 @@ public final class ClickerShellWindowSnapshot {
             "mTopFocusedDisplayId\\s*=\\s*(-?[0-9]+)");
     private static final Pattern WINDOW = Pattern.compile(
             "Window #([0-9]+) Window\\{([0-9a-fA-F]{1,16}) u([0-9]+) ([^{}\\r\\n]+)\\}:");
+    private static final Pattern ANIMATOR_WINDOW = Pattern.compile(
+            "Window #[0-9]+: WindowStateAnimator\\{[^{}\\r\\n]+\\}");
     private static final Pattern NUMBER_FIELD = Pattern.compile(
             "(?:^|\\s)(mDisplayId|mOwnerUid)\\s*=\\s*");
     private static final Pattern NUMBER_VALUE = Pattern.compile("(-?[0-9]+)(?=\\s|$)");
@@ -40,11 +42,12 @@ public final class ClickerShellWindowSnapshot {
     private static final Pattern TYPE_VALUE = Pattern.compile("([A-Z_]+|[0-9]+)(?=\\s|\\}|$)");
     private static final Pattern LEGACY_FRAME = Pattern.compile("(?:^|\\s)mFrame\\s*=\\s*");
     private static final Pattern FRAMES_FRAME = Pattern.compile("(?:^|\\s)frame\\s*=\\s*");
+    private static final Pattern GIVEN_CONTENT_INSETS = Pattern.compile("(?:^|\\s)mGivenContentInsets\\s*=\\s*");
     private static final Pattern RECTANGLE = Pattern.compile(
             "\\[\\s*(-?[0-9]+)\\s*,\\s*(-?[0-9]+)\\s*\\]\\s*"
                     + "\\[\\s*(-?[0-9]+)\\s*,\\s*(-?[0-9]+)\\s*\\](?=\\s|$)");
     private static final ClickerShellWindowSnapshot INVALID = new ClickerShellWindowSnapshot(
-            "", "", new Bounds(0, 0, 0, 0), Collections.emptyList());
+            "", "", new Bounds(0, 0, 0, 0), Collections.emptyList(), false, -1);
 
     /** Canonical package/fully.qualified.Class, preserving class and token case. */
     public final String component;
@@ -55,6 +58,10 @@ public final class ClickerShellWindowSnapshot {
     public final int bottom;
     /** Visible higher-z windows, clipped to the focused frame; immutable metadata only. */
     public final List<Bounds> blockers;
+    /** Any visible default-display IME pauses input, including a floating keyboard/dialog. */
+    public final boolean keyboardVisible;
+    /** Proven top of a wide bottom IME; -1 when no useful placement boundary is available. */
+    public final int keyboardTop;
 
     public static final class Bounds {
         public final int left;
@@ -79,7 +86,8 @@ public final class ClickerShellWindowSnapshot {
         }
     }
 
-    private ClickerShellWindowSnapshot(String component, String token, Bounds frame, List<Bounds> blockers) {
+    private ClickerShellWindowSnapshot(String component, String token, Bounds frame, List<Bounds> blockers,
+                                       boolean keyboardVisible, int keyboardTop) {
         this.component = component;
         this.token = token;
         left = frame.left;
@@ -87,6 +95,8 @@ public final class ClickerShellWindowSnapshot {
         right = frame.right;
         bottom = frame.bottom;
         this.blockers = Collections.unmodifiableList(new ArrayList<>(blockers));
+        this.keyboardVisible = keyboardVisible;
+        this.keyboardTop = keyboardTop;
     }
 
     public boolean valid() {
@@ -131,13 +141,11 @@ public final class ClickerShellWindowSnapshot {
         String component = null;
         String token = null;
         int user = -1;
-        boolean topDisplaySeen = false;
         for (String original : lines) {
             String line = original.trim();
             if (field(line, "mTopFocusedDisplayId")) {
                 Matcher display = TOP_DISPLAY.matcher(line);
                 if (!display.matches() || Integer.parseInt(display.group(1)) != 0) return INVALID;
-                topDisplaySeen = true;
             }
             if (field(line, "mCurrentFocus")) {
                 Matcher focus = FOCUS.matcher(line);
@@ -152,7 +160,9 @@ public final class ClickerShellWindowSnapshot {
                 user = nextUser;
             }
         }
-        if (!topDisplaySeen || token == null) return INVALID;
+        // Older Android dumps omit mTopFocusedDisplayId. The matched focused window must
+        // still carry mDisplayId=0 below; a present non-default global display was rejected.
+        if (token == null) return INVALID;
 
         List<Window> above = new ArrayList<>();
         Window current = null;
@@ -162,6 +172,7 @@ public final class ClickerShellWindowSnapshot {
             String line = original.trim();
             int indent = indentation(original);
             if (line.startsWith("Window #")) {
+                if (ANIMATOR_WINDOW.matcher(line).matches()) { current = null; continue; }
                 Matcher header = WINDOW.matcher(line);
                 if (!header.matches() || Integer.parseInt(header.group(1)) != expectedIndex++) return INVALID;
                 current = new Window(header.group(2), Integer.parseInt(header.group(3)), header.group(4), indent);
@@ -187,6 +198,8 @@ public final class ClickerShellWindowSnapshot {
                 || !focused.frame.nonempty()) return INVALID;
 
         List<Bounds> blockers = new ArrayList<>();
+        boolean keyboardVisible = false;
+        int keyboardTop = -1;
         for (Window window : above) {
             if (window.display == null || window.display < 0) return INVALID;
             if (window.display != 0) continue;
@@ -199,13 +212,23 @@ public final class ClickerShellWindowSnapshot {
             Bounds overlap = new Bounds(Math.max(focused.frame.left, window.frame.left),
                     Math.max(focused.frame.top, window.frame.top), Math.min(focused.frame.right, window.frame.right),
                     Math.min(focused.frame.bottom, window.frame.bottom));
-            // System bars are NOT exempted by title/type: an expanded full-screen bar must block taps.
+            boolean ime = window.type == 2011 || window.type == 2012;
+            if (ime) keyboardVisible = true;
+            // System bars and the IME are NOT exempted from input blockers. Given content
+            // insets may only help place controls above a keyboard's transparent full frame.
             if (overlap.nonempty()) {
                 if (blockers.size() >= MAX_BLOCKERS) return INVALID;
                 blockers.add(overlap);
+                if (ime && ((long) overlap.right - overlap.left) * 10
+                        >= ((long) focused.frame.right - focused.frame.left) * 7) {
+                    int candidate = Math.max(overlap.top, window.inputTop());
+                    if (candidate >= 0 && candidate < overlap.bottom) {
+                        keyboardTop = keyboardTop < 0 ? candidate : Math.min(keyboardTop, candidate);
+                    }
+                }
             }
         }
-        return new ClickerShellWindowSnapshot(component, token, focused.frame, blockers);
+        return new ClickerShellWindowSnapshot(component, token, focused.frame, blockers, keyboardVisible, keyboardTop);
     }
 
     private static final class Window {
@@ -220,7 +243,9 @@ public final class ClickerShellWindowSnapshot {
         Boolean onScreen;
         Boolean visible;
         Bounds frame;
+        Bounds contentInsets;
         boolean inAttrs;
+        int attrsDepth;
 
         Window(String token, int user, String title, int indent) {
             this.token = token;
@@ -260,10 +285,30 @@ public final class ClickerShellWindowSnapshot {
                     if (!value.lookingAt()) throw new IllegalArgumentException("Unknown window type");
                     type = consistent(type, type(value.group(1)));
                 }
-                if (line.indexOf('}') >= 0) inAttrs = false;
+                for (int i = 0; i < line.length(); i++) {
+                    if (line.charAt(i) == '{') attrsDepth++;
+                    else if (line.charAt(i) == '}') attrsDepth--;
+                    if (attrsDepth < 0) throw new IllegalArgumentException("Unbalanced window attributes");
+                }
+                inAttrs = attrsDepth > 0;
             }
             frame = readFrames(line, LEGACY_FRAME, frame);
             if (line.startsWith("Frames:")) frame = readFrames(line, FRAMES_FRAME, frame);
+            if (type != null && (type == 2011 || type == 2012)) {
+                contentInsets = readFrames(line, GIVEN_CONTENT_INSETS, contentInsets);
+            }
+        }
+
+        int inputTop() {
+            if (contentInsets == null) return frame.top;
+            if (contentInsets.left < 0 || contentInsets.top < 0 || contentInsets.right < 0 || contentInsets.bottom < 0
+                    || (long) contentInsets.left + contentInsets.right > (long) frame.right - frame.left
+                    || (long) contentInsets.top + contentInsets.bottom > (long) frame.bottom - frame.top) {
+                throw new IllegalArgumentException("Invalid IME content insets");
+            }
+            long top = (long) frame.top + contentInsets.top;
+            if (top < Integer.MIN_VALUE || top > Integer.MAX_VALUE) throw new IllegalArgumentException("IME inset overflow");
+            return (int) top;
         }
 
         boolean visible() {
@@ -296,7 +341,9 @@ public final class ClickerShellWindowSnapshot {
             case "NAVIGATION_BAR": return 2019;
             case "ACCESSIBILITY_OVERLAY": return 2032;
             case "APPLICATION_OVERLAY": return 2038;
-            default: throw new IllegalArgumentException("Unsupported window type label");
+            // An unknown non-target window can still be treated as a blocker from its
+            // proved visibility/frame. It can never qualify for the own-overlay exemption.
+            default: return -1;
         }
     }
 
@@ -318,11 +365,12 @@ public final class ClickerShellWindowSnapshot {
         return previous;
     }
 
-    /** Version 1: identity, four frame integers, blocker count, then comma-separated blocker frames. */
+    /** Version 2: identity/frame, keyboard visibility/top, blocker count and blocker frames. */
     public String encode() {
         if (!valid()) return "";
-        StringBuilder result = new StringBuilder("1|").append(component).append('|').append(token).append('|')
+        StringBuilder result = new StringBuilder("2|").append(component).append('|').append(token).append('|')
                 .append(left).append('|').append(top).append('|').append(right).append('|').append(bottom)
+                .append('|').append(keyboardVisible ? 1 : 0).append('|').append(keyboardTop)
                 .append('|').append(blockers.size());
         for (Bounds blocker : blockers) result.append('|').append(blocker.encode());
         return result.toString();
@@ -331,17 +379,21 @@ public final class ClickerShellWindowSnapshot {
     public static ClickerShellWindowSnapshot decode(String encoded) {
         if (encoded == null || encoded.length() > MAX_ENCODED_CHARS) return INVALID;
         String[] parts = encoded.split("\\|", -1);
-        if (parts.length < 8 || !"1".equals(parts[0])) return INVALID;
+        if (parts.length < 10 || !"2".equals(parts[0])) return INVALID;
         String component = normalizeComponent(parts[1]);
         if (component == null || !component.equals(parts[1]) || !TOKEN.matcher(parts[2]).matches()) return INVALID;
         try {
-            int count = integer(parts[7]);
-            if (count < 0 || count > MAX_BLOCKERS || parts.length != 8 + count) return INVALID;
+            if (!"0".equals(parts[7]) && !"1".equals(parts[7])) return INVALID;
+            boolean keyboardVisible = "1".equals(parts[7]);
+            int keyboardTop = integer(parts[8]);
+            int count = integer(parts[9]);
+            if (count < 0 || count > MAX_BLOCKERS || parts.length != 10 + count) return INVALID;
             Bounds frame = new Bounds(integer(parts[3]), integer(parts[4]), integer(parts[5]), integer(parts[6]));
-            if (!frame.nonempty()) return INVALID;
+            if (!frame.nonempty() || keyboardTop < -1 || (!keyboardVisible && keyboardTop != -1)
+                    || (keyboardTop >= 0 && (keyboardTop < frame.top || keyboardTop >= frame.bottom))) return INVALID;
             List<Bounds> blockers = new ArrayList<>();
             for (int i = 0; i < count; i++) {
-                String[] coordinates = parts[8 + i].split(",", -1);
+                String[] coordinates = parts[10 + i].split(",", -1);
                 if (coordinates.length != 4) return INVALID;
                 Bounds blocker = new Bounds(integer(coordinates[0]), integer(coordinates[1]),
                         integer(coordinates[2]), integer(coordinates[3]));
@@ -349,7 +401,7 @@ public final class ClickerShellWindowSnapshot {
                         || blocker.right > frame.right || blocker.bottom > frame.bottom) return INVALID;
                 blockers.add(blocker);
             }
-            ClickerShellWindowSnapshot result = new ClickerShellWindowSnapshot(component, parts[2], frame, blockers);
+            ClickerShellWindowSnapshot result = new ClickerShellWindowSnapshot(component, parts[2], frame, blockers, keyboardVisible, keyboardTop);
             return result.encode().equals(encoded) ? result : INVALID;
         } catch (IllegalArgumentException malformed) {
             return INVALID;

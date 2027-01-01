@@ -82,6 +82,8 @@
     <string name="kongye_clicker_no_shizuku">Shizuku 是可选执行方式，不是“永久无障碍”。选择后无需开启本应用无障碍，但需要你已启动 Shizuku、授权本应用，并允许普通悬浮窗。非 Root 设备重启后通常还需重新启动 Shizuku；系统或厂商限制仍可能导致不兼容。不会绕过系统的确认与倒计时。</string>
     <string name="kongye_clicker_window_wait">已暂停，正在等待窗口信息恢复；可以操作悬浮入口</string>
     <string name="kongye_clicker_backend">执行方式</string>
+    <string name="kongye_clicker_backend_switch">切换执行方式 →</string>
+    <string name="kongye_clicker_keyboard_paused">键盘正在显示，点击已暂停；悬浮入口仍可操作</string>
     <string name="kongye_clicker_backend_accessibility">无障碍（默认）</string>
     <string name="kongye_clicker_backend_shizuku">Shizuku（可选，无需本应用无障碍）</string>
     <string name="kongye_clicker_backend_hint">切换方式会先关闭本次控制，不会自动开始；之后从空叶定位重新打开目标。</string>

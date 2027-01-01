@@ -133,6 +133,7 @@ dependencies {
         source 'src/main/java/io/virtualapp/clicker/ClickerDock.java'
         source 'src/main/java/io/virtualapp/clicker/ClickerPointerGesture.java'
         source 'src/main/java/io/virtualapp/clicker/ClickerWindowRecovery.java'
+        source 'src/main/java/io/virtualapp/clicker/ClickerWindowTypes.java'
         source 'src/main/java/io/virtualapp/clicker/ClickerBackend.java'
         source 'src/main/java/io/virtualapp/clicker/ClickerShellWindowSnapshot.java'
         source fileTree('src/clickerCheck/java') { include '**/*.java' }

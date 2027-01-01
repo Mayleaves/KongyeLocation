@@ -60,6 +60,7 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
     private final ClickerTargetAcquisition acquisition = new ClickerTargetAcquisition();
     private final ClickerWindowRecovery recovery = new ClickerWindowRecovery();
     private boolean transientWindowFailure;
+    private boolean keyboardVisible;
     private String windowFailure = "";
     private volatile boolean connected;
     private boolean awaitingConnection;
@@ -510,6 +511,10 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
                 store.current(profile);
             }
             lastFrame = frame;
+            if (keyboardVisible) {
+                if (scheduler.isRunning()) scheduler.pause(ClickerScheduler.Reason.UNSAFE);
+                notice = getString(R.string.kongye_clicker_keyboard_paused);
+            } else if (getString(R.string.kongye_clicker_keyboard_paused).equals(notice)) notice = null;
             if (!overlay.show(frame, profile, stateText())) {
                 suspend(getString(R.string.kongye_clicker_unsafe), true);
                 return;
@@ -578,6 +583,7 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
             suspend(getString(R.string.kongye_clicker_unsafe), true);
             return;
         }
+        if (keyboardVisible) { notice = getString(R.string.kongye_clicker_keyboard_paused); updateOverlayState(); return; }
         if (!canPlace(frame, profile) || (overlay.isExpanded() && !overlay.markerAligned(profile))) {
             notice = getString(R.string.kongye_clicker_position_invalid);
             updateOverlayState();
@@ -598,6 +604,7 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
             suspend(getString(R.string.kongye_clicker_unsafe), true);
             return false;
         }
+        if (keyboardVisible) { notice = getString(R.string.kongye_clicker_keyboard_paused); scheduler.pause(ClickerScheduler.Reason.UNSAFE); return false; }
         if (!overlay.visible() || (overlay.isExpanded() && !overlay.markerAligned(profile)) || !canPlace(frame, profile)) {
             notice = getString(R.string.kongye_clicker_position_invalid);
             scheduler.pause(ClickerScheduler.Reason.UNSAFE);
@@ -616,6 +623,7 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
             suspend(getString(R.string.kongye_clicker_unsafe), true);
             return false;
         }
+        if (keyboardVisible) { notice = getString(R.string.kongye_clicker_keyboard_paused); scheduler.pause(ClickerScheduler.Reason.UNSAFE); return false; }
         if (!canPlace(finalFrame, profile)
                 || !ClickerGeometry.allows(point[0], point[1], 0, finalFrame.safe, finalFrame.excluded)) {
             notice = getString(R.string.kongye_clicker_position_invalid);
@@ -641,6 +649,7 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
 
     private Frame readForeground() {
         transientWindowFailure = false;
+        keyboardVisible = false;
         windowFailure = "";
         ClickerDisplayGeometry display = ClickerDisplayGeometry.read(this);
         PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
@@ -659,6 +668,10 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
                 if (Build.VERSION.SDK_INT >= 30 && window.getDisplayId() != Display.DEFAULT_DISPLAY) {
                     if (window.isActive() || window.isFocused()) return windowUnavailable("other-display-active", false);
                     continue;
+                }
+                if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                    keyboardVisible = true;
+                    continue; // The IME can be active without becoming a different target application.
                 }
                 boolean own = window.getType() == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && overlay.ownsWindow(window);
                 if (own && window.isActive()) activeOwnOverlay = true;
@@ -697,7 +710,15 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
                 ClickerGeometry.Bounds block = bounds(rect);
                 if (!block.valid()) continue;
                 if (own) { excluded.add(block); continue; }
-                if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) return windowUnavailable("keyboard-visible", false);
+                if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                    keyboardVisible = true;
+                    excluded.add(block);
+                    if (block.right - block.left >= (safe.right - safe.left) * 0.7f
+                            && block.top > safe.top + UiKit.dp(this, 48) && block.top < safe.bottom) {
+                        safe = new ClickerGeometry.Bounds(safe.left, safe.top, safe.right, block.top);
+                    }
+                    continue; // Pause input below, but keep and reposition the user controls.
+                }
                 if (window.getLayer() > application.getLayer()) {
                     boolean bar = window.getType() == AccessibilityWindowInfo.TYPE_SYSTEM && systemBar(rect, display.width, display.height);
                     if (!bar && safe.intersects(block)) return windowUnavailable("target-occluded", false);
@@ -706,7 +727,8 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
             }
             ClickerGeometry.Bounds controls = overlay.controlBounds();
             if (controls != null) {
-                if (!safe.covers(controls)) return windowUnavailable("controls-await-layout", true);
+                // A changing target/IME safe area must first reach overlay.show(), which
+                // clamps the existing controls. Placement remains blocked until layout settles.
                 excluded.add(controls);
             }
             return new Frame(application.getId(), pkg, display.width, display.height, display.rotation, safe, excluded);
@@ -860,7 +882,7 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
             return;
         }
         if (store == null || scheduler == null || overlay == null) return;
-        boolean placement = session != null && session.authorized() && !acquisition.waiting() && canPlace(lastFrame, profile)
+        boolean placement = session != null && session.authorized() && !acquisition.waiting() && !keyboardVisible && canPlace(lastFrame, profile)
                 && (!overlay.isExpanded() || overlay.markerAligned(profile));
         String text = stateText();
         if (!scheduler.isRunning() && !scheduler.hasInFlight() && overlay.visible() && overlay.isExpanded() && !placement

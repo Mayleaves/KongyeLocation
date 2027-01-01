@@ -1,8 +1,22 @@
 # 界面细节与可选工具回归
 
-## Shizuku、悬浮入口与卡片修复：本次代码检查
+## 2027-01-02：悬浮闪烁、目标键盘与 Shizuku 连接修复
 
-本次没有启动模拟器、安装 APK 或执行设备交互，按用户要求只做代码检查和编译。Shizuku 在设置中由用户主动选择，SDK/Provider 固定为 `13.1.5`；默认仍是无障碍方式。SDK 的普通注解传递依赖不进入 Runtime，保留现有 Support UI，不迁移 AndroidX。
+- 在未修改的 `415302a` Lab 包中真实复现了悬浮入口无法点按展开：`build/qa/clicker-flicker-baseline-test.log`。根因是把 `AccessibilityWindowInfo` 的窗口类别 `4` 与 `WindowManager.LayoutParams` 的窗口类型 `2032` 直接比较，自己的控制窗被当成外部窗口，触发暂停、拆窗与重新获取循环。两套整数枚举现在独立转换，并有模型回归。
+- 目标 IME 不再被当成另一个应用；它仍阻止输入。两种执行方式都保留已有入口／面板，宽底部键盘临时缩小控制安全区；隐藏后重新避开点击点、恢复用户锚点，不覆盖保存位置、不自动续点。Shizuku 的透明全屏 IME 使用已核实的 `mGivenContentInsets` 辅助放置控制，不据此豁免输入遮挡。
+- 执行方式卡片提供明确的「切换执行方式 →」按钮。实际 Manager／悬浮窗均授权后仍不连接的 SDK 错误为 `process name suffix must not be null`；用户服务绑定增加固定进程后缀并更新版本，不改变权限机制。
+- Debug／Release 纯 Java 回归分别通过：连点策略 `611`、授权与启动状态 `81`、交互模型 `33`、Shell 窗口解析 `334` 条断言；读取真实 Android 9 窗口转储（含键盘）和 Android 15 完整转储各通过 `335` 条。Android Java 编译与 Lab 打包成功，窗口适配日志 `build/qa/clicker-api35-window-lab-build.log`。原有卡片源码检查 `19` 项通过。
+- Android 9 独立模拟器：真实无障碍检查通过 `94` 条，日志 `build/qa/clicker-final-api28-accessibility-test.log`；真实 Shizuku 检查通过 `94` 条，日志 `build/qa/clicker-final-api28-shizuku-test.log`。实际送达 3 次输入后停止，连续 6 次关闭／重新打开、拖动底部关闭、左右靠边、手动收起、真实键盘显示／隐藏、控制窗口不反复创建、暂停状态和原位置恢复均通过；宿主／目标 PID 不变，既有授权保留。
+- 已逐张查看两种方式的键盘与恢复截图。证据目录 `build/qa/clicker-final-api28-accessibility-evidence/`、`build/qa/clicker-final-api28-shizuku-evidence/`。首次加严 Shizuku 键盘检查在展开控制处失败；测试器现等待异步元数据和布局到位，使用最新控制边界后复测通过。失败日志 `build/qa/clicker-keyboard-restored-shizuku-test.log` 保留，未计作通过，也没有放宽暂停或窗口稳定断言。
+- Android 15 的窗口子集不含全局焦点，非 verbose 完整输出又缺少窗口帧。用户服务现固定执行一次有界的 `dumpsys window -a`，同时核对焦点和帧；只忽略格式已知的动画器索引记录，不把它当成窗口证明。真实约 91KiB 转储通过生产解析器检查，仍保留每条命令 1500ms／256KiB 上限。
+- Android 15 的真实 Shizuku 检查也通过 `94` 条：`build/qa/clicker-api35-shizuku-button-test.log`。已查看 `build/qa/clicker-api35-shizuku-button-evidence/` 中的收起前面板、键盘控制和隐藏后位置恢复；实际点开了执行方式按钮与选择面板。首次两轮在收起检查处失败，测试器现等待自身控件布局稳定并使用自身按钮的真实边界，再完整复测通过；旧日志 `build/qa/clicker-api35-shizuku-test.log`、`build/qa/clicker-api35-shizuku-ready-test.log` 保留。模拟器也曾达到运行时限退出，已重新启动，授权保留；失败与中断未计作通过。该系统本轮仅实测 Shizuku，不声称已运行无障碍方式。
+- Shizuku 使用官方 Manager `13.6.0` 的实际服务与可见授权页，不以授权通过代替功能测试。仅在无个人数据的模拟器操作 `.lab` 包和固定原生计数目标；DEBUG／`.lab`／固定探针的测试例外不进入普通 Debug 或 Release。没有操作用户手机、清空正式版数据、修改无障碍 Secure 设置或绕过系统确认。
+- 最终普通 Debug 构建成功，Debug／Release 的命名 `60`、开屏与更新 `47` 及上述四组连点检查全部通过；日志 `build/qa/clicker-stability-final-debug-build.log`。安装包 `build/qa/KongyeLocation-clicker-stability-debug.apk`，包名 `com.kongye.sandbox.debug`，版本 `1.0.29`／`74`，包含 `arm64-v8a` 与 `x86_64`，签名与 SHA-256 校验通过；同目录保留 `.sha256`。正式包名及其分身数据不改变。
+- 此原生探针结果不等于验证全部虚拟分身、ARM 真机或厂商系统。生产的宿主 stub、任务、虚拟进程与用户证明仍保留；原生虚拟化引擎启动不在这些输入断言的验证范围内。
+
+## `415302a`：Shizuku、悬浮入口与卡片代码检查（历史）
+
+该提交没有启动模拟器、安装 APK 或执行设备交互，按当时用户要求只做代码检查和编译。Shizuku 在设置中由用户主动选择，SDK/Provider 固定为 `13.1.5`；默认仍是无障碍方式。SDK 的普通注解传递依赖不进入 Runtime，保留现有 Support UI，不迁移 AndroidX。
 
 ```sh
 python3 -I app/src/uiCheck/check_card_states.py "$PWD"
@@ -19,11 +33,11 @@ bash ./gradlew :app:checkDebugClickerPolicy :app:checkReleaseClickerPolicy \
 
 可选 Shizuku 用户服务只接受已核实宿主 UID，tap 限制为宿主窗口；执行固定 dumpsys/input 参数数组，每条命令有输出和时间上限。不写入 Secure、不提供永久授权开关、不移除系统 10 秒确认。宿主同时核实 opaque stub、OS／虚拟任务、虚拟进程及用户；无有效元数据、第三方遮挡、权限失效或焦点变化时不发后续点击。dumpsys 与 input 并非原子目标投递，前台切换仍受系统调度影响。用户手机上的 Manager 授权、后台限制、窗口格式、悬浮触摸和实际点击均尚未验证，需用户安装测试；不兼容时可切回无障碍。
 
-本机 Debug 包：`build/qa/KongyeLocation-shizuku-clicker-debug.apk`，包名 `com.kongye.sandbox.debug`，签名与 SHA-256 校验通过；不会覆盖正式版。以下设备命令与旧结果仅供历史记录和以后回归。
+该提交的旧 Debug 包为 `build/qa/KongyeLocation-shizuku-clicker-debug.apk`，不是本轮稳定性修复包。包名 `com.kongye.sandbox.debug`，当时签名与 SHA-256 校验通过；不会覆盖正式版。以下旧结果仅供历史记录和以后回归。
 
 下面保留可重复运行的检查命令，实际结果按改动阶段分别记录。提交 `b2ee0ca` 增加工具时尚未执行这些检查，不能把旧的启动／更新记录或其他阶段的结果当作本次新增行为已经通过。
 
-本次 Shizuku 与卡片修复按用户要求只做源码／纯 Java 检查和编译，不启动模拟器、不使用 adb、不执行设备交互。下面保留的设备命令用于以后手动回归；旧设备结果单独标注，不能当作新版已通过。
+提交 `415302a` 时按用户要求只做源码／纯 Java 检查和编译。以下保留的旧设备结果单独标注，不能当作该提交或后续修复已通过；最新实测记录另列。
 
 只使用没有个人数据的可丢弃模拟器和独立 Lab 包，不能指向日常使用的手机或正式包。
 
@@ -149,10 +163,16 @@ adb -s emulator-5580 install --no-streaming -r probe/build/outputs/apk/debug/pro
 # 不通过 shell 写入无障碍 Secure 设置，也不自动确认授权。
 python3 -I qa/ui-tools/check_clicker_overlay.py \
   --adb /path/to/android-sdk/platform-tools/adb \
-  --serial emulator-5580 --output build/qa/clicker-native-overlay-evidence
+  --serial emulator-5580 --backend accessibility --keyboard \
+  --output build/qa/clicker-native-overlay-evidence
+# Shizuku 还需先在 Manager 启动服务、通过可见授权页允许 Lab，并在系统允许 Lab 悬浮窗。
+python3 -I qa/ui-tools/check_clicker_overlay.py \
+  --adb /path/to/android-sdk/platform-tools/adb \
+  --serial emulator-5580 --backend shizuku --keyboard \
+  --output build/qa/clicker-shizuku-overlay-evidence
 ```
 
-测试桥仅参与 Debug 编译，调用受 `android.permission.DUMP` 限制，且运行时只接受 `.lab` 包；普通 Debug 拒绝操作，Release 不含此桥。目标固定为无账号、无网络的原生计数页面，不接受任意目标参数。脚本拒绝非模拟器，不安装／卸载软件、不授予权限、不使用 Root 或 Shizuku。它通过真实 `adb input` 操作悬浮窗，计数页只向自身测试结果文件写入次数和 PID。
+测试桥仅参与 Debug 编译，调用受 `android.permission.DUMP` 限制，且运行时只接受 `.lab` 包；普通 Debug 拒绝操作，Release 不含此桥。目标固定为无账号、无网络的原生计数页面，不接受任意目标参数。脚本拒绝非模拟器，不安装／卸载软件、不授予权限、不通过 shell 写 Secure 或启动 Shizuku。选择 `--backend shizuku` 时使用已由用户授权的真实 SDK／用户服务执行输入。它通过真实 `adb input` 操作悬浮窗，计数页只向自身测试结果文件写入次数和 PID；`--keyboard` 实际点按 EditText 显示键盘并返回隐藏，检查控制窗不反复创建、输入禁用、布局和手动开始状态恢复。
 
 检查已经在前台、没有新的窗口事件的目标仍能获得半隐藏入口；点击展开、手动开始并实际送达 3 次手势；关闭后连续 6 次新启动请求可恢复，不重启宿主／目标，不重复授权，也不自动点击。还检查长按底部关闭、左侧吸附、手动收起，以及宿主设置和系统无障碍页的真实窗口焦点。截图必须在页面获得焦点后采集，不能把 `startActivity` 返回当作页面已绘制。
 

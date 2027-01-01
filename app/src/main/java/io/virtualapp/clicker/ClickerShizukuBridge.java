@@ -81,8 +81,9 @@ public final class ClickerShizukuBridge {
 
     /** Main-thread request only; service startup is asynchronous and never waits for a snapshot. */
     public static boolean bind(Context context, Listener listener) {
-        if (!onMain()) return false;
+        if (!onMain()) { ClickerDiagnostics.record(context, "shizuku bind-off-main"); return false; }
         if (listener == null || !hostContext(context) || !supported() || !granted()) {
+            ClickerDiagnostics.record(context, "shizuku bind-precondition host=" + hostContext(context) + " supported=" + supported() + " granted=" + granted());
             release();
             return false;
         }
@@ -108,6 +109,7 @@ public final class ClickerShizukuBridge {
             MAIN.postAtTime(binding.timeout, binding, SystemClock.uptimeMillis() + BIND_TIMEOUT_MS);
             return true;
         } catch (RuntimeException | LinkageError unavailable) {
+            ClickerDiagnostics.record(context, "shizuku bind-error=" + unavailable.getClass().getSimpleName() + ":" + unavailable.getMessage());
             Binding failed = current;
             if (failed != null) releaseOnMain(failed);
             return false;
@@ -149,7 +151,7 @@ public final class ClickerShizukuBridge {
 
     /** False is not permission to retry: cancellation/death can race a completed system input. */
     public static boolean tap(ClickerShellWindowSnapshot snapshot, int x, int y, String ownWindowPrefix) {
-        if (snapshot == null || !snapshot.valid() || x < 0 || y < 0 || !snapshot.contains(x, y)
+        if (snapshot == null || !snapshot.valid() || snapshot.keyboardVisible || x < 0 || y < 0 || !snapshot.contains(x, y)
                 || snapshot.obstructed(x, y) || !ClickerShellWindowSnapshot.validOwnWindowPrefix(ownWindowPrefix)) {
             return false;
         }
@@ -294,7 +296,7 @@ public final class ClickerShizukuBridge {
     private static final class Binding implements ServiceConnection {
         final Shizuku.UserServiceArgs args = new Shizuku.UserServiceArgs(
                 new ComponentName(BuildConfig.APPLICATION_ID, ShizukuClickerInputService.class.getName()))
-                .tag(SERVICE_TAG).version(1).daemon(false);
+                .tag(SERVICE_TAG).version(4).processNameSuffix("clicker_input").daemon(false);
         final AtomicBoolean operation = new AtomicBoolean();
         final Runnable timeout = () -> disconnectOnMain(this);
         final Shizuku.OnBinderDeadListener shizukuDeath = () -> postDisconnected(this);
