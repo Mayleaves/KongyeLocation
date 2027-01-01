@@ -28,6 +28,7 @@ public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub 
     private static final long POLL_NS = TimeUnit.MILLISECONDS.toNanos(10);
     private static final int MAX_OUTPUT_BYTES = 256 * 1024;
     private final int hostUid;
+    private final int qaProbeUid;
     private final AtomicBoolean operation = new AtomicBoolean();
     private final Object processLock = new Object();
     private volatile boolean destroyed;
@@ -39,6 +40,7 @@ public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub 
     /** Shizuku v13 supplies the hosting package Context, but this is still a shell/root process. */
     public ShizukuClickerInputService(Context context) {
         hostUid = resolveHostUid(context);
+        qaProbeUid = resolveQaProbeUid(context);
     }
 
     private static int resolveHostUid(Context context) {
@@ -62,6 +64,19 @@ public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub 
         }
     }
 
+    private static int resolveQaProbeUid(Context context) {
+        if (!BuildConfig.DEBUG || !HOST_PACKAGE.endsWith(".lab") || context == null) return -1;
+        try {
+            ApplicationInfo probe = context.getPackageManager().getApplicationInfo("com.kongye.sandboxprobe", 0);
+            return probe.enabled ? probe.uid : -1;
+        } catch (PackageManager.NameNotFoundException | RuntimeException unavailable) { return -1; }
+    }
+
+    private boolean ownedTarget(ClickerShellWindowSnapshot snapshot) {
+        return snapshot.ownerUid == hostUid || (qaProbeUid >= 10000 && snapshot.ownerUid == qaProbeUid
+                && snapshot.component.startsWith("com.kongye.sandboxprobe/"));
+    }
+
     private boolean authorized() {
         return !destroyed && hostUid >= 10000 && Binder.getCallingUid() == hostUid;
     }
@@ -83,15 +98,14 @@ public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub 
 
     @Override public boolean tap(String expectedComponent, String expectedToken, int x, int y,
                                   String ownWindowPrefix) {
-        if (!authorized() || expectedComponent == null || !(expectedComponent.startsWith(HOST_PACKAGE + "/")
-                    || (BuildConfig.DEBUG && HOST_PACKAGE.endsWith(".lab") && expectedComponent.startsWith("com.kongye.sandboxprobe/"))) || expectedComponent.length() > 512
+        if (!authorized() || expectedComponent == null || expectedComponent.length() > 512
                 || expectedToken == null || expectedToken.length() > 16 || x < 0 || y < 0
                 || !ClickerShellWindowSnapshot.validOwnWindowPrefix(ownWindowPrefix)
                 || !operation.compareAndSet(false, true)) return false;
         try {
             // Never trust the host's old snapshot, a package-only match, or a nonfocused overlay.
             ClickerShellWindowSnapshot fresh = readSnapshot(ownWindowPrefix);
-            if (!fresh.valid() || fresh.keyboardVisible || !expectedComponent.equals(fresh.component) || !expectedToken.equals(fresh.token)
+            if (!fresh.valid() || !ownedTarget(fresh) || fresh.keyboardVisible || !expectedComponent.equals(fresh.component) || !expectedToken.equals(fresh.token)
                     || !fresh.contains(x, y) || fresh.obstructed(x, y) || destroyed) return false;
             byte[] result = execute(new String[]{"/system/bin/input", "tap", Integer.toString(x), Integer.toString(y)});
             // Successful input tap is silent. A ROM may print a rejection while returning 0;

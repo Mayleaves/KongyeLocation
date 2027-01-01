@@ -11,6 +11,8 @@
     <!-- Optional Shizuku clicker only: user-visible foreground runtime and its ordinary overlay. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Declares this client to Shizuku Manager; authorization is still explicitly requested. -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <!-- Android 14+ requires per-type foreground service permissions -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
@@ -62,6 +64,8 @@
             android:name="android.max_aspect"
             android:value="2.3"
             tools:replace="android:value" />
+
+        <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
 
         <meta-data
             android:name="android.support.VERSION"

@@ -55,6 +55,7 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
     private ThreadPoolExecutor worker;
     private boolean checking;
     private boolean inputPending;
+    private volatile String checkedFailure = "window-metadata";
     private String notice;
 
     private final Runnable check = () -> checkTarget();
@@ -104,7 +105,9 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
                 @Override public void configure() { hostUiResumed(); startActivity(ClickerController.settingsIntent(ClickerShizukuService.this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
                 @Override public void hide() { ClickerController.hideControls(ClickerShizukuService.this); }
                 @Override public void close() { ClickerController.closeControls(ClickerShizukuService.this); }
-                @Override public void pointMoved(float x, float y) { acceptPoint(x, y); }
+                @Override public void pointMoved(int index, float x, float y) { acceptPoint(index, x, y); }
+                @Override public void addPoint() { addClickPoint(); }
+                @Override public void removePoint(int index) { removeClickPoint(index); }
                 @Override public void panelMoved(int x, int y) {
                     if (lastFrame != null) store.panel(x, y, lastFrame.width, lastFrame.height, lastFrame.rotation);
                     publish();
@@ -192,6 +195,7 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
                     checking = false;
                     if (current(token)) {
                         identity = resolved;
+                        if (resolved == null) checkedFailure = "target-metadata";
                         acceptChecked(checked);
                     }
                     scheduleCheck();
@@ -210,20 +214,25 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
     }
     private Checked readChecked(ClickerTargetIdentity target) {
         try {
+            checkedFailure = "service-or-permission";
             if (destroyed || !eligible() || !connected()) return null;
             PowerManager power = getSystemService(PowerManager.class);
             KeyguardManager keyguard = getSystemService(KeyguardManager.class);
+            checkedFailure = "screen-locked";
             if (power == null || !power.isInteractive() || keyguard == null || keyguard.isKeyguardLocked()) return null;
+            checkedFailure = "display-changed";
             ClickerDisplayGeometry display = ClickerDisplayGeometry.read(this);
             if (display == null || initialDisplay == null || display.width != initialDisplay.width || display.height != initialDisplay.height || display.rotation != initialDisplay.rotation) return null;
+            checkedFailure = "window-metadata";
             ClickerShellWindowSnapshot snapshot = ClickerShizukuBridge.snapshot(overlay.ownerPrefix());
             if (snapshot == null || !snapshot.valid()) return null;
             ComponentName component = ComponentName.unflattenFromString(snapshot.component);
             ClickerSession requested = session;
             ClickerTargetIdentity.Binding binding = requested != null && nativeQaTarget(requested.packageName, requested.userId) && component != null
                     ? target.verify(component.getPackageName(), component.getPackageName(), component.getClassName())
-                    : target.verifyFocusedComponent(component);
-            if (binding == null) return null; // Never accept the host package without opaque stub/task/process/user proof.
+                    : target.verifyFocusedComponent(component, snapshot.ownerUid);
+            if (binding == null) { checkedFailure = target.failureReason(); return null; }
+            checkedFailure = "window-bounds"; // All virtual task/process/user checks above remain mandatory.
             ClickerGeometry.Bounds safe = display.safe.intersect(new ClickerGeometry.Bounds(snapshot.left, snapshot.top, snapshot.right, snapshot.bottom));
             if (!safe.valid()) return null;
             if (snapshot.keyboardVisible && snapshot.keyboardTop > safe.top + io.virtualapp.ui.UiKit.dp(this, 48)
@@ -233,11 +242,12 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
             List<ClickerGeometry.Bounds> blocked = new ArrayList<>();
             for (ClickerShellWindowSnapshot.Bounds b : snapshot.blockers) blocked.add(new ClickerGeometry.Bounds(b.left, b.top, b.right, b.bottom));
             int id = snapshot.token.hashCode() & Integer.MAX_VALUE;
-            return new Checked(snapshot, binding, new ClickerAccessibilityService.Frame(id, binding.activity == null ? component.getPackageName() : getPackageName(), display.width, display.height, display.rotation, safe, blocked));
-        } catch (RuntimeException unavailable) { return null; }
+            checkedFailure = null;
+            return new Checked(snapshot, binding, new ClickerAccessibilityService.Frame(id, component.getPackageName(), display.width, display.height, display.rotation, safe, blocked));
+        } catch (RuntimeException unavailable) { checkedFailure = "metadata-exception"; return null; }
     }
     private void acceptChecked(Checked checked) {
-        if (checked == null) { park(getString(R.string.kongye_clicker_shizuku_window_unverified)); return; }
+        if (checked == null) { park(unverifiedMessage()); return; }
         boolean matching = checked.binding.activity == null ? session.matchesWindow(checked.frame.id, checked.frame.packageName)
                 : session.matches(checked.frame.id, checked.frame.packageName, checked.binding.activity, checked.binding.taskId, checked.binding.pid);
         boolean same = session.authorized() && matching && lastSnapshot != null && lastSnapshot.token.equals(checked.snapshot.token);
@@ -272,9 +282,17 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
                 || !point.fitsDisplay(frame.width, frame.height, frame.rotation)) return false;
         ClickerGeometry.Bounds controls = overlay.controlBounds();
         if (controls == null || !frame.safe.covers(controls)) return false;
-        List<ClickerGeometry.Bounds> blocked = new ArrayList<>(frame.excluded); blocked.add(controls);
-        return ClickerGeometry.allows(point.x, point.y, point.offsetRadiusPx, frame.safe, blocked);
+        for (ClickerPoint member : point.points) if (!pointPlaceable(frame, member, point.offsetRadiusPx)) return false;
+        return true;
     }
+    private boolean pointPlaceable(ClickerAccessibilityService.Frame frame, ClickerPoint point, int radius) {
+        if (frame == null || !point.fitsDisplay(frame.width, frame.height, frame.rotation)) return false;
+        ClickerGeometry.Bounds controls = overlay.controlBounds();
+        if (controls == null || !frame.safe.covers(controls)) return false;
+        List<ClickerGeometry.Bounds> blocked = new ArrayList<>(frame.excluded); blocked.add(controls);
+        return ClickerGeometry.allows(point.x, point.y, radius, frame.safe, blocked);
+    }
+
     private void startFromControl() {
         if (lastSnapshot != null && lastSnapshot.keyboardVisible) {
             notice = getString(R.string.kongye_clicker_keyboard_paused); publish(); return;
@@ -292,7 +310,8 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
         final ClickerTargetIdentity target = identity;
         final ClickerProfile point = profile;
         final String boundToken = lastSnapshot == null ? "" : lastSnapshot.token;
-        final float[] sampled = ClickerGeometry.sample(point.x, point.y, point.offsetRadiusPx, random);
+        final ClickerPoint member = point.pointForCompleted(scheduler.completedCount());
+        final float[] sampled = ClickerGeometry.sample(member.x, member.y, point.offsetRadiusPx, random);
         final int x = Math.round(sampled[0]), y = Math.round(sampled[1]);
         final ClickerGeometry.Bounds controls = overlay.controlBounds();
         inputPending = true;
@@ -321,7 +340,7 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
                     if (success) result.completed(); else result.cancelled();
                     if (current(token) && !success) {
                         if (observed != null && observed.snapshot.keyboardVisible && observed.snapshot.token.equals(boundToken)) acceptChecked(observed);
-                        else park(getString(R.string.kongye_clicker_shizuku_window_unverified));
+                        else park(unverifiedMessage());
                     }
                     scheduleCheck();
                 });
@@ -329,13 +348,70 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
             return true;
         } catch (RejectedExecutionException busy) { inputPending = false; return false; }
     }
-    private void acceptPoint(float x, float y) {
-        if (lastFrame == null || session == null || !session.authorized()) return;
-        ClickerProfile moved = profile.withPosition(x, y, lastFrame.width, lastFrame.height, lastFrame.rotation);
-        if (!placeable(lastFrame, moved)) { notice = getString(R.string.kongye_clicker_position_invalid); publish(); return; }
-        scheduler.reset(); runProfile = null; store.current(moved); profile = moved; notice = null;
-        overlay.show(lastFrame, profile, stateText()); publish();
+    private void acceptPoint(int index, float x, float y) {
+        if (lastFrame == null || session == null || !session.authorized() || index < 0 || index >= profile.points.size()) return;
+        if (lastSnapshot != null && lastSnapshot.keyboardVisible) {
+            notice = getString(R.string.kongye_clicker_keyboard_paused); overlay.show(lastFrame, profile, stateText()); publish(); return;
+        }
+        ClickerProfile moved = profile.withPointPosition(index, x, y, lastFrame.width, lastFrame.height, lastFrame.rotation);
+        if (!pointPlaceable(lastFrame, moved.points.get(index), moved.offsetRadiusPx)) {
+            notice = getString(R.string.kongye_clicker_position_invalid); overlay.show(lastFrame, profile, stateText()); publish(); return;
+        }
+        applyEditedProfile(moved);
     }
+
+    private void addClickPoint() {
+        if (lastFrame == null || profile == null || session == null || !session.authorized() || scheduler.hasInFlight()) return;
+        if (profile.points.size() >= ClickerProfile.MAX_POINTS) { notice = getString(R.string.kongye_clicker_point_limit); publish(); return; }
+        List<ClickerGeometry.Bounds> blocked = new ArrayList<>(lastFrame.excluded);
+        ClickerGeometry.Bounds controls = overlay.controlBounds(); if (controls != null) blocked.add(controls);
+        float[] point = ClickerPointPlacement.next(profile, lastFrame.width, lastFrame.height, lastFrame.rotation,
+                lastFrame.safe, blocked, io.virtualapp.ui.UiKit.dp(this, 44));
+        if (point == null) { notice = getString(R.string.kongye_clicker_position_invalid); publish(); return; }
+        applyEditedProfile(profile.withAddedPoint(point[0], point[1], lastFrame.width, lastFrame.height, lastFrame.rotation));
+    }
+
+    private void removeClickPoint(int index) {
+        if (lastFrame == null || profile == null || index < 0 || index >= profile.points.size() || scheduler.hasInFlight()) return;
+        if (profile.points.size() <= 1) return;
+        applyEditedProfile(profile.withoutPoint(index));
+    }
+
+    private void applyEditedProfile(ClickerProfile edited) {
+        try {
+            scheduler.reset(); runProfile = null; store.current(edited); profile = edited; notice = null;
+            overlay.show(lastFrame, profile, stateText()); publish();
+        } catch (RuntimeException failed) { notice = getString(R.string.kongye_clicker_store_error); publish(); }
+    }
+
+    private String unverifiedMessage() {
+        String reason = checkedFailure == null ? "window-changed" : checkedFailure;
+        ClickerDiagnostics.record(this, "shizuku target=" + reason);
+        return getString(R.string.kongye_clicker_shizuku_window_reason, verificationReason(reason));
+    }
+
+    private static String verificationReason(String reason) {
+        switch (reason) {
+            case "window-owner": return "窗口所属应用与宿主不一致";
+            case "window-package": return "当前窗口不是本次目标";
+            case "focused-activity-mismatch": return "窗口活动与分身任务不一致";
+            case "host-task-missing": return "未取得宿主任务";
+            case "host-task-not-foreground": return "当前宿主任务不是目标分身";
+            case "opaque-stub-missing": return "未确认分身占位窗口";
+            case "virtual-task-mismatch": return "分身任务不一致";
+            case "virtual-process-missing": return "未确认分身进程";
+            case "virtual-user-or-process-mismatch": return "分身用户或进程不一致";
+            case "screen-locked": return "屏幕未解锁或已关闭";
+            case "display-changed": return "显示方向或尺寸改变";
+            case "window-bounds": return "窗口边界不完整";
+            case "service-or-permission": return "服务连接或授权不可用";
+            case "target-metadata": return "未取得目标应用元数据";
+            case "metadata-exception": return "系统元数据读取失败";
+            case "window-changed": return "窗口切换或点按未获系统接受";
+            default: return "系统窗口或虚拟分身元数据未能完整核实";
+        }
+    }
+
     private void park(String message) {
         if (session != null) { session.invalidate(); acquisition.await(SystemClock.uptimeMillis()); }
         if (scheduler != null) scheduler.pause(ClickerScheduler.Reason.UNSAFE);

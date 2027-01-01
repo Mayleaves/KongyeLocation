@@ -45,6 +45,7 @@ public final class ClickerStorageCheck extends Instrumentation {
             check(host.getPackageName().endsWith(".debug") || host.getPackageName().endsWith(".lab"),
                     "Refusing a production target");
             persistence(test, namespace);
+            pointMigration(test, namespace);
             malformedDocument(test, namespace);
             integrationIntents(host);
             serviceMetadata(host);
@@ -114,6 +115,33 @@ public final class ClickerStorageCheck extends Instrumentation {
         String document = context.getSharedPreferences(namespace, Context.MODE_PRIVATE).getString("profiles", "");
         check(!document.contains("running") && !document.contains("windowId") && !document.contains("userId"),
                 "Session state leaked into plan persistence");
+    }
+
+    private void pointMigration(Context context, String namespace) throws Exception {
+        SharedPreferences preferences = context.getSharedPreferences(namespace, Context.MODE_PRIVATE);
+        String intact = preferences.getString("profiles", "");
+        JSONObject legacy = new JSONObject(intact).put("version", 1);
+        legacy.getJSONObject("current").remove("points");
+        org.json.JSONArray plans = legacy.getJSONArray("saved");
+        for (int i = 0; i < plans.length(); i++) plans.getJSONObject(i).remove("points");
+        check(preferences.edit().putString("profiles", legacy.toString()).commit(), "Could not write legacy fixture");
+        ClickerStore store = new ClickerStore(context, namespace);
+        ClickerProfile old = store.current();
+        equal(1, old.points.size());
+        equal(old.x, old.points.get(0).x);
+        equal(plans.length(), store.profiles().size());
+        ClickerProfile multiple = old.withAddedPoint(800, 1800, 1080, 2400, 0);
+        store.current(multiple);
+        equal(multiple, new ClickerStore(context, namespace).current());
+        equal(2, new JSONObject(preferences.getString("profiles", "")).getInt("version"));
+        JSONObject malformed = new JSONObject(preferences.getString("profiles", ""));
+        malformed.getJSONObject("current").getJSONArray("points").getJSONObject(1).put("x", -10);
+        String broken = malformed.toString();
+        check(preferences.edit().putString("profiles", broken).commit(), "Could not write malformed points");
+        try { store.current(); throw new AssertionError("Invalid point was silently dropped"); }
+        catch (IllegalStateException expected) { assertions++; }
+        equal(broken, preferences.getString("profiles", ""));
+        check(preferences.edit().putString("profiles", intact).commit(), "Could not restore original fixture");
     }
 
     private void malformedDocument(Context context, String namespace) throws Exception {
@@ -190,7 +218,7 @@ public final class ClickerStorageCheck extends Instrumentation {
         }
     }
 
-    private void integrationIntents(Context host) {
+    private void integrationIntents(Context host) throws Exception {
         Intent settings = ClickerController.settingsIntent(host);
         equal(host.getPackageName(), settings.getComponent().getPackageName());
         equal(ClickerSettingsActivity.class.getName(), settings.getComponent().getClassName());
@@ -199,6 +227,12 @@ public final class ClickerStorageCheck extends Instrumentation {
         equal(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, details.getAction());
         equal("package:" + host.getPackageName(), details.getData().toString());
         check(!settings.hasExtra("running") && !settings.hasExtra("userId"), "Settings Intent restored a target session");
+        android.content.pm.PackageInfo client = host.getPackageManager().getPackageInfo(host.getPackageName(),
+                android.content.pm.PackageManager.GET_PERMISSIONS | android.content.pm.PackageManager.GET_META_DATA);
+        check(client.requestedPermissions != null && java.util.Arrays.asList(client.requestedPermissions)
+                .contains("moe.shizuku.manager.permission.API_V23"), "Client was invisible to Shizuku Manager");
+        check(client.applicationInfo.metaData != null && client.applicationInfo.metaData
+                .getBoolean("moe.shizuku.client.V3_SUPPORT"), "Shizuku client support marker missing");
     }
 
     private void serviceMetadata(Context host) throws Exception {

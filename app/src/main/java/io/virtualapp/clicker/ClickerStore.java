@@ -119,15 +119,16 @@ final class ClickerStore {
         try {
             if (encoded.length() > 131_072) throw new JSONException("Oversize profile document");
             JSONObject root = new JSONObject(encoded);
-            if (integer(root, "version") != 1) throw new JSONException("Unknown profile version");
+            int version = integer(root, "version");
+            if (version != 1 && version != 2) throw new JSONException("Unknown profile version");
             Data data = new Data();
-            data.current = decode(root.getJSONObject("current"));
+            data.current = decode(root.getJSONObject("current"), version);
             JSONArray array = root.getJSONArray("saved");
             if (array.length() > MAX_PROFILES) throw new JSONException("Too many profiles");
             Set<String> ids = new HashSet<>();
             Set<String> names = new HashSet<>();
             for (int i = 0; i < array.length(); i++) {
-                ClickerProfile profile = decode(array.getJSONObject(i));
+                ClickerProfile profile = decode(array.getJSONObject(i), version);
                 if (profile.id.isEmpty() || !ids.add(profile.id)
                         || !names.add(profile.name.toLowerCase(Locale.ROOT))) throw new JSONException("Duplicate identity");
                 data.profiles.add(profile);
@@ -146,7 +147,7 @@ final class ClickerStore {
         try {
             JSONArray saved = new JSONArray();
             for (ClickerProfile profile : data.profiles) saved.put(encode(profile));
-            JSONObject root = new JSONObject().put("version", 1).put("current", encode(data.current)).put("saved", saved);
+            JSONObject root = new JSONObject().put("version", 2).put("current", encode(data.current)).put("saved", saved);
             requireSaved(preferences.edit().putString(DOCUMENT, root.toString()).commit());
         } catch (JSONException impossible) {
             throw new IllegalStateException("Could not encode clicker profile", impossible);
@@ -170,18 +171,30 @@ final class ClickerStore {
     }
 
     private static JSONObject encode(ClickerProfile p) throws JSONException {
+        JSONArray points = new JSONArray();
+        for (ClickerPoint point : p.points) points.put(new JSONObject().put("x", point.x).put("y", point.y)
+                .put("width", point.screenWidth).put("height", point.screenHeight).put("rotation", point.rotation));
         return new JSONObject().put("id", p.id).put("name", p.name).put("intervalMs", p.intervalMs)
                 .put("count", p.clickCount).put("radiusPx", p.offsetRadiusPx).put("x", p.x).put("y", p.y)
-                .put("width", p.screenWidth).put("height", p.screenHeight).put("rotation", p.rotation);
+                .put("width", p.screenWidth).put("height", p.screenHeight).put("rotation", p.rotation).put("points", points);
     }
 
-    private static ClickerProfile decode(JSONObject object) throws JSONException {
+    private static ClickerProfile decode(JSONObject object, int version) throws JSONException {
         Object id = object.get("id");
         Object name = object.get("name");
         if (!(id instanceof String) || !(name instanceof String)) throw new JSONException("Identity is not a string");
-        return new ClickerProfile((String) id, (String) name, integer(object, "intervalMs"),
-                integer(object, "count"), integer(object, "radiusPx"), decimal(object, "x"), decimal(object, "y"),
-                integer(object, "width"), integer(object, "height"), integer(object, "rotation"));
+        int interval = integer(object, "intervalMs"), count = integer(object, "count"), radius = integer(object, "radiusPx");
+        if (version == 1) return new ClickerProfile((String) id, (String) name, interval, count, radius,
+                decimal(object, "x"), decimal(object, "y"), integer(object, "width"), integer(object, "height"), integer(object, "rotation"));
+        JSONArray encoded = object.getJSONArray("points");
+        if (encoded.length() > ClickerProfile.MAX_POINTS) throw new JSONException("Too many click points");
+        List<ClickerPoint> points = new ArrayList<>();
+        for (int i = 0; i < encoded.length(); i++) {
+            JSONObject point = encoded.getJSONObject(i);
+            points.add(new ClickerPoint(decimal(point, "x"), decimal(point, "y"), integer(point, "width"),
+                    integer(point, "height"), integer(point, "rotation")));
+        }
+        return new ClickerProfile((String) id, (String) name, interval, count, radius, points);
     }
 
     private static int integer(JSONObject object, String key) throws JSONException {

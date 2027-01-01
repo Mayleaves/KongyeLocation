@@ -123,6 +123,8 @@ dependencies {
     }
     def clickerClasses = layout.buildDirectory.dir("classes/clickerCheck/${variant}")
     def compileClicker = tasks.register("compile${variant}ClickerPolicy", JavaCompile) {
+        source 'src/main/java/io/virtualapp/clicker/ClickerPoint.java'
+        source 'src/main/java/io/virtualapp/clicker/ClickerPointPlacement.java'
         source 'src/main/java/io/virtualapp/clicker/ClickerProfile.java'
         source 'src/main/java/io/virtualapp/clicker/ClickerGeometry.java'
         source 'src/main/java/io/virtualapp/clicker/ClickerSession.java'
@@ -162,6 +164,12 @@ dependencies {
         classpath = files(clickerClasses)
         mainClass.set('io.virtualapp.clicker.ClickerInteractionCheck')
     }
+    def checkPoints = tasks.register("check${variant}ClickerPoints", JavaExec) {
+        group = 'verification'
+        dependsOn compileClicker
+        classpath = files(clickerClasses)
+        mainClass.set('io.virtualapp.clicker.ClickerMultiPointCheck')
+    }
     def checkShellWindows = tasks.register("check${variant}ClickerShellWindows", JavaExec) {
         group = 'verification'
         dependsOn compileClicker
@@ -169,6 +177,6 @@ dependencies {
         mainClass.set('io.virtualapp.clicker.ClickerShellWindowSnapshotCheck')
     }
     tasks.withType(Test).matching { it.name == "test${variant}UnitTest" }.configureEach {
-        dependsOn checkNames, checkStartup, checkClicker, checkLifecycle, checkInteraction, checkShellWindows
+        dependsOn checkNames, checkStartup, checkClicker, checkLifecycle, checkInteraction, checkPoints, checkShellWindows
     }
 }

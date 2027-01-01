@@ -82,6 +82,9 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
                 }
                 field = ClickerOverlay.class.getDeclaredField("nextWindow"); field.setAccessible(true);
                 result.put("createdWindows", field.get(overlay));
+                field = ClickerOverlay.class.getDeclaredField("transitioning"); field.setAccessible(true);
+                result.put("transitioning", field.get(overlay));
+                result.put("pointCount", ClickerController.getCurrentProfile(context).points.size());
                 field = runtimeClass.getDeclaredField("lastFrame"); field.setAccessible(true);
                 ClickerAccessibilityService.Frame frame = (ClickerAccessibilityService.Frame) field.get(service);
                 if (frame != null) result.put("safe", new JSONArray(new double[]{frame.safe.left, frame.safe.top, frame.safe.right, frame.safe.bottom}));

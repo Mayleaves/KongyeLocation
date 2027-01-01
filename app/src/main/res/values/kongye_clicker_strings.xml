@@ -2,7 +2,7 @@
 <resources>
     <string name="kongye_clicker_title">连点器</string>
     <string name="kongye_clicker_service_label">空叶定位 · 可选连点器</string>
-    <string name="kongye_clicker_service_description">仅在你从空叶定位主动打开且身份可确认的目标应用或分身中，按你设置的一个点位重复点击。默认关闭，显示控制后仍须手动开始。需要窗口身份与边界信息以避免点击其他应用、系统窗口和控制面板；不会读取界面文本、账号或输入内容，不联网，不使用 Root 或 Shell。离开目标、锁屏、旋转或授权失效会暂停。你可随时暂停、隐藏、关闭，或在此设置页关闭模块与管理方案。</string>
+    <string name="kongye_clicker_service_description">仅在你从空叶定位主动打开且身份可确认的目标应用或分身中，按你设置的点击点编号顺序依次点击。默认关闭，显示控制后仍须手动开始。需要窗口身份与边界信息以避免点击其他应用、系统窗口和控制面板；不会读取界面文本、账号或输入内容，不联网，不使用 Root 或 Shell。离开目标、锁屏、旋转或授权失效会暂停。你可随时暂停、隐藏、关闭，或在此设置页关闭模块与管理方案。</string>
     <string name="kongye_clicker_enable">启用连点器</string>
     <string name="kongye_clicker_disabled">已关闭，未建立目标会话</string>
     <string name="kongye_clicker_permission_needed">请手动开启连点器无障碍服务</string>
@@ -72,13 +72,19 @@
     <string name="kongye_clicker_settings_missing">无法打开配置页，请返回空叶定位设置 → 连点器</string>
     <string name="kongye_clicker_accessibility_unavailable">系统无障碍设置无法打开，请手动进入系统设置</string>
     <string name="kongye_clicker_fold">收起</string>
+    <string name="kongye_clicker_add_point">添加点击点</string>
+    <string name="kongye_clicker_remove_point">删除选中点</string>
+    <string name="kongye_clicker_point_limit">最多 32 个点击点，请先删除不用的点</string>
+    <string name="kongye_clicker_point_description">点击点 %1$d，暂停时拖动定位，点按选择后可删除</string>
+    <string name="kongye_clicker_point_summary">%1$d 个点击点 · 按编号依次点击；次数统计实际点击总数</string>
+    <string name="kongye_clicker_shizuku_window_reason">已暂停：%1$s。授权已保存，但目标核验未通过；不会发送点击</string>
     <string name="kongye_clicker_bubble_description">连点器入口，点击展开；可直接拖动，长按拖到底部关闭</string>
     <string name="kongye_clicker_drag_description">连点器面板顶栏；拖动靠边，长按拖到底部关闭</string>
     <string name="kongye_clicker_drag_close">拖到这里关闭</string>
     <string name="kongye_clicker_release_close">松手关闭</string>
     <string name="kongye_clicker_permission_help">通常只需开启一次：在系统无障碍页找到「%1$s」，点击并开启。若系统未直达，请进入「已安装的应用」「下载的服务」或「更多服务」后选择此名称。已授权但连接中时不用重复开关。</string>
     <string name="kongye_clicker_permission_once">授权是系统保存的，不应每次打开分身都重新申请。若系统自行关闭了服务，请检查本页状态和系统后台限制；不需要卸载软件。</string>
-    <string name="kongye_clicker_bubble_help">靠边的半隐藏箭头是连点器入口，点击展开；十字圆点是点击位置，不是入口。悬浮入口可直接拖动，长按后拖到底部关闭；重新从空叶定位打开目标即可恢复。面板不再闲置自动收起，可手动点击“收起”。</string>
+    <string name="kongye_clicker_bubble_help">靠边的半隐藏箭头是连点器入口，点击展开；透明圆环与编号是点击位置，不是添加按钮。展开后用“添加点击点”新增，暂停时拖动定位、点按选择，再用“删除选中点”移除；按编号依次点击，中心不画实心圆或加号。悬浮入口可直接拖动，长按后拖到底部关闭；重新从空叶定位打开目标即可恢复。面板不再闲置自动收起，可手动点击“收起”。</string>
     <string name="kongye_clicker_no_shizuku">Shizuku 是可选执行方式，不是“永久无障碍”。选择后无需开启本应用无障碍，但需要你已启动 Shizuku、授权本应用，并允许普通悬浮窗。非 Root 设备重启后通常还需重新启动 Shizuku；系统或厂商限制仍可能导致不兼容。不会绕过系统的确认与倒计时。</string>
     <string name="kongye_clicker_window_wait">已暂停，正在等待窗口信息恢复；可以操作悬浮入口</string>
     <string name="kongye_clicker_backend">执行方式</string>

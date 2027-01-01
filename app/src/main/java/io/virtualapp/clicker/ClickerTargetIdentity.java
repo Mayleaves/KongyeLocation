@@ -50,6 +50,9 @@ final class ClickerTargetIdentity {
     private final int userId;
     private final Map<String, String> activities;
     private final Set<String> opaqueStubs;
+    private volatile String failureReason = "unverified";
+
+    String failureReason() { return failureReason; }
 
     private ClickerTargetIdentity(Context context, String packageName, int userId,
                                   Map<String, String> activities, Set<String> stubs) {
@@ -120,13 +123,23 @@ final class ClickerTargetIdentity {
     }
 
     /** Shizuku supplies global focused component metadata; virtual task/process/user checks remain mandatory. */
-    Binding verifyFocusedComponent(ComponentName focused) {
-        if (focused == null || userId < 0 || !hostPackage.equals(focused.getPackageName())) return null;
-        return verifyVirtual(hostPackage, hostPackage, focused.getClassName());
+    Binding verifyFocusedComponent(ComponentName focused, int ownerUid) {
+        if (focused == null || userId < 0) { failureReason = "focused-component"; return null; }
+        if (ownerUid != Process.myUid()) { failureReason = "window-owner"; return null; }
+        if (!acceptsPackage(focused.getPackageName())) { failureReason = "window-package"; return null; }
+        // A virtual Activity may retain its real package/class in the window title. Its
+        // Linux owner must still be this host, and verifyVirtual proves the opaque OS stub,
+        // virtual top/base Activity, process and virtual user before accepting either title.
+        return verifyVirtual(focused.getPackageName(), focused.getPackageName(), focused.getClassName(), true);
     }
 
     private Binding verifyVirtual(String windowPackage, String eventPackage, String eventClass) {
-        if (userId < 0 || !acceptsPackage(windowPackage)) return null;
+        return verifyVirtual(windowPackage, eventPackage, eventClass, false);
+    }
+
+    private Binding verifyVirtual(String windowPackage, String eventPackage, String eventClass, boolean ownedFocusedWindow) {
+        if (userId < 0 || !acceptsPackage(windowPackage)) { failureReason = "window-package"; return null; }
+        failureReason = "virtual-metadata";
         try {
             if (!VirtualCore.get().isStartup() || !VirtualCore.get().isMainProcess()) return null;
             ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
@@ -135,30 +148,31 @@ final class ClickerTargetIdentity {
             // guest stubs belong to this host; never request GET_TASKS or inspect other apps.
             @SuppressWarnings("deprecation")
             List<ActivityManager.RunningTaskInfo> tasks = manager.getRunningTasks(1);
-            if (tasks == null || tasks.size() != 1) return null;
+            if (tasks == null || tasks.size() != 1) { failureReason = "host-task-missing"; return null; }
             ActivityManager.RunningTaskInfo top = tasks.get(0);
             ComponentName hostActivity = top.topActivity;
-            if (hostActivity == null || !hostPackage.equals(hostActivity.getPackageName())) return null;
+            if (hostActivity == null || !hostPackage.equals(hostActivity.getPackageName())) { failureReason = "host-task-not-foreground"; return null; }
             ActivityInfo stubInfo = context.getPackageManager().getActivityInfo(hostActivity, 0);
             String stub = stubInfo.targetActivity != null ? stubInfo.targetActivity : hostActivity.getClassName();
             stub = normalize(hostPackage, stub);
             if (!opaqueStubs.contains(stub) || stubInfo.processName == null
-                    || hostPackage.equals(stubInfo.processName)) return null;
+                    || hostPackage.equals(stubInfo.processName)) { failureReason = "opaque-stub-missing"; return null; }
             int taskId = Build.VERSION.SDK_INT >= 29 ? top.taskId : top.id;
             if (taskId < 0) return null;
             AppTaskInfo virtualTask = VActivityManager.get().getTaskInfo(taskId);
             if (virtualTask == null || virtualTask.taskId != taskId || virtualTask.topActivity == null
                     || virtualTask.baseActivity == null
                     || !packageName.equals(virtualTask.baseActivity.getPackageName())
-                    || !packageName.equals(virtualTask.topActivity.getPackageName())) return null;
+                    || !packageName.equals(virtualTask.topActivity.getPackageName())) { failureReason = "virtual-task-mismatch"; return null; }
             String virtualActivity = normalize(packageName, virtualTask.topActivity.getClassName());
             String virtualProcess = activities.get(virtualActivity);
             if (virtualProcess == null) return null;
             if (eventClass != null) {
                 boolean observedRealActivity = virtualActivity.equals(normalize(packageName, eventClass));
-                boolean observedExactStub = hostPackage.equals(eventPackage)
+                boolean observedExactStub = (hostPackage.equals(eventPackage)
+                        || (ownedFocusedWindow && packageName.equals(eventPackage)))
                         && (eventClass.equals(stub) || eventClass.equals(hostActivity.getClassName()));
-                if (!observedRealActivity && !observedExactStub) return null;
+                if (!observedRealActivity && !observedExactStub) { failureReason = "focused-activity-mismatch"; return null; }
             }
             // No-event acquisition omits only the event witness. It does not substitute a
             // package/stub guess for the real OS task, virtual top activity or process checks.
@@ -171,17 +185,19 @@ final class ClickerTargetIdentity {
                     pid = process.pid;
                 }
             }
-            if (pid <= 0) return null;
+            if (pid <= 0) { failureReason = "virtual-process-missing"; return null; }
             VActivityManager virtual = VActivityManager.get();
             int virtualUid = virtual.getUidByPid(pid);
             if (virtualUid <= 0 || VUserHandle.getUserId(virtualUid) != userId
                     || !packageName.equals(virtual.getInitialPackage(pid))
-                    || !virtualProcess.equals(virtual.getAppProcessName(pid))) return null;
+                    || !virtualProcess.equals(virtual.getAppProcessName(pid))) { failureReason = "virtual-user-or-process-mismatch"; return null; }
             List<String> packages = virtual.getProcessPkgList(pid);
             if (packages == null || packages.isEmpty()) return null;
             for (String pkg : packages) if (!packageName.equals(pkg)) return null;
+            failureReason = "verified";
             return new Binding(virtualActivity, taskId, pid);
         } catch (PackageManager.NameNotFoundException | RuntimeException unavailable) {
+            failureReason = "metadata-unavailable";
             return null;
         }
     }

@@ -47,11 +47,13 @@ public final class ClickerShellWindowSnapshot {
             "\\[\\s*(-?[0-9]+)\\s*,\\s*(-?[0-9]+)\\s*\\]\\s*"
                     + "\\[\\s*(-?[0-9]+)\\s*,\\s*(-?[0-9]+)\\s*\\](?=\\s|$)");
     private static final ClickerShellWindowSnapshot INVALID = new ClickerShellWindowSnapshot(
-            "", "", new Bounds(0, 0, 0, 0), Collections.emptyList(), false, -1);
+            "", "", new Bounds(0, 0, 0, 0), Collections.emptyList(), false, -1, -1, -1);
 
     /** Canonical package/fully.qualified.Class, preserving class and token case. */
     public final String component;
     public final String token;
+    public final int ownerUid;
+    public final int androidUserId;
     public final int left;
     public final int top;
     public final int right;
@@ -87,9 +89,11 @@ public final class ClickerShellWindowSnapshot {
     }
 
     private ClickerShellWindowSnapshot(String component, String token, Bounds frame, List<Bounds> blockers,
-                                       boolean keyboardVisible, int keyboardTop) {
+                                       boolean keyboardVisible, int keyboardTop, int ownerUid, int androidUserId) {
         this.component = component;
         this.token = token;
+        this.ownerUid = ownerUid;
+        this.androidUserId = androidUserId;
         left = frame.left;
         top = frame.top;
         right = frame.right;
@@ -100,7 +104,8 @@ public final class ClickerShellWindowSnapshot {
     }
 
     public boolean valid() {
-        return !component.isEmpty() && !token.isEmpty() && left < right && top < bottom;
+        return !component.isEmpty() && !token.isEmpty() && ownerUid >= 10000
+                && androidUserId == ownerUid / 100000 && left < right && top < bottom;
     }
 
     /** Physical frame only. Right/bottom are exclusive; additionally check obstructed(x,y). */
@@ -228,7 +233,7 @@ public final class ClickerShellWindowSnapshot {
                 }
             }
         }
-        return new ClickerShellWindowSnapshot(component, token, focused.frame, blockers, keyboardVisible, keyboardTop);
+        return new ClickerShellWindowSnapshot(component, token, focused.frame, blockers, keyboardVisible, keyboardTop, focused.owner, focused.user);
     }
 
     private static final class Window {
@@ -365,11 +370,12 @@ public final class ClickerShellWindowSnapshot {
         return previous;
     }
 
-    /** Version 2: identity/frame, keyboard visibility/top, blocker count and blocker frames. */
+    /** Version 3 also carries the focused window's real owner UID and Android user. */
     public String encode() {
         if (!valid()) return "";
-        StringBuilder result = new StringBuilder("2|").append(component).append('|').append(token).append('|')
+        StringBuilder result = new StringBuilder("3|").append(component).append('|').append(token).append('|')
                 .append(left).append('|').append(top).append('|').append(right).append('|').append(bottom)
+                .append('|').append(ownerUid).append('|').append(androidUserId)
                 .append('|').append(keyboardVisible ? 1 : 0).append('|').append(keyboardTop)
                 .append('|').append(blockers.size());
         for (Bounds blocker : blockers) result.append('|').append(blocker.encode());
@@ -379,21 +385,23 @@ public final class ClickerShellWindowSnapshot {
     public static ClickerShellWindowSnapshot decode(String encoded) {
         if (encoded == null || encoded.length() > MAX_ENCODED_CHARS) return INVALID;
         String[] parts = encoded.split("\\|", -1);
-        if (parts.length < 10 || !"2".equals(parts[0])) return INVALID;
+        if (parts.length < 12 || !"3".equals(parts[0])) return INVALID;
         String component = normalizeComponent(parts[1]);
         if (component == null || !component.equals(parts[1]) || !TOKEN.matcher(parts[2]).matches()) return INVALID;
         try {
-            if (!"0".equals(parts[7]) && !"1".equals(parts[7])) return INVALID;
-            boolean keyboardVisible = "1".equals(parts[7]);
-            int keyboardTop = integer(parts[8]);
-            int count = integer(parts[9]);
-            if (count < 0 || count > MAX_BLOCKERS || parts.length != 10 + count) return INVALID;
+            int ownerUid = integer(parts[7]), androidUserId = integer(parts[8]);
+            if (ownerUid < 10000 || androidUserId < 0 || androidUserId != ownerUid / 100000) return INVALID;
+            if (!"0".equals(parts[9]) && !"1".equals(parts[9])) return INVALID;
+            boolean keyboardVisible = "1".equals(parts[9]);
+            int keyboardTop = integer(parts[10]);
+            int count = integer(parts[11]);
+            if (count < 0 || count > MAX_BLOCKERS || parts.length != 12 + count) return INVALID;
             Bounds frame = new Bounds(integer(parts[3]), integer(parts[4]), integer(parts[5]), integer(parts[6]));
             if (!frame.nonempty() || keyboardTop < -1 || (!keyboardVisible && keyboardTop != -1)
                     || (keyboardTop >= 0 && (keyboardTop < frame.top || keyboardTop >= frame.bottom))) return INVALID;
             List<Bounds> blockers = new ArrayList<>();
             for (int i = 0; i < count; i++) {
-                String[] coordinates = parts[10 + i].split(",", -1);
+                String[] coordinates = parts[12 + i].split(",", -1);
                 if (coordinates.length != 4) return INVALID;
                 Bounds blocker = new Bounds(integer(coordinates[0]), integer(coordinates[1]),
                         integer(coordinates[2]), integer(coordinates[3]));
@@ -401,7 +409,7 @@ public final class ClickerShellWindowSnapshot {
                         || blocker.right > frame.right || blocker.bottom > frame.bottom) return INVALID;
                 blockers.add(blocker);
             }
-            ClickerShellWindowSnapshot result = new ClickerShellWindowSnapshot(component, parts[2], frame, blockers, keyboardVisible, keyboardTop);
+            ClickerShellWindowSnapshot result = new ClickerShellWindowSnapshot(component, parts[2], frame, blockers, keyboardVisible, keyboardTop, ownerUid, androidUserId);
             return result.encode().equals(encoded) ? result : INVALID;
         } catch (IllegalArgumentException malformed) {
             return INVALID;

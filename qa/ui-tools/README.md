@@ -1,6 +1,28 @@
 # 界面细节与可选工具回归
 
-## 2027-01-02：悬浮闪烁、目标键盘与 Shizuku 连接修复
+## 本轮：多点、透明标记、面板过渡与 Shizuku 客户端／分身修正
+
+本轮按实现和本地 Git 整理请求修改源码，未执行新的构建、模型检查、安装或设备操作；不能引用下方 `9d10f7e` 的运行结果证明本轮代码已通过。
+
+- 面板展开／收起使用 180ms／140ms 透明度、缩放与位移交接；系统关闭动画立即应用最终状态，销毁取消旧回调，过渡期间不能启动或重复切换。
+- 标记中心不填色、不绘制加号，仅显示细圆环与边角编号；保持 44dp 拖动触摸区域。运行／在途输入切换为不接收触摸，并等待自身标记窗口绘制就绪。
+- 明确的“添加点击点”与“删除选中点”按钮；最多 32 点，顺序由完成计数选择，单次失败不跳到下一个点、不补点。当前配置与命名方案存储版本 2 保存全部点，版本 1 读取为单点；损坏的数据仍报错、不覆盖。
+- 清单补充 `moe.shizuku.manager.permission.API_V23` 与 `moe.shizuku.client.V3_SUPPORT`，使管理器可识别客户端；结果监听只刷新状态，不主动重复申请。Shizuku 元数据版本 3 携带真实窗口 UID／Android 用户，用户服务版本 5 防止复用旧代码。
+- Shizuku 可接受目标真实包名、宿主占位 Activity 或混合标题，但真实窗口 UID 必须是宿主；目标真实 Activity 或精确当前占位类还必须与 OS／虚拟任务、初始包、虚拟进程与分身用户一致。用户服务每次输入再次检查窗口所有者、组件、token、边界与遮挡，不能点击其他 UID 的应用。仅 Debug／`.lab` 的固定探针例外保留并限定为探针真实 UID。
+- 失败诊断区分窗口所有者、任务、占位 Activity、进程、虚拟用户、边界和元数据读取，避免把“目标未核验”误导成“请再次授权”。没有降低默认无障碍路径的原有身份条件。
+
+准备的回归源码：`ClickerMultiPointCheck`（顺序、独立编辑、容量、显示尺寸确认）、`ClickerShellWindowSnapshotCheck`（窗口所有者序列化与拒绝不匹配用户）、`ClickerStorageCheck`（旧方案迁移、多个点往返、损坏点不覆盖、客户端声明）。未来执行可使用：
+
+```sh
+bash ./gradlew :app:checkDebugClickerPoints :app:checkReleaseClickerPoints \
+  :app:checkDebugClickerPolicy :app:checkReleaseClickerPolicy \
+  :app:checkDebugClickerShellWindows :app:checkReleaseClickerShellWindows \
+  :app:compileDebugJavaWithJavac :app:compileReleaseJavaWithJavac --console=plain
+```
+
+还需在独立 Lab 设备观察真实面板过渡、标记透明效果和 32 点状态，分别确认计数页与真实虚拟分身的 Shizuku 行为；本轮没有声明这些设备步骤通过，也没有操作用户手机。
+
+## `9d10f7e`：悬浮闪烁、目标键盘与 Shizuku 连接修复（历史）
 
 - 在未修改的 `415302a` Lab 包中真实复现了悬浮入口无法点按展开：`build/qa/clicker-flicker-baseline-test.log`。根因是把 `AccessibilityWindowInfo` 的窗口类别 `4` 与 `WindowManager.LayoutParams` 的窗口类型 `2032` 直接比较，自己的控制窗被当成外部窗口，触发暂停、拆窗与重新获取循环。两套整数枚举现在独立转换，并有模型回归。
 - 目标 IME 不再被当成另一个应用；它仍阻止输入。两种执行方式都保留已有入口／面板，宽底部键盘临时缩小控制安全区；隐藏后重新避开点击点、恢复用户锚点，不覆盖保存位置、不自动续点。Shizuku 的透明全屏 IME 使用已核实的 `mGivenContentInsets` 辅助放置控制，不据此豁免输入遮挡。

@@ -36,6 +36,8 @@ public final class ClickerShellWindowSnapshotCheck {
         check(snapshot.valid(), "Known mFrame fixture was rejected");
         equal(COMPONENT, snapshot.component);
         equal(TOKEN, snapshot.token);
+        equal(10002, snapshot.ownerUid);
+        equal(0, snapshot.androidUserId);
         equal(0, snapshot.left);
         equal(24, snapshot.top);
         equal(1080, snapshot.right);
@@ -289,7 +291,7 @@ public final class ClickerShellWindowSnapshotCheck {
                 + window(1, TOKEN, TARGET, 10002, "BASE_APPLICATION", FRAME) + tail();
         ClickerShellWindowSnapshot snapshot = ClickerShellWindowSnapshot.parse(fixture);
         String encoded = snapshot.encode();
-        equal("2|" + COMPONENT + "|" + TOKEN + "|0|24|1080|2300|0|-1|1|200,300,500,600", encoded);
+        equal("3|" + COMPONENT + "|" + TOKEN + "|0|24|1080|2300|10002|0|0|-1|1|200,300,500,600", encoded);
         ClickerShellWindowSnapshot decoded = ClickerShellWindowSnapshot.decode(encoded);
         check(decoded.valid(), "Metadata roundtrip was rejected");
         equal(encoded, decoded.encode());
@@ -299,7 +301,9 @@ public final class ClickerShellWindowSnapshotCheck {
             decoded.blockers.clear();
             throw new AssertionError("Blocker list was mutable");
         } catch (UnsupportedOperationException expected) { assertions++; }
-        for (String invalid : Arrays.asList(null, "", "2|", encoded + "|extra", "1|" + encoded.substring(2),
+        for (String invalid : Arrays.asList(null, "", "3|", encoded + "|extra", "1|" + encoded.substring(2), "2|" + encoded.substring(2),
+                encoded.replace("|10002|0|", "|1000|0|"), encoded.replace("|10002|0|", "|10002|1|"),
+                encoded.replace("|10002|0|", "|-1|0|"), encoded.replace("|10002|0|", "|10002|-1|"),
                 encoded.replace("|0|-1|1|", "|false|-1|1|"), encoded.replace("|0|-1|1|", "|0|100|1|"),
                 encoded.replace("|0|-1|1|", "|1|-2|1|"), encoded.replace("|0|-1|1|", "|1|2300|1|"),
                 encoded.replace("|0|-1|1|", "|1|23|1|"),

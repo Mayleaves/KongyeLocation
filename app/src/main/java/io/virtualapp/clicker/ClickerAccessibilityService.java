@@ -263,7 +263,9 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
                 try { ClickerController.closeControls(ClickerAccessibilityService.this); }
                 catch (RuntimeException failed) { toast(R.string.kongye_clicker_store_error); }
             }
-            @Override public void pointMoved(float x, float y) { acceptPoint(x, y); }
+            @Override public void pointMoved(int index, float x, float y) { acceptPoint(index, x, y); }
+            @Override public void addPoint() { addClickPoint(); }
+            @Override public void removePoint(int index) { removeClickPoint(index); }
             @Override public void panelMoved(int x, int y) {
                 if (lastFrame == null) return;
                 try { store.panel(x, y, lastFrame.width, lastFrame.height, lastFrame.rotation); }
@@ -610,7 +612,8 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
             scheduler.pause(ClickerScheduler.Reason.UNSAFE);
             return false;
         }
-        float[] point = ClickerGeometry.sample(profile.x, profile.y, profile.offsetRadiusPx, random);
+        ClickerPoint member = profile.pointForCompleted(scheduler.completedCount());
+        float[] point = ClickerGeometry.sample(member.x, member.y, profile.offsetRadiusPx, random);
         Path path = new Path();
         path.moveTo(point[0], point[1]);
         GestureDescription.Builder builder = new GestureDescription.Builder()
@@ -748,21 +751,28 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
 
     private boolean canPlace(Frame frame, ClickerProfile profile) {
         if (frame == null || profile == null || !profile.fitsDisplay(frame.width, frame.height, frame.rotation)) return false;
+        for (ClickerPoint point : profile.points) if (!pointPlaceable(frame, point, profile.offsetRadiusPx)) return false;
+        return true;
+    }
+
+    private boolean pointPlaceable(Frame frame, ClickerPoint point, int radius) {
+        if (frame == null || !point.fitsDisplay(frame.width, frame.height, frame.rotation)) return false;
         List<ClickerGeometry.Bounds> blocked = new ArrayList<>(frame.excluded);
         ClickerGeometry.Bounds controls = overlay.controlBounds();
         if (controls == null || !frame.safe.covers(controls)) return false;
         blocked.add(controls);
-        return ClickerGeometry.allows(profile.x, profile.y, profile.offsetRadiusPx, frame.safe, blocked);
+        return ClickerGeometry.allows(point.x, point.y, radius, frame.safe, blocked);
     }
 
-    private void acceptPoint(float x, float y) {
+    private void acceptPoint(int index, float x, float y) {
         Frame frame = verifiedFrame();
         if (frame == null) {
             suspend(getString(R.string.kongye_clicker_unsafe), true);
             return;
         }
-        ClickerProfile moved = profile.withPosition(x, y, frame.width, frame.height, frame.rotation);
-        if (!canPlace(frame, moved)) {
+        if (profile == null || index < 0 || index >= profile.points.size()) return;
+        ClickerProfile moved = profile.withPointPosition(index, x, y, frame.width, frame.height, frame.rotation);
+        if (!pointPlaceable(frame, moved.points.get(index), moved.offsetRadiusPx)) {
             notice = getString(R.string.kongye_clicker_position_invalid);
             reconcile(false); // Restore the last saved point, not the invalid drag position.
             return;
@@ -778,6 +788,30 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
             notice = getString(R.string.kongye_clicker_store_error);
             reconcile(false);
         }
+    }
+
+    private void addClickPoint() {
+        if (profile == null || scheduler.hasInFlight()) return;
+        Frame frame = verifiedFrame();
+        if (frame == null) { suspend(getString(R.string.kongye_clicker_unsafe), true); return; }
+        if (profile.points.size() >= ClickerProfile.MAX_POINTS) { notice = getString(R.string.kongye_clicker_point_limit); updateOverlayState(); return; }
+        List<ClickerGeometry.Bounds> blocked = new ArrayList<>(frame.excluded);
+        ClickerGeometry.Bounds controls = overlay.controlBounds(); if (controls != null) blocked.add(controls);
+        float[] point = ClickerPointPlacement.next(profile, frame.width, frame.height, frame.rotation, frame.safe, blocked, UiKit.dp(this, 44));
+        if (point == null) { notice = getString(R.string.kongye_clicker_position_invalid); updateOverlayState(); return; }
+        applyEditedProfile(profile.withAddedPoint(point[0], point[1], frame.width, frame.height, frame.rotation));
+    }
+
+    private void removeClickPoint(int index) {
+        if (profile == null || scheduler.hasInFlight() || index < 0 || index >= profile.points.size() || profile.points.size() <= 1) return;
+        applyEditedProfile(profile.withoutPoint(index));
+    }
+
+    private void applyEditedProfile(ClickerProfile edited) {
+        try {
+            scheduler.reset(); runProfile = null; store.current(edited); profile = edited; notice = null;
+            reconcile(false);
+        } catch (RuntimeException failed) { notice = getString(R.string.kongye_clicker_store_error); updateOverlayState(); }
     }
 
     @Override public void restoreControls() {

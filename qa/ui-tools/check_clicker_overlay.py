@@ -110,7 +110,7 @@ def main():
 
     def controls_ready(s):
         bounds = s.get("bounds")
-        return s.get("expanded") and bounds and len(bounds) == 4 \
+        return s.get("expanded") and not s.get("transitioning") and bounds and len(bounds) == 4 \
             and bounds[2] - bounds[0] >= 144 * density and bounds[3] - bounds[1] >= 200 * density \
             and all(s.get(key) and len(s[key]) == 4 for key in ("startBounds", "foldBounds", "closeBounds"))
 

@@ -36,6 +36,9 @@ public final class ClickerSettingsActivity extends Activity {
     private TextView moduleStatus;
     private TextView permissionStatus;
     private boolean bindingSwitch;
+    private final rikka.shizuku.Shizuku.OnRequestPermissionResultListener shizukuPermissionResult = (requestCode, result) -> {
+        if (requestCode == 7104 && !isFinishing() && !isDestroyed()) runOnUiThread(this::refreshStatus);
+    };
     private final android.os.Handler statusHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable statusRefresh = new Runnable() {
         @Override public void run() {
@@ -47,6 +50,7 @@ public final class ClickerSettingsActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        rikka.shizuku.Shizuku.addRequestPermissionResultListener(shizukuPermissionResult);
         buildSettings();
     }
 
@@ -66,6 +70,7 @@ public final class ClickerSettingsActivity extends Activity {
 
     @Override protected void onDestroy() {
         statusHandler.removeCallbacksAndMessages(null);
+        rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shizukuPermissionResult);
         dismissSheet();
         super.onDestroy();
     }
@@ -409,13 +414,19 @@ public final class ClickerSettingsActivity extends Activity {
     private String summary(ClickerProfile profile) {
         return getString(R.string.kongye_clicker_profile_summary, profile.intervalMs,
                 profile.clickCount == 0 ? getString(R.string.kongye_clicker_unlimited) : Integer.toString(profile.clickCount),
-                profile.offsetRadiusPx);
+                profile.offsetRadiusPx) + "\n" + getString(R.string.kongye_clicker_point_summary, profile.points.size());
     }
 
     private String position(ClickerProfile profile) {
-        return profile.hasPosition() ? getString(R.string.kongye_clicker_position_summary,
-                profile.x, profile.y, profile.screenWidth, profile.screenHeight, profile.rotation)
-                : getString(R.string.kongye_clicker_no_position);
+        if (!profile.hasPosition()) return getString(R.string.kongye_clicker_no_position);
+        StringBuilder positions = new StringBuilder();
+        for (int i = 0; i < profile.points.size(); i++) {
+            ClickerPoint point = profile.points.get(i);
+            if (i > 0) positions.append('\n');
+            positions.append(i + 1).append(" · ").append(getString(R.string.kongye_clicker_position_summary,
+                    point.x, point.y, point.screenWidth, point.screenHeight, point.rotation));
+        }
+        return positions.toString();
     }
 
     private LinearLayout card(LinearLayout parent) {

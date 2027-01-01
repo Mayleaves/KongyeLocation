@@ -25,8 +25,12 @@ final class ClickerDock {
         if (point != null) {
             for (int y : choices) {
                 ClickerGeometry.Bounds box = new ClickerGeometry.Bounds(x, y, x + width, y + height);
-                if (ClickerGeometry.allows(point.x, point.y, point.offsetRadiusPx, safe,
-                        java.util.Collections.singletonList(box))) return y;
+                boolean clear = true;
+                for (ClickerPoint member : point.points) {
+                    if (!ClickerGeometry.allows(member.x, member.y, point.offsetRadiusPx, safe,
+                            java.util.Collections.singletonList(box))) { clear = false; break; }
+                }
+                if (clear) return y;
             }
         }
         return choices[0];

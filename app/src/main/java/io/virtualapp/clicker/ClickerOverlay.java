@@ -24,6 +24,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import io.virtualapp.R;
@@ -37,7 +39,9 @@ final class ClickerOverlay {
         void configure();
         void hide();
         void close();
-        void pointMoved(float x, float y);
+        void pointMoved(int index, float x, float y);
+        void addPoint();
+        void removePoint(int index);
         void panelMoved(int x, int y);
         void insetsChanged(int left, int top, int right, int bottom);
     }
@@ -58,12 +62,14 @@ final class ClickerOverlay {
     private OwnedFrame panel;
     private TextView status;
     private TextView start;
-    private OwnedFrame marker;
+    private TextView addPoint;
+    private TextView removePoint;
+    private final List<MarkerState> markers = new ArrayList<>();
+    private int selectedPoint;
     private OwnedFrame closeTarget;
     private TextView closeLabel;
     private WindowManager.LayoutParams bubbleParams;
     private WindowManager.LayoutParams panelParams;
-    private WindowManager.LayoutParams markerParams;
     private ClickerAccessibilityService.Frame frame;
     private ClickerProfile profile;
     private boolean expanded;
@@ -79,6 +85,9 @@ final class ClickerOverlay {
     private boolean mayResume;
     private String stateText = "";
     private ValueAnimator dockAnimation;
+    private ValueAnimator entryAnimation;
+    private boolean transitioning;
+    private long transitionGeneration;
     private Runnable pendingLongPress;
 
     ClickerOverlay(Context context, ClickerStore store, Listener listener) {
@@ -111,10 +120,7 @@ final class ClickerOverlay {
                 addBubble(saved == null ? Math.round(frame.safe.top) + dp(72) : saved[1]);
             }
             positionControls();
-            if (expanded) {
-                if (marker == null) addMarker();
-                else if (!pointDragging) positionMarker();
-            }
+            if (expanded) syncMarkers();
             applyState();
             return true;
         } catch (RuntimeException unavailable) { hide(); return false; }
@@ -129,10 +135,15 @@ final class ClickerOverlay {
         boolean nextThrough = running || inFlight;
         if (clickThrough != nextThrough) {
             clickThrough = nextThrough;
-            removeMarker();
-            if (expanded && frame != null && profile != null) {
-                try { addMarker(); } catch (RuntimeException unavailable) { hide(); }
-            }
+            try {
+                for (MarkerState marker : markers) {
+                    marker.inputReady = false;
+                    if (clickThrough) marker.layout.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                    else marker.layout.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                    manager.updateViewLayout(marker.root, marker.layout);
+                    readyAfterDraw(marker);
+                }
+            } catch (RuntimeException unavailable) { hide(); }
         }
         applyState();
     }
@@ -141,9 +152,13 @@ final class ClickerOverlay {
         if (status != null) status.setText(stateText);
         if (start != null) {
             start.setText(mayResume ? R.string.kongye_clicker_resume : R.string.kongye_clicker_start);
-            start.setEnabled(expanded && !running && !inFlight && mayStart && !dragging && !pointDragging);
+            start.setEnabled(expanded && !transitioning && !running && !inFlight && mayStart && !dragging && !pointDragging);
             start.setAlpha(start.isEnabled() ? 1f : 0.55f);
         }
+        boolean editable = expanded && !transitioning && !running && !inFlight && !dragging && !pointDragging;
+        if (addPoint != null) { addPoint.setEnabled(editable && profile != null && profile.points.size() < ClickerProfile.MAX_POINTS); addPoint.setAlpha(addPoint.isEnabled() ? 1f : 0.55f); }
+        if (removePoint != null) { removePoint.setEnabled(editable && profile != null && profile.points.size() > 1); removePoint.setAlpha(removePoint.isEnabled() ? 1f : 0.55f); }
+        for (MarkerState marker : markers) { marker.glyph.selected = marker.index == selectedPoint; marker.glyph.invalidate(); }
         if (bubbleGlyph != null) { bubbleGlyph.busy = running; bubbleGlyph.invalidate(); }
     }
 
@@ -152,7 +167,10 @@ final class ClickerOverlay {
     private static boolean sized(View view) { return attached(view) && view.getWidth() > 0 && view.getHeight() > 0; }
     boolean ownsWindow(int id) { return id >= 0 && (ownsLiveWindow(id) || retiredWindowIds.contains(id)); }
     boolean ownsLiveWindow(int id) {
-        return id >= 0 && (id == windowId(bubble) || id == windowId(panel) || id == windowId(marker) || id == windowId(closeTarget));
+        if (id < 0) return false;
+        if (id == windowId(bubble) || id == windowId(panel) || id == windowId(closeTarget)) return true;
+        for (MarkerState marker : markers) if (id == windowId(marker.root)) return true;
+        return false;
     }
     boolean ownsWindow(AccessibilityWindowInfo window) { return ownsInfo(window, false); }
     boolean ownsLiveWindow(AccessibilityWindowInfo window) { return ownsInfo(window, true); }
@@ -177,7 +195,9 @@ final class ClickerOverlay {
     }
 
     private boolean liveToken(String token) {
-        return matches(bubble, token) || matches(panel, token) || matches(marker, token) || matches(closeTarget, token);
+        if (matches(bubble, token) || matches(panel, token) || matches(closeTarget, token)) return true;
+        for (MarkerState marker : markers) if (matches(marker.root, token)) return true;
+        return false;
     }
     private static boolean matches(OwnedFrame view, String token) { return view != null && view.getParent() != null && view.token.equals(token); }
     private static boolean attached(View view) { return view != null && view.isAttachedToWindow(); }
@@ -191,17 +211,25 @@ final class ClickerOverlay {
     }
 
     boolean markerAligned(ClickerProfile profile) {
-        if (!expanded || !attached(marker) || pointDragging || profile == null) return false;
-        int[] position = new int[2]; marker.getLocationOnScreen(position);
-        return Math.abs(position[0] + marker.getWidth() / 2f - profile.x) <= 1f
-                && Math.abs(position[1] + marker.getHeight() / 2f - profile.y) <= 1f;
+        if (!expanded || transitioning || pointDragging || profile == null || markers.size() != profile.points.size() || markers.isEmpty()) return false;
+        for (MarkerState marker : markers) {
+            if (!sized(marker.root) || !marker.inputReady) return false;
+            ClickerPoint point = profile.points.get(marker.index);
+            int[] position = new int[2]; marker.root.getLocationOnScreen(position);
+            if (Math.abs(position[0] + marker.root.getWidth() / 2f - point.x) > 1f
+                    || Math.abs(position[1] + marker.root.getHeight() / 2f - point.y) > 1f) return false;
+        }
+        return true;
     }
 
     private void addBubble(int y) {
         expanded = false;
         preferredY = y;
         int size = dp(48);
+        OwnedFrame previous = panel;
+        if (previous != null) transitioning = true;
         bubble = owned("bubble");
+        bubble.setAlpha(previous == null ? 1f : 0f);
         bubble.setClipChildren(true);
         bubble.setContentDescription(context.getString(R.string.kongye_clicker_bubble_description));
         bubbleGlyph = new BubbleView(context);
@@ -219,9 +247,13 @@ final class ClickerOverlay {
         OwnedFrame added = bubble;
         afterLayout(added, () -> {
             if (bubble != added || expanded) return;
-            removePanel();
-            listener.panelMoved(bubbleParams.x, preferredY);
-            applyState();
+            Runnable finish = () -> {
+                if (bubble != added || expanded) return;
+                removePanel(); removeMarker();
+                listener.panelMoved(bubbleParams.x, preferredY);
+                positionControls(); applyState();
+            };
+            if (previous == null) finish.run(); else animateHandoff(added, previous, finish);
         });
     }
 
@@ -234,7 +266,7 @@ final class ClickerOverlay {
     }
 
     private void expand() {
-        if (frame == null || dragging || expanded) return;
+        if (frame == null || dragging || transitioning || expanded) return;
         listener.pause();
         stopDockAnimation();
         int y = bubbleParams == null ? Math.round(frame.safe.top) + dp(8) : preferredY;
@@ -246,6 +278,8 @@ final class ClickerOverlay {
             int height = controls.getMeasuredHeight();
             if (height > frame.safe.bottom - frame.safe.top) return;
             panel = owned("controls");
+            panel.setAlpha(0f);
+            transitioning = true;
             panel.addView(controls, new FrameLayout.LayoutParams(-1, -1));
             panelParams = params(width, height, false, panel);
             panelParams.x = rightEdge ? (int) frame.safe.right - width : (int) frame.safe.left;
@@ -253,11 +287,17 @@ final class ClickerOverlay {
             expanded = true;
             manager.addView(panel, panelParams); // Do not remove the active entry before this exists.
             OwnedFrame added = panel;
-            afterLayout(added, () -> { if (panel == added && expanded) { removeBubble(); applyState(); } });
-            addMarker();
+            OwnedFrame previous = bubble;
+            afterLayout(added, () -> {
+                if (panel == added && expanded) animateHandoff(added, previous, () -> {
+                    if (panel != added || !expanded) return;
+                    removeBubble(); positionControls(); applyState();
+                });
+            });
+            syncMarkers();
             applyState();
         } catch (RuntimeException unavailable) {
-            removePanel(); removeMarker(); expanded = false; applyState();
+            cancelEntryAnimation(); removePanel(); removeMarker(); expanded = false; applyState();
         }
     }
 
@@ -267,16 +307,64 @@ final class ClickerOverlay {
     }
 
     private void collapse() {
-        if (!expanded || frame == null) return;
+        if (!expanded || frame == null || transitioning) return;
         listener.pause();
         int y = panelParams == null ? Math.round(frame.safe.top) + dp(8) : preferredY;
         if (panelParams != null) rightEdge = ClickerDock.rightSide(panelParams.x, panelParams.width, frame.safe);
-        removeMarker();
         try { addBubble(y); applyState(); } catch (RuntimeException unavailable) { hide(); }
     }
 
+    private void animateHandoff(OwnedFrame incoming, OwnedFrame outgoing, Runnable finish) {
+        cancelEntryAnimation();
+        transitioning = true;
+        final long generation = ++transitionGeneration;
+        incoming.setPivotX(rightEdge ? incoming.getWidth() : 0f);
+        incoming.setPivotY(Math.min(incoming.getHeight(), dp(24)));
+        Runnable complete = () -> {
+            if (generation != transitionGeneration || !attached(incoming)) return;
+            entryAnimation = null; transitioning = false;
+            resetPose(incoming);
+            if (outgoing != null) outgoing.setAlpha(0f);
+            for (MarkerState marker : markers) marker.root.setAlpha(expanded ? 1f : 0f);
+            finish.run(); applyState();
+        };
+        if (!ValueAnimator.areAnimatorsEnabled()) { complete.run(); return; }
+        incoming.setAlpha(0f); incoming.setScaleX(0.94f); incoming.setScaleY(0.94f); incoming.setTranslationY(dp(8));
+        if (outgoing != null) outgoing.setAlpha(1f);
+        for (MarkerState marker : markers) marker.root.setAlpha(expanded ? 0f : 1f);
+        entryAnimation = ValueAnimator.ofFloat(0f, 1f);
+        entryAnimation.setDuration(expanded ? 180L : 140L);
+        entryAnimation.addUpdateListener(animation -> {
+            if (generation != transitionGeneration || !attached(incoming)) return;
+            float value = (Float) animation.getAnimatedValue();
+            incoming.setAlpha(value); incoming.setScaleX(0.94f + 0.06f * value); incoming.setScaleY(0.94f + 0.06f * value);
+            incoming.setTranslationY(dp(8) * (1f - value));
+            if (outgoing != null) outgoing.setAlpha(1f - value);
+            for (MarkerState marker : markers) marker.root.setAlpha(expanded ? value : 1f - value);
+        });
+        entryAnimation.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animator) { complete.run(); }
+        });
+        entryAnimation.start(); applyState();
+    }
+
+    private static void resetPose(View view) {
+        if (view == null) return;
+        view.setAlpha(1f); view.setScaleX(1f); view.setScaleY(1f); view.setTranslationY(0f);
+    }
+
+    private void cancelEntryAnimation() {
+        transitionGeneration++;
+        if (entryAnimation != null) {
+            entryAnimation.removeAllListeners(); entryAnimation.removeAllUpdateListeners(); entryAnimation.cancel(); entryAnimation = null;
+        }
+        transitioning = false;
+        resetPose(bubble); resetPose(panel);
+        for (MarkerState marker : markers) resetPose(marker.root);
+    }
+
     private void positionControls() {
-        if (dragging || frame == null || dockAnimation != null) return;
+        if (dragging || transitioning || frame == null || dockAnimation != null) return;
         if (bubble != null && bubbleParams != null) {
             int x = ClickerDock.edgeX(rightEdge, dp(48), frame.safe);
             int y = ClickerDock.keepY(preferredY, dp(48), frame.safe);
@@ -317,6 +405,14 @@ final class ClickerOverlay {
         content.addView(first, new LinearLayout.LayoutParams(-1, dp(48)));
         LinearLayout.LayoutParams configureLayout = new LinearLayout.LayoutParams(-1, dp(48)); configureLayout.topMargin = dp(6);
         content.addView(button(R.string.kongye_clicker_configure, false, listener::configure), configureLayout);
+        LinearLayout points = row();
+        addPoint = button(R.string.kongye_clicker_add_point, false, listener::addPoint);
+        points.addView(addPoint, new LinearLayout.LayoutParams(0, dp(48), 1));
+        removePoint = button(R.string.kongye_clicker_remove_point, false, () -> listener.removePoint(selectedPoint));
+        LinearLayout.LayoutParams removeLayout = new LinearLayout.LayoutParams(0, dp(48), 1); removeLayout.leftMargin = dp(6);
+        points.addView(removePoint, removeLayout);
+        LinearLayout.LayoutParams pointsLayout = new LinearLayout.LayoutParams(-1, dp(48)); pointsLayout.topMargin = dp(6);
+        content.addView(points, pointsLayout);
         LinearLayout last = row();
         last.addView(button(R.string.kongye_clicker_fold, false, this::collapse), new LinearLayout.LayoutParams(0, dp(48), 1));
         LinearLayout.LayoutParams closeLayout = new LinearLayout.LayoutParams(0, dp(48), 1); closeLayout.leftMargin = dp(6);
@@ -340,7 +436,7 @@ final class ClickerOverlay {
             }
             @Override public boolean onTouch(View view, MotionEvent event) {
                 WindowManager.LayoutParams layout = ball ? bubbleParams : panelParams;
-                if (layout == null || frame == null) return true;
+                if (layout == null || frame == null || transitioning) return true;
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         listener.pause(); cancelLongPress(); stopDockAnimation();
@@ -439,53 +535,99 @@ final class ClickerOverlay {
     }
     private void removeCloseTarget() { removeOwned(closeTarget); closeTarget = null; closeLabel = null; }
 
-    private void addMarker() {
-        if (!expanded || frame == null || profile == null || marker != null) return;
-        marker = owned("point");
-        marker.addView(new PointView(context), new FrameLayout.LayoutParams(-1, -1));
-        marker.setContentDescription(context.getString(R.string.kongye_clicker_drag_point));
-        int size = dp(44);
-        markerParams = params(size, size, clickThrough, marker);
-        positionMarkerParams();
-        if (!clickThrough) bindPointDrag(marker);
-        manager.addView(marker, markerParams);
+    private void syncMarkers() {
+        if (!expanded || frame == null || profile == null) return;
+        selectedPoint = Math.max(0, Math.min(selectedPoint, profile.points.size() - 1));
+        if (markers.size() != profile.points.size()) {
+            if (!markers.isEmpty() && profile.points.size() > markers.size()) selectedPoint = profile.points.size() - 1;
+            removeMarker();
+            for (int i = 0; i < profile.points.size(); i++) {
+                OwnedFrame root = owned("point");
+                PointView glyph = new PointView(context, i + 1);
+                root.addView(glyph, new FrameLayout.LayoutParams(-1, -1));
+                root.setContentDescription(context.getString(R.string.kongye_clicker_point_description, i + 1));
+                int size = dp(44);
+                MarkerState marker = new MarkerState(i, root, glyph, params(size, size, clickThrough, root));
+                markers.add(marker);
+                positionMarkerParams(marker);
+                bindPointDrag(marker);
+                if (transitioning) root.setAlpha(0f);
+                manager.addView(root, marker.layout);
+                readyAfterDraw(marker);
+            }
+        } else if (!pointDragging) {
+            for (MarkerState marker : markers) {
+                int x = marker.layout.x, y = marker.layout.y;
+                positionMarkerParams(marker);
+                if (x != marker.layout.x || y != marker.layout.y) manager.updateViewLayout(marker.root, marker.layout);
+            }
+        }
     }
-    private void positionMarker() {
-        int x = markerParams.x, y = markerParams.y; positionMarkerParams();
-        if (x != markerParams.x || y != markerParams.y) manager.updateViewLayout(marker, markerParams);
+
+    private void readyAfterDraw(MarkerState marker) {
+        final long generation = ++marker.inputGeneration;
+        marker.root.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                android.view.ViewTreeObserver observer = marker.root.getViewTreeObserver();
+                if (observer.isAlive()) observer.removeOnPreDrawListener(this);
+                if (markers.contains(marker) && generation == marker.inputGeneration && attached(marker.root)) marker.inputReady = true;
+                return true;
+            }
+        });
+        marker.root.invalidate();
     }
-    private void positionMarkerParams() {
-        float x = profile.fitsDisplay(frame.width, frame.height, frame.rotation) ? profile.x : (frame.safe.left + frame.safe.right) / 2f;
-        float y = profile.fitsDisplay(frame.width, frame.height, frame.rotation) ? profile.y : (frame.safe.top + frame.safe.bottom) / 2f;
-        markerParams.x = clamp(Math.round(x - markerParams.width / 2f), (int) frame.safe.left, (int) frame.safe.right - markerParams.width);
-        markerParams.y = ClickerDock.keepY(y - markerParams.height / 2f, markerParams.height, frame.safe);
+
+    private void positionMarkerParams(MarkerState marker) {
+        ClickerPoint point = profile.points.get(marker.index);
+        boolean fitted = point.fitsDisplay(frame.width, frame.height, frame.rotation);
+        float x = fitted ? point.x : frame.safe.left + (frame.safe.right - frame.safe.left) * (marker.index + 1f) / (profile.points.size() + 1f);
+        float y = fitted ? point.y : (frame.safe.top + frame.safe.bottom) / 2f;
+        marker.layout.x = clamp(Math.round(x - marker.layout.width / 2f), (int) frame.safe.left, (int) frame.safe.right - marker.layout.width);
+        marker.layout.y = ClickerDock.keepY(y - marker.layout.height / 2f, marker.layout.height, frame.safe);
     }
-    private void bindPointDrag(View point) {
-        point.setOnTouchListener(new View.OnTouchListener() {
-            float downX, downY; int oldX, oldY;
+
+    private void bindPointDrag(MarkerState marker) {
+        marker.root.setOnTouchListener(new View.OnTouchListener() {
+            float downX, downY; int oldX, oldY; boolean moved;
             @Override public boolean onTouch(View view, MotionEvent event) {
-                if (markerParams == null || frame == null || clickThrough) return true;
+                if (!markers.contains(marker) || frame == null || clickThrough || transitioning) return true;
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
-                        pointDragging = true; listener.pause();
-                        downX = event.getRawX(); downY = event.getRawY(); oldX = markerParams.x; oldY = markerParams.y;
+                        selectedPoint = marker.index; pointDragging = true; moved = false; listener.pause();
+                        downX = event.getRawX(); downY = event.getRawY(); oldX = marker.layout.x; oldY = marker.layout.y;
                         applyState(); return true;
                     case MotionEvent.ACTION_MOVE:
-                        markerParams.x = clamp(oldX + Math.round(event.getRawX() - downX), (int) frame.safe.left, (int) frame.safe.right - markerParams.width);
-                        markerParams.y = ClickerDock.keepY(oldY + event.getRawY() - downY, markerParams.height, frame.safe);
-                        try { manager.updateViewLayout(marker, markerParams); } catch (RuntimeException unavailable) { listener.close(); }
+                        if (Math.hypot(event.getRawX() - downX, event.getRawY() - downY) > ViewConfiguration.get(context).getScaledTouchSlop()) moved = true;
+                        if (!moved) return true;
+                        marker.layout.x = clamp(oldX + Math.round(event.getRawX() - downX), (int) frame.safe.left, (int) frame.safe.right - marker.layout.width);
+                        marker.layout.y = ClickerDock.keepY(oldY + event.getRawY() - downY, marker.layout.height, frame.safe);
+                        try { manager.updateViewLayout(marker.root, marker.layout); } catch (RuntimeException unavailable) { listener.close(); }
                         return true;
                     case MotionEvent.ACTION_UP:
                         pointDragging = false;
-                        int[] where = new int[2]; marker.getLocationOnScreen(where);
-                        listener.pointMoved(where[0] + marker.getWidth() / 2f, where[1] + marker.getHeight() / 2f);
-                        return true;
+                        if (moved) {
+                            int[] where = new int[2]; marker.root.getLocationOnScreen(where);
+                            listener.pointMoved(marker.index, where[0] + marker.root.getWidth() / 2f, where[1] + marker.root.getHeight() / 2f);
+                        }
+                        applyState(); return true;
                     case MotionEvent.ACTION_CANCEL:
-                        pointDragging = false; if (marker != null) positionMarker(); listener.pause(); return true;
+                        pointDragging = false; syncMarkers(); listener.pause(); applyState(); return true;
                     default: return true;
                 }
             }
         });
+    }
+
+    private static final class MarkerState {
+        final int index;
+        final OwnedFrame root;
+        final PointView glyph;
+        final WindowManager.LayoutParams layout;
+        boolean inputReady;
+        long inputGeneration;
+        MarkerState(int index, OwnedFrame root, PointView glyph, WindowManager.LayoutParams layout) {
+            this.index = index; this.root = root; this.glyph = glyph; this.layout = layout;
+        }
     }
 
     private WindowManager.LayoutParams params(int width, int height, boolean notTouchable, OwnedFrame root) {
@@ -504,7 +646,7 @@ final class ClickerOverlay {
         TextView button = text(context.getString(label), primary ? 0xFFFAF4EC : UiKit.INK);
         button.setTypeface(null, Typeface.BOLD); button.setContentDescription(context.getString(label));
         button.setBackground(UiKit.squircle(primary ? UiKit.ROSE : UiKit.CHIP, dp(12)));
-        UiKit.bindPressScale(button, 0.97f, action, null);
+        UiKit.bindPressScale(button, 0.97f, () -> { if (!transitioning) action.run(); }, null);
         if (label != R.string.kongye_clicker_start) button.setOnTouchListener((view, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN && view.isEnabled()) listener.pause();
             return false;
@@ -532,19 +674,19 @@ final class ClickerOverlay {
     }
 
     void hide() {
-        cancelLongPress(); stopDockAnimation(); removeCloseTarget(); removeMarker(); removePanel(); removeBubble();
+        cancelLongPress(); stopDockAnimation(); cancelEntryAnimation(); removeCloseTarget(); removeMarker(); removePanel(); removeBubble();
         frame = null; profile = null; expanded = false; dragging = false; pointDragging = false;
     }
     void destroy() { hide(); retiredWindowIds.clear(); retiredTokens.clear(); ui.removeCallbacksAndMessages(null); }
-    private void removePanel() { removeOwned(panel); panel = null; panelParams = null; status = null; start = null; }
+    private void removePanel() { removeOwned(panel); panel = null; panelParams = null; status = null; start = null; addPoint = null; removePoint = null; }
     private void removeBubble() { removeOwned(bubble); bubble = null; bubbleGlyph = null; bubbleParams = null; }
-    private void removeMarker() { removeOwned(marker); marker = null; markerParams = null; }
+    private void removeMarker() { for (MarkerState marker : markers) removeOwned(marker.root); markers.clear(); pointDragging = false; }
     private OwnedFrame owned(String kind) { return new OwnedFrame(context, ownerToken + ":" + kind + "_" + (++nextWindow)); }
     private void removeOwned(OwnedFrame view) {
         if (view == null) return;
         int id = windowId(view);
-        if (id >= 0) { if (retiredWindowIds.size() == 16) retiredWindowIds.removeFirst(); retiredWindowIds.addLast(id); }
-        if (retiredTokens.size() == 16) retiredTokens.removeFirst(); retiredTokens.addLast(view.token);
+        if (id >= 0) { if (retiredWindowIds.size() == ClickerProfile.MAX_POINTS * 2 + 16) retiredWindowIds.removeFirst(); retiredWindowIds.addLast(id); }
+        if (retiredTokens.size() == ClickerProfile.MAX_POINTS * 2 + 16) retiredTokens.removeFirst(); retiredTokens.addLast(view.token);
         view.animate().cancel();
         try { manager.removeViewImmediate(view); } catch (RuntimeException alreadyRemoved) { }
     }
@@ -581,12 +723,19 @@ final class ClickerOverlay {
     }
     private static final class PointView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        PointView(Context context) { super(context); }
+        private final String number;
+        boolean selected;
+        PointView(Context context, int number) { super(context); this.number = Integer.toString(number); }
         @Override protected void onDraw(Canvas canvas) {
-            float x = getWidth() / 2f, y = getHeight() / 2f, r = Math.min(x, y) - UiKit.dp(getContext(), 3);
-            paint.setStyle(Paint.Style.FILL); paint.setColor(UiKit.ROSE_SOFT); canvas.drawCircle(x, y, r, paint);
-            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(UiKit.dp(getContext(), 2)); paint.setColor(UiKit.ROSE); canvas.drawCircle(x, y, r, paint);
-            float d = UiKit.dp(getContext(), 7); canvas.drawLine(x - d, y, x + d, y, paint); canvas.drawLine(x, y - d, x, y + d, paint);
+            float x = getWidth() / 2f, y = getHeight() / 2f;
+            float radius = UiKit.dp(getContext(), selected ? 10 : 8);
+            // The tap center stays entirely transparent: no filled disk, plus or crosshair.
+            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(UiKit.dp(getContext(), selected ? 1.5f : 1f));
+            paint.setColor(UiKit.ROSE); paint.setAlpha(selected ? 220 : 170);
+            canvas.drawCircle(x, y, radius, paint);
+            paint.setStyle(Paint.Style.FILL); paint.setAlpha(230); paint.setTypeface(Typeface.DEFAULT_BOLD);
+            paint.setTextSize(UiKit.dp(getContext(), 10)); paint.setTextAlign(Paint.Align.RIGHT);
+            canvas.drawText(number, getWidth() - UiKit.dp(getContext(), 2), UiKit.dp(getContext(), 11), paint);
         }
     }
 }
