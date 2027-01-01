@@ -6,13 +6,14 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 
-/** Standalone JVM checks, requiring only the four pure-Java module files and no device input. */
+/** Standalone JVM checks for production scheduling and geometry, with no device input. */
 public final class ClickerPolicyCheck {
     private static int assertions;
 
     public static void main(String[] args) {
         profiles();
         positions();
+        docking();
         sessions();
         completionDriven();
         finiteAndResume();
@@ -80,6 +81,26 @@ public final class ClickerPolicyCheck {
             check(dx * dx + dy * dy <= 80 * 80 + 0.01, "A sampled offset exceeded its radius");
             check(ClickerGeometry.allows(point[0], point[1], 0, safe, blocked), "A sample escaped the verified disk");
         }
+    }
+
+    private static void docking() {
+        ClickerGeometry.Bounds safe = new ClickerGeometry.Bounds(20, 60, 1060, 2300);
+        equal(1036, ClickerDock.edgeX(true, 48, safe));
+        equal(20, ClickerDock.edgeX(false, 48, safe));
+        equal(60, ClickerDock.keepY(-200, 48, safe));
+        equal(2252, ClickerDock.keepY(3000, 48, safe));
+        check(ClickerDock.rightSide(900, 48, safe), "Right-side release did not dock right");
+        check(!ClickerDock.rightSide(100, 48, safe), "Left-side release did not dock left");
+        for (boolean right : new boolean[]{false, true}) {
+            int x = ClickerDock.edgeX(right, 48, safe);
+            ClickerGeometry.Bounds visible = ClickerDock.visible(x, 100, 24, 48, safe);
+            check(safe.covers(visible), "A docked half-bubble escaped the target's safe bounds");
+            equal(24f, visible.right - visible.left);
+        }
+        ClickerGeometry.Bounds target = new ClickerGeometry.Bounds(400, 2100, 600, 2200);
+        check(ClickerDock.overClose(500, 2150, target), "Bottom close target did not accept a release");
+        check(!ClickerDock.overClose(300, 2150, target), "A release outside the close target closed controls");
+        check(!ClickerDock.overClose(500, 2150, null), "Missing close target accepted a release");
     }
 
     private static void sessions() {

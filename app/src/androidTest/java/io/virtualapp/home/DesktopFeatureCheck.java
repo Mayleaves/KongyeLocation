@@ -153,6 +153,17 @@ public final class DesktopFeatureCheck extends Instrumentation {
     }
 
     private void installFixture() throws Exception {
+        // Failed earlier runs can leave duplicate fixture cards outside the small viewport.
+        // Only this Lab check's named virtual users are disposable; never touch user 0.
+        for (VUserInfo user : VUserManager.get().getUsers()) {
+            if (user.id <= 0 || !("桌面测试一".equals(user.name) || "桌面测试二".equals(user.name))) continue;
+            if (VirtualCore.get().isAppInstalledAsUser(user.id, PROBE)) {
+                check(VirtualCore.get().uninstallPackageAsUser(PROBE, user.id), "Could not remove an old Lab probe fixture");
+            }
+            AppNames.remove(host, PROBE, user.id);
+            DesktopShortcuts.disable(host, PROBE, user.id);
+            check(VUserManager.get().removeUser(user.id), "Could not remove an old disposable test user");
+        }
         File apk = new File(host.getCacheDir(), "desktop-check-probe.apk");
         try (InputStream input = host.getAssets().open("probe.apk"); FileOutputStream output = new FileOutputStream(apk)) {
             byte[] buffer = new byte[8192];
@@ -163,8 +174,8 @@ public final class DesktopFeatureCheck extends Instrumentation {
             InstallResult installed = VirtualCore.get().installPackage(apk.getAbsolutePath(), InstallStrategy.SKIP_DEX_OPT);
             check(installed.isSuccess, "Fixture installation failed");
         }
-        VUserInfo one = VUserManager.get().createUser("桌面测试一", 0);
-        VUserInfo two = VUserManager.get().createUser("桌面测试二", 0);
+        VUserInfo one = unusedShortcutUser("桌面测试一");
+        VUserInfo two = unusedShortcutUser("桌面测试二");
         check(one != null && two != null && one.id != two.id, "Could not create two independent spaces");
         first = one.id;
         second = two.id;
@@ -173,6 +184,17 @@ public final class DesktopFeatureCheck extends Instrumentation {
         AppNames.set(host, PROBE, first, "工作探针");
         AppNames.set(host, PROBE, second, "生活探针");
         status("fixture and two spaces created");
+    }
+
+    private VUserInfo unusedShortcutUser(String name) {
+        // The launcher retains disabled pinned entries when a virtual user is removed.
+        // A new fixture must not accidentally exercise the existing-shortcut update route.
+        for (int attempt = 0; attempt < 32; attempt++) {
+            VUserInfo user = VUserManager.get().createUser(name, 0);
+            if (user == null) return null;
+            if (pinned(user.id) == null) return user;
+        }
+        throw new AssertionError("No unused disposable shortcut identity remains");
     }
 
     private void checkNamesAndBackup() throws Exception {
@@ -345,7 +367,12 @@ public final class DesktopFeatureCheck extends Instrumentation {
             tapAny(new String[]{"Downloads", "下载"}, false);
             SystemClock.sleep(300);
             AccessibilityNodeInfo listView = find("List view", true, false);
-            if (listView != null) touch(listView, false);
+            if (listView != null) {
+                touch(listView, false);
+                // DocumentsUI moves the row when switching from grid to list; old bounds
+                // can remain visible while the layout transition is still completing.
+                SystemClock.sleep(500);
+            }
             AccessibilityNodeInfo image = null;
             for (int i = 0; i < 100 && image == null; i++) {
                 image = find(filename, false, false);
@@ -521,7 +548,7 @@ public final class DesktopFeatureCheck extends Instrumentation {
     private void tapAny(String[] labels, boolean button) throws Exception {
         for (int attempt = 0; attempt < 100; attempt++) {
             for (String label : labels) {
-                AccessibilityNodeInfo node = find(label, false, button);
+                AccessibilityNodeInfo node = find(label, false, button, true);
                 if (node != null) {
                     touch(node, false);
                     return;
@@ -553,30 +580,35 @@ public final class DesktopFeatureCheck extends Instrumentation {
     }
 
     private AccessibilityNodeInfo find(String text, boolean description, boolean button) {
+        return find(text, description, button, false);
+    }
+
+    private AccessibilityNodeInfo find(String text, boolean description, boolean button, boolean clickable) {
         AccessibilityNodeInfo root = getUiAutomation().getRootInActiveWindow();
         if (root == null) return null;
         try {
             root.refresh();
-            return findIn(root, text, description, button);
+            return findIn(root, text, description, button, clickable);
         } finally {
             root.recycle();
         }
     }
 
-    private AccessibilityNodeInfo findIn(AccessibilityNodeInfo node, String text, boolean description, boolean button) {
+    private AccessibilityNodeInfo findIn(AccessibilityNodeInfo node, String text, boolean description, boolean button, boolean clickable) {
         // Older accessibility caches can retain a removed card's text after the UI has redrawn.
         // Refresh each descendant, not only the root, without relaxing visibility or label checks.
         if (!node.refresh()) return null;
         CharSequence value = description ? node.getContentDescription() : node.getText();
         if (value != null && text.equalsIgnoreCase(value.toString()) && node.isVisibleToUser()
-                && (!button || "android.widget.Button".contentEquals(node.getClassName()))) {
+                && (!button || "android.widget.Button".contentEquals(node.getClassName()))
+                && (!clickable || clickableAncestor(node))) {
             return AccessibilityNodeInfo.obtain(node);
         }
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child == null) continue;
             try {
-                AccessibilityNodeInfo found = findIn(child, text, description, button);
+                AccessibilityNodeInfo found = findIn(child, text, description, button, clickable);
                 if (found != null) return found;
             } finally {
                 child.recycle();
@@ -585,9 +617,23 @@ public final class DesktopFeatureCheck extends Instrumentation {
         return null;
     }
 
+    private static boolean clickableAncestor(AccessibilityNodeInfo node) {
+        AccessibilityNodeInfo current = AccessibilityNodeInfo.obtain(node);
+        try {
+            while (current != null) {
+                if (current.isClickable()) return true;
+                AccessibilityNodeInfo parent = current.getParent();
+                current.recycle();
+                current = parent;
+            }
+            return false;
+        } finally { if (current != null) current.recycle(); }
+    }
+
     private void tapPickerImage(AccessibilityNodeInfo image) {
         Rect bounds = new Rect();
         try {
+            check(image.refresh(), "Synthetic document node detached before the touch");
             String pkg = image.getPackageName() == null ? "" : image.getPackageName().toString();
             check("com.android.documentsui".equals(pkg) || "com.google.android.documentsui".equals(pkg),
                     "Image selection left the system document picker");
@@ -596,6 +642,7 @@ public final class DesktopFeatureCheck extends Instrumentation {
         } finally { image.recycle(); }
         // Android 9's file label does not expose a clickable ancestor. Exercise the real
         // document-row touch; the caller still requires the selected pixels to be persisted.
+        status("system picker document touch at " + bounds.toShortString());
         long down = SystemClock.uptimeMillis();
         for (int action : new int[]{android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP}) {
             android.view.MotionEvent event = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,

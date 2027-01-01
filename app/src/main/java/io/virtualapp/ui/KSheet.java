@@ -6,6 +6,8 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.RippleDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.support.design.widget.BottomSheetBehavior;
 import android.support.design.widget.BottomSheetDialog;
 import android.support.design.widget.CoordinatorLayout;
@@ -26,7 +28,7 @@ import io.virtualapp.R;
 /** A real, draggable bottom sheet. Only its top corners round; status bars are never dimmed. */
 public final class KSheet {
     private final Activity activity;
-    private final BottomSheetDialog dialog;
+    private final AnimatedSheetDialog dialog;
     private final LinearLayout contentContainer;
     private final FrameLayout rootOverlay;
     private final FrameLayout sheetContainer;
@@ -38,6 +40,11 @@ public final class KSheet {
     private TextView titleView;
     private Runnable onDismiss;
     private ViewTreeObserver.OnPreDrawListener entering;
+    private final Handler closeHandler = new Handler(Looper.getMainLooper());
+    private boolean closing;
+    private boolean cancelOnClose;
+    private Runnable afterClose;
+    private final Runnable finishClose = this::finishCloseNow;
 
     public KSheet(Activity activity, String title, String subtitle) {
         this(activity, title, subtitle, false);
@@ -52,8 +59,9 @@ public final class KSheet {
         this.activity = activity;
         this.warmLight = warmLight || !UiKit.isDark();
         this.lightStatus = UiInsets.ownerLightStatus(activity);
-        dialog = new BottomSheetDialog(activity, this.warmLight
-                ? R.style.KongyeBottomSheetLight : R.style.KongyeBottomSheetDark);
+        dialog = new AnimatedSheetDialog(activity, this.warmLight
+                ? R.style.KongyeBottomSheetLight : R.style.KongyeBottomSheetDark,
+                cancelled -> close(cancelled, null));
         dialog.setCancelable(true);
         dialog.setCanceledOnTouchOutside(true);
 
@@ -118,6 +126,20 @@ public final class KSheet {
         behavior.setHideable(true);
         behavior.setSkipCollapsed(true);
         behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+        behavior.setBottomSheetCallback(new BottomSheetBehavior.BottomSheetCallback() {
+            @Override public void onStateChanged(View view, int state) {
+                if (state == BottomSheetBehavior.STATE_DRAGGING && !closing) {
+                    stopEntering();
+                    sheetContainer.animate().cancel();
+                    sheetContainer.setTranslationY(0f);
+                    dimView.animate().cancel();
+                }
+                if (state == BottomSheetBehavior.STATE_HIDDEN) dialog.cancel();
+            }
+            @Override public void onSlide(View view, float offset) {
+                if (!closing) dimView.setAlpha(Math.max(0f, Math.min(1f, 1f + offset)));
+            }
+        });
         configureWindow();
         UiInsets.listen(rootOverlay, insets -> {
             // The outer frame shrinks the coordinator above IME. Nav insets pad content only:
@@ -137,11 +159,18 @@ public final class KSheet {
                     viewport - insets.top - dp(16))));
         });
         dialog.setOnDismissListener(ignored -> {
+            closeHandler.removeCallbacks(finishClose);
             stopEntering();
             dimView.animate().cancel();
             sheetContainer.animate().cancel();
             UiTransitions.end(rootOverlay);
-            if (onDismiss != null) onDismiss.run();
+            closing = false;
+            Runnable action = afterClose;
+            afterClose = null;
+            try { if (onDismiss != null) onDismiss.run(); }
+            finally {
+                if (action != null && !activity.isFinishing() && !activity.isDestroyed()) action.run();
+            }
         });
     }
 
@@ -153,7 +182,7 @@ public final class KSheet {
     }
 
     public void setOnDismissListener(Runnable onDismiss) { this.onDismiss = onDismiss; }
-    public boolean isShowing() { return dialog.isShowing(); }
+    public boolean isShowing() { return dialog.isShowing() && !closing; }
     public void beginContentTransition() { UiTransitions.begin(rootOverlay); }
     public LinearLayout getBody() { return contentContainer; }
     public void setWarningTitle() {
@@ -206,10 +235,7 @@ public final class KSheet {
         LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
         if (contentContainer.getChildCount() > 0) layout.topMargin = dp(8);
         contentContainer.addView(row, layout);
-        UiKit.bindPressScale(row, 0.98f, () -> {
-            dismiss();
-            if (onClick != null) onClick.run();
-        }, null);
+        UiKit.bindPressScale(row, 0.98f, () -> close(false, onClick), null);
     }
 
     public void addPrimaryButton(String label, Runnable onClick) { addPrimaryButton(label, onClick, true); }
@@ -225,14 +251,16 @@ public final class KSheet {
         layout.topMargin = dp(14);
         sheetPanel.addView(button, layout);
         UiKit.bindPressScale(button, 0.97f, () -> {
-            if (dismissOnClick) dismiss();
-            if (onClick != null) onClick.run();
+            if (closing) return;
+            if (dismissOnClick) close(false, onClick);
+            else if (onClick != null) onClick.run();
         }, null);
     }
 
     public void show() {
-        if (activity.isFinishing() || activity.isDestroyed()) return;
+        if (closing || activity.isFinishing() || activity.isDestroyed()) return;
         stopEntering();
+        dialog.setCancelable(true);
         configureWindow();
         boolean animate = android.animation.ValueAnimator.areAnimatorsEnabled();
         dimView.setAlpha(animate ? 0f : 1f);
@@ -261,11 +289,78 @@ public final class KSheet {
         entering = null;
     }
 
-    public void dismiss() {
-        if (dialog.isShowing()) dialog.dismiss();
+    public void dismiss() { close(false, null); }
+
+    /** Destruction may not leave an animation waiting on a detached window. */
+    public void dismissImmediately() {
+        afterClose = null;
+        closing = true;
+        cancelOnClose = false;
+        finishCloseNow();
+    }
+
+    private void close(boolean cancelled, Runnable action) {
+        if (closing) return;
+        if (!dialog.isShowing()) {
+            if (action != null && !activity.isFinishing() && !activity.isDestroyed()) action.run();
+            return;
+        }
+        closing = true;
+        cancelOnClose = cancelled;
+        afterClose = action;
+        stopEntering();
+        UiTransitions.end(rootOverlay);
+        dimView.animate().cancel();
+        sheetContainer.animate().cancel();
+        boolean animate = android.animation.ValueAnimator.areAnimatorsEnabled()
+                && sheetContainer.isAttachedToWindow() && sheetContainer.getHeight() > 0
+                && !activity.isFinishing() && !activity.isDestroyed()
+                && behavior.getState() != BottomSheetBehavior.STATE_HIDDEN;
+        if (!animate) { finishCloseNow(); return; }
+        dialog.setCancelable(false);
+        dimView.animate().alpha(0f).setDuration(160L).start();
+        sheetContainer.animate().translationY(sheetContainer.getHeight()).setDuration(180L)
+                .setInterpolator(new android.view.animation.AccelerateInterpolator(1.1f))
+                .withEndAction(finishClose).start();
+        // A backgrounded/detached render thread must not retain the modal or its callbacks.
+        closeHandler.postDelayed(finishClose, 260L);
+    }
+
+    private void finishCloseNow() {
+        closeHandler.removeCallbacks(finishClose);
+        stopEntering();
+        dimView.animate().cancel();
+        sheetContainer.animate().cancel();
+        try { dialog.finishDismiss(cancelOnClose); }
+        catch (IllegalArgumentException alreadyDetached) {
+            // Activity destruction can remove the token before our bounded exit completes.
+            afterClose = null;
+        }
     }
 
     private int dp(float value) { return UiKit.dp(activity, value); }
+
+    private static final class AnimatedSheetDialog extends BottomSheetDialog {
+        private final java.util.function.Consumer<Boolean> close;
+        private boolean nativeDismiss;
+        AnimatedSheetDialog(Context context, int theme, java.util.function.Consumer<Boolean> close) {
+            super(context, theme);
+            this.close = close;
+        }
+        @Override public void cancel() {
+            if (nativeDismiss || close == null) super.cancel();
+            else close.accept(true);
+        }
+        @Override public void dismiss() {
+            if (nativeDismiss || close == null) super.dismiss();
+            else close.accept(false);
+        }
+        void finishDismiss(boolean cancelled) {
+            nativeDismiss = true;
+            try { if (cancelled) super.cancel(); else super.dismiss(); }
+            finally { nativeDismiss = false; }
+        }
+    }
 
     /** Measure the scrolling region against a height cap, never clip sticky buttons after layout. */
     private static final class SheetPanel extends LinearLayout {

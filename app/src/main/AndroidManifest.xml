@@ -189,7 +189,7 @@
             android:name=".clicker.ClickerAccessibilityService"
             android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-            android:label="@string/kongye_clicker_service_label">
+            android:label="${kongyeAppLabel} · 连点器">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>

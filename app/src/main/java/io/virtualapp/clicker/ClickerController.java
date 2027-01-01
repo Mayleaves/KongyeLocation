@@ -1,10 +1,15 @@
 package io.virtualapp.clicker;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.net.Uri;
+import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -33,7 +38,12 @@ public final class ClickerController {
     /** Explicitly launched, nonvirtual app; nonnegative IDs identify virtual users. */
     public static final int USER_NATIVE = -1;
     private static final AtomicLong NEXT_LAUNCH = new AtomicLong();
+    // This lock serializes acceptance/handoff with UI close/disable and token cancellation.
+    private static final ClickerLaunchRequests LAUNCHES = new ClickerLaunchRequests();
+    private static final Handler LAUNCH_UI = new Handler(Looper.getMainLooper());
+    private static final String ACCESSIBILITY_DETAILS = "android.settings.ACCESSIBILITY_DETAILS_SETTINGS";
     private static volatile ClickerAccessibilityService connected;
+    private static Runnable pendingExpiry;
 
     private ClickerController() { }
 
@@ -41,14 +51,27 @@ public final class ClickerController {
 
     public static void setEnabled(Context context, boolean enabled) {
         requireMainThread();
-        ClickerAccessibilityService service = service(context);
-        if (service != null) service.closeSession();
-        new ClickerStore(context).enabled(enabled);
-        if (service != null) service.preferencesChanged();
+        synchronized (LAUNCHES) {
+            clearPending(context);
+            ClickerAccessibilityService service = service(context);
+            if (service != null) service.closeSession();
+            new ClickerStore(context).enabled(enabled);
+            if (service != null) service.preferencesChanged();
+        }
     }
 
-    /** Actual system authorization, distinct from the module preference and live connection. */
+    /** Saved system authorization, distinct from the module preference and live connection. */
     public static boolean isServiceEnabled(Context context) {
+        try {
+            // Enabled-service queries can omit an unbound/suppressed service. Read the saved
+            // system choice instead, without writing settings or attempting to bind the service.
+            return ClickerServiceAuthorization.isGranted(
+                    Settings.Secure.getInt(context.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1,
+                    Settings.Secure.getString(context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+                    context.getPackageName(), ClickerAccessibilityService.class.getName());
+        } catch (RuntimeException unreadableOnThisSystem) {
+            // Some systems restrict these reads; retain the public API as a best-effort fallback.
+        }
         try {
             AccessibilityManager manager = (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
             if (manager == null || !manager.isEnabled()) return false;
@@ -69,9 +92,54 @@ public final class ClickerController {
 
     /** User must open and enable the named service themselves. No silent authorization. */
     public static Intent accessibilitySettingsIntent(Context context) {
-        Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        return intent;
+        Intent details = accessibilityPage(context, ACCESSIBILITY_DETAILS);
+        // This action is not a public Settings constant. Some versions also protect it with a
+        // signature/installer permission: resolve and check it, never request or bypass it.
+        return canOpenPage(context, details) ? details : accessibilityPage(context, Settings.ACTION_ACCESSIBILITY_SETTINGS);
+    }
+
+    /** Call only from an explicit user action. An unsupported/protected details page falls back. */
+    public static boolean openAccessibilitySettings(Activity activity) {
+        requireMainThread();
+        Intent intent = accessibilitySettingsIntent(activity);
+        try {
+            activity.startActivity(intent);
+            return true;
+        } catch (RuntimeException unavailableOrProtected) {
+            if (Settings.ACTION_ACCESSIBILITY_SETTINGS.equals(intent.getAction())) return false;
+        }
+        try {
+            activity.startActivity(accessibilityPage(activity, Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            return true;
+        } catch (RuntimeException unavailable) { return false; }
+    }
+
+    /** The installed service label includes the current host variant, not a hard-coded package. */
+    public static String serviceLabel(Context context) {
+        try {
+            PackageManager manager = context.getPackageManager();
+            CharSequence label = manager.getServiceInfo(serviceComponent(context), 0).loadLabel(manager);
+            if (label != null && label.length() > 0) return label.toString();
+        } catch (PackageManager.NameNotFoundException | RuntimeException unavailable) { }
+        return context.getString(R.string.kongye_clicker_title);
+    }
+
+    private static ComponentName serviceComponent(Context context) {
+        return new ComponentName(context.getPackageName(), ClickerAccessibilityService.class.getName());
+    }
+
+    private static Intent accessibilityPage(Context context, String action) {
+        return new Intent(action).putExtra(Intent.EXTRA_COMPONENT_NAME, serviceComponent(context).flattenToString())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
+    private static boolean canOpenPage(Context context, Intent intent) {
+        try {
+            ResolveInfo resolved = context.getPackageManager().resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY);
+            ActivityInfo activity = resolved == null ? null : resolved.activityInfo;
+            return activity != null && activity.exported && (activity.permission == null || activity.permission.isEmpty()
+                    || context.checkSelfPermission(activity.permission) == PackageManager.PERMISSION_GRANTED);
+        } catch (RuntimeException unavailable) { return false; }
     }
 
     /** Only an explanatory system page; never authorizes restricted settings for the user. */
@@ -85,24 +153,40 @@ public final class ClickerController {
     }
 
     /**
-     * Returns a positive in-memory token, or 0 when disabled/unconnected/invalid. Acceptance
-     * is not proof of a foreground target: the service still needs a fresh verified window.
+     * Returns a positive in-memory token, or 0 when disabled/unauthorized/invalid. An authorized
+     * but unconnected launch waits in memory for at most 20 seconds; only the newest survives.
+     * Acceptance is not proof of a foreground target and never starts playback.
      */
     public static long beginLaunch(Context context, String packageName, int userId) {
-        ClickerAccessibilityService service = service(context);
-        if (service == null || !isEnabled(context) || !isServiceEnabled(context)) return 0L;
-        long now = SystemClock.uptimeMillis();
-        try { new ClickerSession(context.getPackageName(), packageName, userId, now); }
-        catch (IllegalArgumentException invalidRoute) { return 0L; }
-        long token = NEXT_LAUNCH.incrementAndGet();
-        service.requestLaunch(token, packageName, userId, now);
-        return token;
+        synchronized (LAUNCHES) {
+            if (!isEnabled(context) || !isServiceEnabled(context)) {
+                clearPending(context);
+                return 0L;
+            }
+            long now = SystemClock.uptimeMillis();
+            try { new ClickerSession(context.getPackageName(), packageName, userId, now); }
+            catch (IllegalArgumentException invalidRoute) { return 0L; }
+            long token = NEXT_LAUNCH.incrementAndGet();
+            ClickerLaunchRequests.Request request = new ClickerLaunchRequests.Request(token,
+                    context.getPackageName(), packageName, userId, now);
+            // Hidden is a mark for the previous session, including preferences written by older
+            // versions. A NEW accepted explicit launch restores display, not running state.
+            new ClickerStore(context).hidden(false);
+            LAUNCHES.offer(request);
+            deliverPending(context);
+            return token;
+        }
     }
 
     /** Cancels only that launch. A delayed failure from an older launch cannot cancel a newer one. */
     public static void cancelLaunch(Context context, long token) {
-        ClickerAccessibilityService service = service(context);
-        if (service != null && token > 0) service.cancelLaunch(token);
+        if (token <= 0) return;
+        synchronized (LAUNCHES) {
+            LAUNCHES.cancel(token);
+            refreshPendingExpiry(context);
+            ClickerAccessibilityService service = service(context);
+            if (service != null) service.cancelLaunch(token);
+        }
     }
 
     /** Convenience hook when the caller does not need a per-launch cancellation token. */
@@ -110,29 +194,37 @@ public final class ClickerController {
         return beginLaunch(context, packageName, userId) != 0;
     }
 
-    /** Restore the visibility preference; display only upon verified target foreground, never here in Settings. */
+    /** Clears the visibility mark, but grants no target and never resurrects a closed session. */
     public static void showControls(Context context) {
         requireMainThread();
-        new ClickerStore(context).hidden(false);
-        ClickerAccessibilityService service = service(context);
-        if (service != null) service.restoreControls();
+        synchronized (LAUNCHES) {
+            new ClickerStore(context).hidden(false);
+            ClickerAccessibilityService service = service(context);
+            if (service != null) service.restoreControls();
+        }
     }
 
-    /** Persistently hide and pause. Returning to Settings can restore it without granting a new target. */
+    /** End this session and hide. Only a new explicit launch can acquire a target again. */
     public static void hideControls(Context context) {
         requireMainThread();
-        ClickerAccessibilityService service = service(context);
-        if (service != null) service.hideControls();
-        new ClickerStore(context).hidden(true);
+        synchronized (LAUNCHES) {
+            clearPending(context);
+            ClickerAccessibilityService service = service(context);
+            if (service != null) service.hideControls();
+            new ClickerStore(context).hidden(true);
+        }
     }
 
-    /** End the target session and persist hidden controls until Settings explicitly restores them. */
+    /** Close/trash stops this session; the next accepted explicit launch clears the hidden mark. */
     public static void closeControls(Context context) {
         requireMainThread();
-        ClickerAccessibilityService service = service(context);
-        if (service != null) service.closeSession();
-        new ClickerStore(context).hidden(true);
-        if (service != null) service.preferencesChanged();
+        synchronized (LAUNCHES) {
+            clearPending(context);
+            ClickerAccessibilityService service = service(context);
+            if (service != null) service.closeSession();
+            new ClickerStore(context).hidden(true);
+            if (service != null) service.preferencesChanged();
+        }
     }
 
     /** Optional immediate hook for the host's Home/Settings onResume; does not erase saved plans. */
@@ -195,9 +287,59 @@ public final class ClickerController {
         return service == null ? context.getString(R.string.kongye_clicker_disconnected) : service.statusText();
     }
 
-    static void attach(ClickerAccessibilityService service) { connected = service; }
+    static void attach(ClickerAccessibilityService service) {
+        synchronized (LAUNCHES) {
+            connected = service;
+            deliverPending(service);
+        }
+    }
+
     static void detach(ClickerAccessibilityService service) {
-        if (connected == service) connected = null;
+        synchronized (LAUNCHES) {
+            if (connected == service) connected = null;
+            // Do not copy the disconnected service's target/progress into pending. A different,
+            // still-fresh explicit launch made while disconnected is allowed to wait here.
+            // An actual authorization loss, unlike connection loss, cancels pending authority.
+            if (!isServiceEnabled(service)) clearPending(service);
+        }
+    }
+
+    /** Call with LAUNCHES held; the service's acceptance/removal is one handoff operation. */
+    private static void deliverPending(Context context) {
+        ClickerLaunchRequests.Request request = LAUNCHES.pending(context.getPackageName(), SystemClock.uptimeMillis());
+        if (request != null) {
+            if (!isEnabled(context) || !isServiceEnabled(context)) {
+                clearPending(context);
+                return;
+            }
+            ClickerAccessibilityService service = service(context);
+            if (service != null && service.requestLaunch(request.token, request.packageName, request.userId, request.launchedAt)) {
+                LAUNCHES.delivered(request.token);
+            }
+        }
+        refreshPendingExpiry(context);
+    }
+
+    private static void clearPending(Context context) {
+        LAUNCHES.clear(context.getPackageName());
+        refreshPendingExpiry(context);
+    }
+
+    private static void refreshPendingExpiry(Context context) {
+        if (pendingExpiry != null) LAUNCH_UI.removeCallbacks(pendingExpiry);
+        pendingExpiry = null;
+        long now = SystemClock.uptimeMillis();
+        ClickerLaunchRequests.Request request = LAUNCHES.pending(context.getPackageName(), now);
+        if (request == null) return;
+        pendingExpiry = new Runnable() {
+            @Override public void run() {
+                synchronized (LAUNCHES) {
+                    LAUNCHES.expire(request.token, SystemClock.uptimeMillis());
+                    if (pendingExpiry == this) pendingExpiry = null;
+                }
+            }
+        };
+        LAUNCH_UI.postDelayed(pendingExpiry, request.remainingMs(now));
     }
 
     private static ClickerAccessibilityService service(Context context) {

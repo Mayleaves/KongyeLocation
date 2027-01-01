@@ -17,6 +17,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.Display;
@@ -47,15 +48,19 @@ import io.virtualapp.ui.UiKit;
  * @xml/kongye_clicker_service. Keep it in the default process. Do NOT add SYSTEM_ALERT_WINDOW.
  */
 public final class ClickerAccessibilityService extends AccessibilityService {
-    private static final long PENDING_TIMEOUT_MS = 20_000L;
-    private static final long VISIBLE_CHECK_MS = 250L;
+    private static final long TARGET_CHECK_MS = 250L;
+    private static final long CONNECTION_READY_TIMEOUT_MS = 5_000L;
+    private static final long CONNECTION_READY_CHECK_MS = 100L;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Handler ticks = new Handler(Looper.getMainLooper());
     // System results remain deliverable after pause so an old in-flight lock can be released.
     private final Handler results = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
     private final int[] insets = new int[4];
+    private final ClickerTargetAcquisition acquisition = new ClickerTargetAcquisition();
     private volatile boolean connected;
+    private boolean awaitingConnection;
+    private long connectionStartedAt;
     private volatile String publishedStatus;
     private volatile long requestedToken;
     private volatile long cancelledToken;
@@ -69,7 +74,6 @@ public final class ClickerAccessibilityService extends AccessibilityService {
     private ClickerProfile runProfile;
     private Candidate candidate;
     private Frame lastFrame;
-    private boolean pending;
     private boolean observingSession;
     private boolean observingScreen;
     private boolean observingDisplay;
@@ -117,35 +121,54 @@ public final class ClickerAccessibilityService extends AccessibilityService {
         final String packageName;
         final String activityClass;
         final long time;
+        final boolean fromWindow;
 
         Candidate(AccessibilityEvent event) {
             windowId = event.getWindowId();
             packageName = event.getPackageName() == null ? "" : event.getPackageName().toString();
             activityClass = event.getClassName() == null ? "" : event.getClassName().toString();
             time = event.getEventTime();
+            fromWindow = false;
+        }
+
+        Candidate(Frame frame, long observedAt) {
+            windowId = frame.id;
+            packageName = frame.packageName;
+            activityClass = ""; // A current application window is not an Activity-class event.
+            time = observedAt;
+            fromWindow = true;
         }
 
         boolean same(Candidate other) {
             return other != null && windowId == other.windowId && packageName.equals(other.packageName)
-                    && activityClass.equals(other.activityClass);
+                    && (fromWindow || other.fromWindow || activityClass.equals(other.activityClass));
         }
     }
 
     private final Runnable pendingTimeout = () -> {
-        if (session != null && pending) {
+        if (session != null && acquisition.waiting()) {
             endSession(false);
             notice = getString(R.string.kongye_clicker_unsafe);
             publishStatus();
         }
     };
 
-    private final Runnable visibleCheck = new Runnable() {
+    private final Runnable targetCheck = new Runnable() {
         @Override public void run() {
-            if (!connected || session == null || overlay == null || !overlay.visible()) return;
-            // reconcile posts exactly one next visible check, or stops it on uncertainty.
-            reconcile(false);
+            if (!connected || session == null || overlay == null) return;
+            if (!acquisition.shouldPoll(overlay.visible())) {
+                // This last queued visible check can notice an unexpected window removal
+                // with no event. Pause before bounded reacquisition; close/hide already
+                // cleared session and cannot reach this branch or resurrect their target.
+                suspend(getString(R.string.kongye_clicker_unsafe), false);
+            }
+            // Missing/early events cannot strand a pending launch. reconcile keeps just one
+            // next check, and a bounded deadline ends acquisition while nothing is visible.
+            reconcile(acquisition.waiting());
         }
     };
+
+    private final Runnable connectionCheck = this::finishConnectionWhenReady;
 
     private final Runnable insetsRefresh = () -> {
         if (session != null && connected) reconcile(true);
@@ -183,17 +206,40 @@ public final class ClickerAccessibilityService extends AccessibilityService {
     @Override protected void onServiceConnected() {
         try {
             super.onServiceConnected();
-            if (connected || metadataWorker != null || observingPermission || observingSession
+            if (connected || awaitingConnection || metadataWorker != null || observingPermission || observingSession
                     || observingScreen || observingDisplay) disconnect();
             if (observingPermission || observingScreen || observingDisplay) return;
-            initializeConnection();
+            tearingDown = false;
+            awaitingConnection = true;
+            connectionStartedAt = SystemClock.uptimeMillis();
+            finishConnectionWhenReady();
         } catch (RuntimeException denied) {
             // This optional service must not crash the host if registration is refused by a ROM.
             disconnect();
         }
     }
 
-    private void initializeConnection() {
+    /** Retry SDK readiness only inside a real system connection, never by starting/binding a service. */
+    private void finishConnectionWhenReady() {
+        if (!awaitingConnection || tearingDown) return;
+        try {
+            AccessibilityServiceInfo info = getServiceInfo();
+            long elapsed = SystemClock.uptimeMillis() - connectionStartedAt;
+            if (elapsed < 0 || elapsed >= CONNECTION_READY_TIMEOUT_MS) {
+                disconnect();
+                return;
+            }
+            if (info == null) {
+                ui.removeCallbacks(connectionCheck);
+                ui.postDelayed(connectionCheck, CONNECTION_READY_CHECK_MS);
+                return;
+            }
+            awaitingConnection = false;
+            initializeConnection(info);
+        } catch (RuntimeException deniedOrRevoked) { disconnect(); }
+    }
+
+    private void initializeConnection(AccessibilityServiceInfo initialInfo) {
         tearingDown = false;
         store = new ClickerStore(this);
         metadataWorker = newMetadataWorker();
@@ -229,7 +275,7 @@ public final class ClickerAccessibilityService extends AccessibilityService {
                 if (session != null) {
                     if (scheduler.isRunning() || scheduler.hasInFlight()) scheduler.pause(ClickerScheduler.Reason.UNSAFE);
                     overlay.hide();
-                    ui.removeCallbacks(visibleCheck);
+                    ui.removeCallbacks(targetCheck);
                     ui.removeCallbacks(insetsRefresh);
                     ui.post(insetsRefresh);
                 }
@@ -247,11 +293,12 @@ public final class ClickerAccessibilityService extends AccessibilityService {
                 false, permissionObserver);
         getContentResolver().registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED),
                 false, permissionObserver);
-        refreshSubscription();
+        applySubscription(initialInfo);
         if (!connected) return;
         ClickerController.attach(this);
         publishStatus();
-        // Enabling/reconnecting this service NEVER restores a target or starts playback.
+        // No disconnected target/progress is restored. attach may hand off ONE still-fresh
+        // explicit launch made while unconnected; it must acquire a new window, never playback.
     }
 
     boolean connected() { return connected; }
@@ -260,10 +307,10 @@ public final class ClickerAccessibilityService extends AccessibilityService {
         return status != null ? status : getString(R.string.kongye_clicker_wait_launch);
     }
 
-    synchronized void requestLaunch(long token, String packageName, int userId, long launchedAt) {
-        if (!connected || token <= requestedToken) return;
+    synchronized boolean requestLaunch(long token, String packageName, int userId, long launchedAt) {
+        if (!connected || token <= requestedToken) return false;
         requestedToken = token;
-        ui.post(() -> {
+        return ui.post(() -> {
             if (connected && requestedToken == token && cancelledToken != token) {
                 beginOnMain(token, packageName, userId, launchedAt);
             }
@@ -280,9 +327,15 @@ public final class ClickerAccessibilityService extends AccessibilityService {
     }
 
     private void beginOnMain(long token, String packageName, int userId, long launchedAt) {
+        if (!connected || requestedToken != token || cancelledToken == token) return;
         endSession(false);
         if (!connected || requestedToken != token || cancelledToken == token
-                || !store.enabled() || !ClickerController.isServiceEnabled(this)) return;
+                || !store.enabled() || store.hidden() || !ClickerController.isServiceEnabled(this)) return;
+        if (ClickerLaunchRequests.remainingMs(launchedAt, SystemClock.uptimeMillis()) == 0) {
+            notice = getString(R.string.kongye_clicker_unsafe);
+            publishStatus();
+            return;
+        }
         try {
             session = new ClickerSession(getPackageName(), packageName, userId, launchedAt);
             profile = store.current();
@@ -292,12 +345,13 @@ public final class ClickerAccessibilityService extends AccessibilityService {
             initialHeight = display[1];
             initialRotation = display[2];
             activeToken = token;
-            pending = true;
+            acquisition.begin(launchedAt);
             notice = null;
             observeSession(true);
             refreshSubscription();
             if (!connected || session == null) return;
-            ui.postDelayed(pendingTimeout, PENDING_TIMEOUT_MS);
+            scheduleAcquisitionTimeout();
+            scheduleTargetCheck();
             metadataTask = metadataWorker.submit(() -> {
                 ClickerTargetIdentity resolved = ClickerTargetIdentity.resolve(getApplicationContext(), packageName, userId);
                 ui.post(() -> {
@@ -335,25 +389,49 @@ public final class ClickerAccessibilityService extends AccessibilityService {
             return;
         }
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (overlay.ownsWindow(event.getWindowId())) {
-                reconcile(false);
+            Candidate next = stateCandidate(event); // No getSource, text, content description, or descendants.
+            if (next == null) {
+                // A just-added/retired own overlay can emit an event before its View window ID
+                // or the event window is queryable. It is not a target/foreign-app witness.
+                // Check the actual foreground windows instead of discarding target authority.
+                reconcile(acquisition.waiting());
                 return;
             }
-            Candidate next = new Candidate(event); // No getSource, getText, content description, or descendants.
             if (next.time < session.launchedAt) return;
-            if (!pending && !next.same(candidate)) suspend(getString(R.string.kongye_clicker_unsafe), false);
-            if (!session.acceptsPackage(next.packageName) || next.windowId < 0 || next.activityClass.isEmpty()) {
+            if (!acquisition.waiting() && !next.same(candidate)) suspend(getString(R.string.kongye_clicker_unsafe), false);
+            if (!session.acceptsPackage(next.packageName) || next.windowId < 0) {
                 suspend(getString(R.string.kongye_clicker_unsafe), true);
                 return;
             }
+            // Keep an explicit unknown Activity-class event: no-event acquisition must not
+            // silently replace that witness for the same window and click through a dialog.
             candidate = next;
             reconcile(true);
         } else if (event.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            reconcile(pending);
+            reconcile(acquisition.waiting());
         }
     }
 
-    /** Never promotes an unknown window to a target solely because it has the host package. */
+    private Candidate stateCandidate(AccessibilityEvent event) {
+        List<AccessibilityWindowInfo> windows = null;
+        try {
+            windows = getWindows();
+            if (windows == null) return null;
+            for (AccessibilityWindowInfo window : windows) {
+                if (window.getId() != event.getWindowId()) continue;
+                if (window.getType() == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && overlay.ownsWindow(window)) return null;
+                if (Build.VERSION.SDK_INT >= 30 && window.getDisplayId() != Display.DEFAULT_DISPLAY) return null;
+                return window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && (window.isActive() || window.isFocused())
+                        ? new Candidate(event) : null;
+            }
+        } catch (RuntimeException unavailable) { return null; }
+        finally {
+            if (windows != null) for (AccessibilityWindowInfo window : windows) window.recycle();
+        }
+        return null;
+    }
+
+    /** A missing event may be replaced only by a fresh, fully verified current-window observation. */
     private void reconcile(boolean mayAuthorize) {
         if (session == null || !connected) return;
         if (activeToken != requestedToken || activeToken == cancelledToken) {
@@ -364,35 +442,60 @@ public final class ClickerAccessibilityService extends AccessibilityService {
             closeSession();
             return;
         }
-        if (identity == null || candidate == null) {
+        if (store.hidden()) {
+            closeSession();
+            notice = getString(R.string.kongye_clicker_hidden);
             publishStatus();
+            return;
+        }
+        if (stopExpiredAcquisition()) return;
+        if (identity == null) {
+            publishStatus();
+            scheduleTargetCheck();
             return;
         }
         Frame frame = readForeground();
-        ClickerTargetIdentity.Binding binding = frame == null ? null
-                : identity.verify(frame.packageName, candidate.packageName, candidate.activityClass);
-        if (frame == null || binding == null || candidate.windowId != frame.id) {
-            // Preparing/permission/loading pages may emit host events. Keep only the pending
-            // launch request, never its authority, until a real target appears or it times out.
-            suspend(getString(R.string.kongye_clicker_unsafe), !pending);
+        Candidate observed = candidate;
+        ClickerTargetIdentity.Binding binding = null;
+        if (frame != null) {
+            if (observed == null || observed.windowId != frame.id) {
+                // The target can already be foreground or can beat the subscription/metadata.
+                // Never manufacture an Activity event: verify the actual focused application
+                // window against the requested package and (for virtual users) OS/virtual data.
+                binding = identity.verifyForeground(frame.packageName);
+                if (binding != null) observed = new Candidate(frame, SystemClock.uptimeMillis());
+            } else {
+                binding = currentBinding(frame, observed);
+            }
+        }
+        // Binder/task metadata may return after a queued timeout was due. Recheck elapsed
+        // time before granting authority, not just at the start of this main-thread call.
+        if (stopExpiredAcquisition()) return;
+        if (frame == null || binding == null) {
+            // Keep explicit unknown-class evidence for this window. A poll cannot erase it
+            // and authorize a dialog as if no event had ever been observed.
+            suspend(getString(R.string.kongye_clicker_unsafe), false);
             return;
         }
-        if (session.authorized() && !session.matches(frame.id, frame.packageName, binding.activity, binding.taskId, binding.pid)) {
+        if (session.authorized() && !matchesBinding(frame, binding)) {
             suspend(getString(R.string.kongye_clicker_unsafe), true);
             return;
         }
+        candidate = observed;
         if (!session.authorized()) {
-            if (!mayAuthorize || !session.authorize(frame.id, frame.packageName, binding.activity,
-                    binding.taskId, binding.pid, candidate.time, true)) return;
-            pending = false;
+            if (!mayAuthorize) {
+                scheduleTargetCheck();
+                return;
+            }
+            boolean authorized = binding.activity == null
+                    ? session.authorizeWindow(frame.id, frame.packageName, observed.time, true)
+                    : session.authorize(frame.id, frame.packageName, binding.activity,
+                            binding.taskId, binding.pid, observed.time, true);
+            if (!authorized) {
+                suspend(getString(R.string.kongye_clicker_unsafe), false);
+                return;
+            }
             notice = null;
-            ui.removeCallbacks(pendingTimeout);
-        }
-        if (store.hidden()) {
-            ui.removeCallbacks(visibleCheck);
-            overlay.hide();
-            publishStatus();
-            return;
         }
         try {
             if (!profile.hasPosition()) {
@@ -405,15 +508,59 @@ public final class ClickerAccessibilityService extends AccessibilityService {
                 suspend(getString(R.string.kongye_clicker_unsafe), true);
                 return;
             }
+            // Identity alone is not a completed display acquisition. Keep the original
+            // deadline/poll if addView has not attached yet; repeated show failures must
+            // not authorize/invalidate in a loop that starts a fresh timeout every time.
+            if (stopExpiredAcquisition()) return;
+            if (overlay.visible()) {
+                if (!acquisition.acquired(SystemClock.uptimeMillis())) {
+                    stopExpiredAcquisition();
+                    return;
+                }
+                ui.removeCallbacks(pendingTimeout);
+            }
             updateOverlayState();
-            ui.removeCallbacks(visibleCheck);
-            ui.postDelayed(visibleCheck, VISIBLE_CHECK_MS);
+            scheduleTargetCheck();
         } catch (RuntimeException failed) {
             suspend(getString(R.string.kongye_clicker_store_error), true);
         }
     }
 
+    private boolean stopExpiredAcquisition() {
+        if (!acquisition.waiting() || acquisition.remainingMs(SystemClock.uptimeMillis()) > 0) return false;
+        endSession(false);
+        notice = getString(R.string.kongye_clicker_unsafe);
+        publishStatus();
+        return true;
+    }
+
+    private ClickerTargetIdentity.Binding currentBinding(Frame frame, Candidate observed) {
+        return observed.fromWindow ? identity.verifyForeground(frame.packageName)
+                : identity.verify(frame.packageName, observed.packageName, observed.activityClass);
+    }
+
+    private boolean matchesBinding(Frame frame, ClickerTargetIdentity.Binding binding) {
+        return binding.activity == null ? session.matchesWindow(frame.id, frame.packageName)
+                : session.matches(frame.id, frame.packageName, binding.activity, binding.taskId, binding.pid);
+    }
+
+    private void scheduleAcquisitionTimeout() {
+        ui.removeCallbacks(pendingTimeout);
+        if (connected && session != null && acquisition.waiting()) {
+            ui.postDelayed(pendingTimeout, acquisition.remainingMs(SystemClock.uptimeMillis()));
+        }
+    }
+
+    private void scheduleTargetCheck() {
+        ui.removeCallbacks(targetCheck);
+        if (connected && session != null && overlay != null && store != null && store.enabled()
+                && !store.hidden() && acquisition.shouldPoll(overlay.visible())) {
+            ui.postDelayed(targetCheck, TARGET_CHECK_MS);
+        }
+    }
+
     private void startFromControl() {
+        if (!overlay.visible() || !overlay.isExpanded() || acquisition.waiting()) return;
         if (scheduler.hasInFlight()) {
             notice = getString(R.string.kongye_clicker_pending_gesture);
             updateOverlayState();
@@ -424,7 +571,7 @@ public final class ClickerAccessibilityService extends AccessibilityService {
             suspend(getString(R.string.kongye_clicker_unsafe), true);
             return;
         }
-        if (!canPlace(frame, profile) || !overlay.markerAligned(profile)) {
+        if (!canPlace(frame, profile) || (overlay.isExpanded() && !overlay.markerAligned(profile))) {
             notice = getString(R.string.kongye_clicker_position_invalid);
             updateOverlayState();
             return;
@@ -444,7 +591,7 @@ public final class ClickerAccessibilityService extends AccessibilityService {
             suspend(getString(R.string.kongye_clicker_unsafe), true);
             return false;
         }
-        if (!overlay.visible() || !overlay.markerAligned(profile) || !canPlace(frame, profile)) {
+        if (!overlay.visible() || (overlay.isExpanded() && !overlay.markerAligned(profile)) || !canPlace(frame, profile)) {
             notice = getString(R.string.kongye_clicker_position_invalid);
             scheduler.pause(ClickerScheduler.Reason.UNSAFE);
             return false;
@@ -476,14 +623,13 @@ public final class ClickerAccessibilityService extends AccessibilityService {
     }
 
     private Frame verifiedFrame() {
-        if (!connected || session == null || !session.authorized() || identity == null || candidate == null
+        if (!connected || session == null || !session.authorized() || acquisition.waiting() || identity == null || candidate == null
                 || activeToken != requestedToken || activeToken == cancelledToken
                 || !store.enabled() || store.hidden() || !ClickerController.isServiceEnabled(this)) return null;
         Frame frame = readForeground();
         if (frame == null || candidate.windowId != frame.id) return null;
-        ClickerTargetIdentity.Binding binding = identity.verify(frame.packageName, candidate.packageName, candidate.activityClass);
-        return binding != null && session.matches(frame.id, frame.packageName, binding.activity, binding.taskId, binding.pid)
-                ? frame : null;
+        ClickerTargetIdentity.Binding binding = currentBinding(frame, candidate);
+        return binding != null && matchesBinding(frame, binding) ? frame : null;
     }
 
     private Frame readForeground() {
@@ -504,14 +650,17 @@ public final class ClickerAccessibilityService extends AccessibilityService {
                     if (window.isActive() || window.isFocused()) return null;
                     continue;
                 }
-                boolean own = window.getType() == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && overlay.ownsWindow(window.getId());
+                boolean own = window.getType() == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && overlay.ownsWindow(window);
                 if (own && window.isActive()) activeOwnOverlay = true;
-                if (window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && window.isFocused()) {
+                if (window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && (window.isFocused() || window.isActive())) {
                     if (application != null) return null;
                     application = window;
                 } else if (!own && (window.isActive() || window.isFocused())) return null;
             }
-            if (application == null || (!application.isActive() && !activeOwnOverlay)) return null;
+            // During the bubble-to-panel handoff the active pointer window can already be
+            // removed while this unique application still owns keyboard/window focus. Foreign
+            // active/focused windows were rejected above; do not hide controls for that gap.
+            if (application == null || (!application.isActive() && !application.isFocused() && !activeOwnOverlay)) return null;
             root = application.getRoot();
             if (root == null || root.getPackageName() == null) return null;
             String pkg = root.getPackageName().toString(); // The ONLY root-node property we read.
@@ -531,8 +680,8 @@ public final class ClickerAccessibilityService extends AccessibilityService {
             for (AccessibilityWindowInfo window : windows) {
                 if (window.getId() == application.getId()) continue;
                 if (Build.VERSION.SDK_INT >= 30 && window.getDisplayId() != Display.DEFAULT_DISPLAY) continue;
-                boolean own = window.getType() == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && overlay.ownsWindow(window.getId());
-                if (own && overlay.ownsLiveWindow(window.getId())) continue;
+                boolean own = window.getType() == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && overlay.ownsWindow(window);
+                if (own && overlay.ownsLiveWindow(window)) continue;
                 Rect rect = new Rect();
                 window.getBoundsInScreen(rect);
                 ClickerGeometry.Bounds block = bounds(rect);
@@ -605,11 +754,7 @@ public final class ClickerAccessibilityService extends AccessibilityService {
     }
 
     void hideControls() {
-        scheduler.pause(ClickerScheduler.Reason.USER);
-        ui.removeCallbacks(visibleCheck);
-        ui.removeCallbacks(insetsRefresh);
-        overlay.hide();
-        lastFrame = null;
+        endSession(true);
         notice = getString(R.string.kongye_clicker_hidden);
         publishStatus();
     }
@@ -620,6 +765,10 @@ public final class ClickerAccessibilityService extends AccessibilityService {
             publishStatus();
             return;
         }
+        // Returning from configuration can recover display only. Do not carry its previous
+        // playback count into the restored controls or credit a late pre-configuration result.
+        scheduler.reset();
+        runProfile = null;
         suspend(getString(store.hidden() ? R.string.kongye_clicker_hidden : R.string.kongye_clicker_paused), true);
     }
 
@@ -651,10 +800,10 @@ public final class ClickerAccessibilityService extends AccessibilityService {
         lastFrame = null;
         runProfile = null;
         profile = null;
-        pending = false;
+        acquisition.clear();
         notice = null;
         ui.removeCallbacks(pendingTimeout);
-        ui.removeCallbacks(visibleCheck);
+        ui.removeCallbacks(targetCheck);
         ui.removeCallbacks(insetsRefresh);
         if (scheduler != null) scheduler.reset();
         ticks.removeCallbacksAndMessages(null);
@@ -675,14 +824,21 @@ public final class ClickerAccessibilityService extends AccessibilityService {
     }
 
     private void suspend(String message, boolean clearCandidate) {
-        if (session != null) session.invalidate();
+        if (session != null) {
+            session.invalidate();
+            acquisition.await(SystemClock.uptimeMillis());
+        }
         if (clearCandidate) candidate = null;
         lastFrame = null;
         notice = message;
         if (scheduler != null) scheduler.pause(ClickerScheduler.Reason.UNSAFE);
-        ui.removeCallbacks(visibleCheck);
+        ui.removeCallbacks(targetCheck);
         ui.removeCallbacks(insetsRefresh);
         if (overlay != null) overlay.hide();
+        // Acquisition can recover missed return-to-target events, but only within one bounded
+        // interval; repeated polls/unknown windows never extend it or resume the scheduler.
+        scheduleAcquisitionTimeout();
+        scheduleTargetCheck();
         publishStatus();
     }
 
@@ -692,10 +848,10 @@ public final class ClickerAccessibilityService extends AccessibilityService {
             return;
         }
         if (store == null || scheduler == null || overlay == null) return;
-        boolean placement = session != null && session.authorized() && canPlace(lastFrame, profile)
-                && overlay.markerAligned(profile);
+        boolean placement = session != null && session.authorized() && !acquisition.waiting() && canPlace(lastFrame, profile)
+                && (!overlay.isExpanded() || overlay.markerAligned(profile));
         String text = stateText();
-        if (!scheduler.isRunning() && !scheduler.hasInFlight() && overlay.visible() && !placement
+        if (!scheduler.isRunning() && !scheduler.hasInFlight() && overlay.visible() && overlay.isExpanded() && !placement
                 && notice == null) text = getString(R.string.kongye_clicker_position_invalid);
         overlay.state(text, scheduler.isRunning(), scheduler.hasInFlight(), placement,
                 scheduler.completedCount() > 0 && scheduler.reason() != ClickerScheduler.Reason.COMPLETE);
@@ -708,7 +864,7 @@ public final class ClickerAccessibilityService extends AccessibilityService {
         if (store != null && !store.enabled()) return getString(R.string.kongye_clicker_disabled);
         if (store != null && store.hidden()) return getString(R.string.kongye_clicker_hidden);
         if (session == null) return getString(R.string.kongye_clicker_wait_launch);
-        if (pending) return getString(R.string.kongye_clicker_wait_target);
+        if (acquisition.waiting()) return getString(R.string.kongye_clicker_wait_target);
         if (scheduler.hasInFlight() && scheduler.reason() != ClickerScheduler.Reason.TIMEOUT
                 && scheduler.reason() != ClickerScheduler.Reason.REJECTED) {
             return getString(R.string.kongye_clicker_pending_gesture);
@@ -742,6 +898,13 @@ public final class ClickerAccessibilityService extends AccessibilityService {
                 disconnect();
                 return;
             }
+            applySubscription(info);
+        } catch (RuntimeException deniedOrRevoked) { disconnect(); }
+    }
+
+    private void applySubscription(AccessibilityServiceInfo info) {
+        if (!connected || tearingDown) return;
+        try {
             boolean listen = session != null && store != null && store.enabled();
             info.eventTypes = listen ? AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED | AccessibilityEvent.TYPE_WINDOWS_CHANGED : 0;
             info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
@@ -898,6 +1061,7 @@ public final class ClickerAccessibilityService extends AccessibilityService {
 
     private void disconnect() {
         tearingDown = true;
+        awaitingConnection = false;
         connected = false;
         ClickerController.detach(this);
         try { endSession(true); }

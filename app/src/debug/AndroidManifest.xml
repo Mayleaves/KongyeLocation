@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Lab-only fixed probe commands; ordinary applications cannot hold DUMP. -->
+        <receiver android:name="io.virtualapp.clicker.ClickerQaReceiver" android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

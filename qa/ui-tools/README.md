@@ -1,6 +1,6 @@
 # 界面细节与可选工具回归
 
-下面保留可重复运行的检查命令。提交 `b2ee0ca` 增加工具时尚未执行这些检查；后续 Bottom Sheet 修复的实际运行结果单独记录，不能把旧的启动／更新记录当作新增工具已经通过。
+下面保留可重复运行的检查命令，实际结果按改动阶段分别记录。提交 `b2ee0ca` 增加工具时尚未执行这些检查，不能把旧的启动／更新记录或其他阶段的结果当作本次新增行为已经通过。
 
 只使用没有个人数据的可丢弃模拟器和独立 Lab 包，不能指向日常使用的手机或正式包。
 
@@ -9,8 +9,8 @@
 ```sh
 bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest \
   -Pkongye.labBuild=true -Pkongye.uiControlsTests=true --console=plain
-adb -s emulator-5580 install -r app/build/outputs/apk/debug/app-debug.apk
-adb -s emulator-5580 install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s emulator-5580 install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5580 install --no-streaming -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb -s emulator-5580 shell am instrument -w -r \
   com.kongye.sandbox.lab.test/io.virtualapp.ui.UiControlsFeatureCheck
 ```
@@ -30,8 +30,8 @@ adb -s emulator-5580 shell am instrument -w -r \
 ```sh
 bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest \
   -Pkongye.labBuild=true -Pkongye.sheetTests=true --console=plain
-adb -s emulator-5580 install -r app/build/outputs/apk/debug/app-debug.apk
-adb -s emulator-5580 install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s emulator-5580 install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5580 install --no-streaming -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb -s emulator-5580 shell am instrument -w -r -e navigation gesture \
   com.kongye.sandbox.lab.test/io.virtualapp.ui.BottomSheetFeatureCheck
 ```
@@ -42,7 +42,7 @@ adb -s emulator-5580 shell am instrument -w -r -e navigation gesture \
 
 Android 30+ 通过 typed `WindowInsets` 与 `WindowInsetsAnimation.Callback` 应用键盘中间帧；较旧系统采用 `adjustResize` 与可见窗口检测，不把已经缩小的窗口再加一遍键盘高度。界面背景延伸到系统栏下，交互内容保留真实安全区。面板遮罩从状态栏以下开始，系统状态栏不暗化；底部背景延伸到导航区域，不另画色带或分割线。
 
-本轮实际结果：
+底部布局修复（`3e06a1e`）实际结果：
 
 - Android 35、手势导航：`PASS BottomSheetFeatureCheck: 111 assertions`，`INSTRUMENTATION_CODE: -1`。这一版检查覆盖面板类型、贴底、无描边、状态栏像素、开关、软键盘及设置底部安全区。
 - Android 9、真实三键导航：扩展真实下滑关闭后通过 `143 assertions`，`INSTRUMENTATION_CODE: -1`，同时检查系统栏和旧系统键盘适配。测试仅临时关闭 Activity 窗口／任务转场以排除截图时机干扰，控件动画保持开启；结束后恢复原设置。旧模拟器使用真实屏幕尺寸，避免强制缩放后的截图坐标混淆。
@@ -52,6 +52,21 @@ Android 30+ 通过 typed `WindowInsets` 与 `WindowInsetsAnimation.Callback` 应
 - 旧系统测试器曾在返回窗口、保存名称后的节点读取和系统文件行点击处失败。现在显式创建新的首页测试任务并等待焦点，刷新辅助功能节点；输入窗口关闭后重连首页，文件行使用真实点按，并继续检查实际保存的图标像素。没有将失败的旧运行当作通过，也没有放宽名称、权限或图片结果断言。
 - 最终独立 Debug 构建成功，APK 签名验证成功，包名仍为 `com.kongye.sandbox.debug`。
 
+
+## Bottom Sheet 关闭过渡
+
+```sh
+bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest \
+  -Pkongye.labBuild=true -Pkongye.sheetExitTests=true --console=plain
+adb -s emulator-5580 install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5580 install --no-streaming -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s emulator-5580 shell am instrument -w -r \
+  com.kongye.sandbox.lab.test/io.virtualapp.ui.SheetExitFeatureCheck
+```
+
+检查真实面板的退出中间帧、遮罩淡出，以及下一项操作只在旧窗口移除后执行一次。系统控件动画必须保持开启。必须同时看到 `PASS SheetExitFeatureCheck` 与 `INSTRUMENTATION_CODE: -1`，不能只看 shell 的退出码。
+
+本轮已运行：`PASS SheetExitFeatureCheck: 7 assertions; 9 intermediate positions`，`INSTRUMENTATION_CODE: -1`。日志在本机 `build/qa/clicker-sheet-exit-test.log`。此检查只测模态面板，不用同一宿主的 Instrumentation 验证真实无障碍服务。
 
 ## 内置图标
 
@@ -66,7 +81,8 @@ Android 30+ 通过 typed `WindowInsets` 与 `WindowInsetsAnimation.Callback` 应
 纯 Java 策略检查（无设备、无手势）：
 
 ```sh
-bash ./gradlew :app:checkDebugClickerPolicy :app:checkReleaseClickerPolicy --console=plain
+bash ./gradlew :app:checkDebugClickerPolicy :app:checkReleaseClickerPolicy \
+  :app:checkDebugClickerLifecycle :app:checkReleaseClickerLifecycle --console=plain
 ```
 
 `testDebugUnitTest` 也会执行 Debug 策略检查。Release 可直接使用上面的独立检查任务，不依赖签名打包。不要把模型中的窗口授权测试当作已验证真机窗口信息。
@@ -76,21 +92,54 @@ bash ./gradlew :app:checkDebugClickerPolicy :app:checkReleaseClickerPolicy --con
 ```sh
 bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest \
   -Pkongye.labBuild=true -Pkongye.clickerStorageTests=true --console=plain
-adb -s emulator-5580 install -r app/build/outputs/apk/debug/app-debug.apk
-adb -s emulator-5580 install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s emulator-5580 install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5580 install --no-streaming -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb -s emulator-5580 shell am instrument -w -r \
   com.kongye.sandbox.lab.test/io.virtualapp.clicker.ClickerStorageCheck
 ```
 
-必须同时看到 `PASS ClickerStorageCheck` 与 `INSTRUMENTATION_CODE: -1`。上述步骤目前都未运行。
+必须同时看到 `PASS ClickerStorageCheck` 与 `INSTRUMENTATION_CODE: -1`。此独立持久化检查本轮尚未运行；不要与已完成的纯 Java 策略检查或下面的实际服务交互混淆。
 
 设备交互检查重点：
 
 - 新安装默认关闭；仅打开设置不授权无障碍、不开始点击。
-- 启用但未授权时提供明确的系统入口和用途说明；撤销授权立即不可运行。
+- 启用但未授权时，首屏提供系统入口和准确的正式／调试／测试服务名称；已授权待连接不等于未授权。系统允许时直达详情，受保护时回到公开列表；不反复申请，不用 Shizuku 绕过。撤销授权立即不可运行。
 - 从宿主打开目标应用后显示控制，不自动开始；其他应用与宿主主页／设置不允许点击。
-- 手动开始后可暂停、配置、隐藏与关闭。隐藏会停止点击，回设置可以恢复控制；重新打开目标仍需手动开始。
+- 默认半隐藏靠边，点击展开。暂停闲置约 5 秒收起，运行中不自动收起；长按拖动，底部关闭目标出现，松手关闭本次会话。
+- 关闭按钮和拖动关闭后，再从宿主打开目标可恢复悬浮球，不要求回设置、卸载或重启；恢复后仍需手动开始。
 - 最小整数间隔、有限次数、无限模式和偏移半径都可配置；实际点击必须串行等待系统回调，不承诺配置值等于实际频率。
 - 保存多个方案，重开软件后参数仍在但运行状态不恢复；可以选择、重命名、删除方案。
 - 点击点不能落到控制条、状态栏／导航栏和系统对话框。锁屏、关屏、旋转、进入其他应用、权限设置或服务断开时停止后续调度。
 - 配置与运行不发网络请求，不记录目标页面文本、账号内容或屏幕截图，不修改虚拟引擎。
+
+### 真实无障碍服务与悬浮入口
+
+不要用同一个宿主包的 Instrumentation 测服务连接和目标显示：Instrumentation 会替换宿主主进程，UiAutomation 也可能抑制已启用服务。本轮混合测试出现过「已授权、未连接」并失败，未记作真实服务通过。面板关闭检查与实际服务交互因此分开运行。先完成所有 Instrumentation，再运行真实服务脚本；必要时重启可丢弃模拟器的系统会话，保留其已保存授权，不通过 shell 授权。
+
+本轮还发现：系统 `enabled_accessibility_services` 已包含 Lab 服务、全局开关为 1，但旧公共列表检测仍返回未授权。现改为只读检测系统保存的选择，并单独检查连接；同一状态下新代码返回 `granted=true, connected=false`，避免误导反复开关。受限制的系统无法读取时才使用公共 API 回退。
+
+```sh
+bash ./gradlew :app:assembleDebug -Pkongye.labBuild=true --console=plain
+adb -s emulator-5580 install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5580 install --no-streaming -r probe/build/outputs/apk/debug/probe-debug.apk
+# 先在模拟器的系统无障碍页手动开启「空叶定位（测试） · 连点器」。
+# 不通过 shell 写入无障碍 Secure 设置，也不自动确认授权。
+python3 -I qa/ui-tools/check_clicker_overlay.py \
+  --adb /path/to/android-sdk/platform-tools/adb \
+  --serial emulator-5580 --output build/qa/clicker-native-overlay-evidence
+```
+
+测试桥仅参与 Debug 编译，调用受 `android.permission.DUMP` 限制，且运行时只接受 `.lab` 包；普通 Debug 拒绝操作，Release 不含此桥。目标固定为无账号、无网络的原生计数页面，不接受任意目标参数。脚本拒绝非模拟器，不安装／卸载软件、不授予权限、不使用 Root 或 Shizuku。它通过真实 `adb input` 操作悬浮窗，计数页只向自身测试结果文件写入次数和 PID。
+
+检查已经在前台、没有新的窗口事件的目标仍能获得半隐藏入口；点击展开、手动开始并实际送达 3 次手势；关闭后连续 6 次新启动请求可恢复，不重启宿主／目标，不重复授权，也不自动点击。还检查长按底部关闭、左侧吸附、暂停闲置收起，以及宿主设置和系统无障碍页的真实窗口焦点。截图必须在页面获得焦点后采集，不能把 `startActivity` 返回当作页面已绘制。
+
+### 本轮验证范围
+
+- Debug／Release 纯 Java 检查分别通过：命名 `60`、启动与更新 `47`、连点策略 `611`、授权与启动／窗口获取状态 `81` 条断言。后者新增只读授权解析检查，不依赖是否已经绑定服务。日志：`build/qa/clicker-shared-regression-build.log`、`build/qa/clicker-consent-lab-build.log`。
+- 新关闭动画检查通过 `7` 条断言，采样到 `9` 个中间位置；共享面板回归通过 `143` 条断言，均有 `INSTRUMENTATION_CODE: -1`。后者覆盖明暗主题、系统栏、键盘、真实菜单及下滑关闭；最新截图已查看，位于 `build/qa/clicker-shared-sheet-evidence/`。
+- 桌面功能回归通过 `158` 条断言，`INSTRUMENTATION_CODE: -1`。命名、可选编号、快捷方式、自定义图标、系统实际选图与取消、主题及删除分身入口均通过；`uiOnly=true` 明确跳过原生分身启动。日志：`build/qa/clicker-desktop-final-test.log`。
+- 桌面回归此前分别在文件行点击、旧测试分身遮挡目标卡片及同名 Downloads 标题处失败。测试器现等待列表切换完成、刷新文件行，仅查找可点击目录，清理本检查命名的 Lab 虚拟用户，并避开启动器保留的旧快捷方式身份；不清空宿主数据或触碰正式版。仍然要求真实选图后的像素保存正确，没有放宽结果断言，旧失败日志均保留。
+- 最终实际服务检查通过 `52` 条断言：`PASS real ClickerOverlay: 52 assertions; host/target PIDs preserved; no repeated grant`。实际送达 3 次点击，连续 6 次关闭／恢复、长按底部关闭、左右靠边、暂停闲置收起、正确的服务名称及设置页面焦点均通过。日志：`build/qa/clicker-dock-verified-native-test.log`；六张最新截图已逐张查看，位于 `build/qa/clicker-dock-verified-native-evidence/`。初版 `43` 条通过的日志仍保留。
+- Instrumentation 后真实脚本的一次前置授权检测失败，未运行点击，不算通过；系统保存的授权实际仍在。这次失败促成授权与绑定检测分离。最终真实交互在模拟器系统会话重启后执行，保存的授权保留、服务已连接，没有重装或重复授权；交互检查过程中宿主／目标 PID 不变。
+- 最终普通 Debug 构建成功，APK 已通过签名校验，包名为 `com.kongye.sandbox.debug`，包含 `arm64-v8a` 和 `x86_64`。本机安装包：`build/qa/KongyeLocation-clicker-dock-verified-debug.apk`，同目录保留 `.sha256` 校验文件；不与正式版共用包名或数据。
+- 以上真实输入使用 Android 9 原生计数目标，不等于验证了全部虚拟应用、ARM 真机或不同厂商系统。虚拟身份限制未放宽，原生分身兼容性和引擎启动不在本轮验证范围内；用户手机未被操作。

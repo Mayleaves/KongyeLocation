@@ -31,6 +31,8 @@ import java.util.Set;
  */
 final class ClickerTargetIdentity {
     static final class Binding {
+        // Null only for native targets: authority is the actual focused application window,
+        // not a fabricated Activity class. The service binds its exact window ID in Session.
         final String activity;
         final int taskId;
         final int pid;
@@ -61,6 +63,7 @@ final class ClickerTargetIdentity {
 
     /** Called on the connection's single bounded metadata worker, not the UI thread. */
     static ClickerTargetIdentity resolve(Context context, String packageName, int userId) {
+        if (userId < ClickerController.USER_NATIVE) return null;
         try {
             PackageInfo info;
             if (userId >= 0) {
@@ -95,11 +98,29 @@ final class ClickerTargetIdentity {
     Binding verify(String windowPackage, String eventPackage, String eventClass) {
         if (eventClass == null || eventClass.isEmpty() || !acceptsPackage(windowPackage)
                 || !acceptsPackage(eventPackage)) return null;
-        String normalized = normalize(packageName, eventClass);
         if (userId == ClickerController.USER_NATIVE) {
             return packageName.equals(windowPackage) && packageName.equals(eventPackage)
-                    && activities.containsKey(normalized) ? new Binding(normalized, -1, -1) : null;
+                    && activities.containsKey(normalize(packageName, eventClass)) ? new Binding(null, -1, -1) : null;
         }
+        return verifyVirtual(windowPackage, eventPackage, eventClass);
+    }
+
+    /**
+     * Fresh foreground observation after an explicit launch, not a replayed accessibility event.
+     * The caller must have a unique focused/active TYPE_APPLICATION window, its root package,
+     * and no system dialog or foreign active/focused window. Native authority is window-only;
+     * virtual authority still requires every OS task/stub/process/user check below.
+     */
+    Binding verifyForeground(String windowPackage) {
+        if (!acceptsPackage(windowPackage)) return null;
+        if (userId == ClickerController.USER_NATIVE) {
+            return packageName.equals(windowPackage) ? new Binding(null, -1, -1) : null;
+        }
+        return verifyVirtual(windowPackage, null, null);
+    }
+
+    private Binding verifyVirtual(String windowPackage, String eventPackage, String eventClass) {
+        if (userId < 0 || !acceptsPackage(windowPackage)) return null;
         try {
             if (!VirtualCore.get().isStartup() || !VirtualCore.get().isMainProcess()) return null;
             ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
@@ -118,6 +139,7 @@ final class ClickerTargetIdentity {
             if (!opaqueStubs.contains(stub) || stubInfo.processName == null
                     || hostPackage.equals(stubInfo.processName)) return null;
             int taskId = Build.VERSION.SDK_INT >= 29 ? top.taskId : top.id;
+            if (taskId < 0) return null;
             AppTaskInfo virtualTask = VActivityManager.get().getTaskInfo(taskId);
             if (virtualTask == null || virtualTask.taskId != taskId || virtualTask.topActivity == null
                     || virtualTask.baseActivity == null
@@ -126,10 +148,14 @@ final class ClickerTargetIdentity {
             String virtualActivity = normalize(packageName, virtualTask.topActivity.getClassName());
             String virtualProcess = activities.get(virtualActivity);
             if (virtualProcess == null) return null;
-            boolean observedRealActivity = virtualActivity.equals(normalized);
-            boolean observedExactStub = hostPackage.equals(eventPackage)
-                    && (eventClass.equals(stub) || eventClass.equals(hostActivity.getClassName()));
-            if (!observedRealActivity && !observedExactStub) return null;
+            if (eventClass != null) {
+                boolean observedRealActivity = virtualActivity.equals(normalize(packageName, eventClass));
+                boolean observedExactStub = hostPackage.equals(eventPackage)
+                        && (eventClass.equals(stub) || eventClass.equals(hostActivity.getClassName()));
+                if (!observedRealActivity && !observedExactStub) return null;
+            }
+            // No-event acquisition omits only the event witness. It does not substitute a
+            // package/stub guess for the real OS task, virtual top activity or process checks.
             List<ActivityManager.RunningAppProcessInfo> processes = manager.getRunningAppProcesses();
             if (processes == null) return null;
             int pid = -1;

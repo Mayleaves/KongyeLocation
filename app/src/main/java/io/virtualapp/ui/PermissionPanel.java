@@ -139,6 +139,11 @@ public final class PermissionPanel {
         action.setPadding(UiKit.dp(host, 12), UiKit.dp(host, 10), UiKit.dp(host, 12), UiKit.dp(host, 10));
         action.setBackground(UiKit.squircle(UiKit.ROSE_SOFT, UiKit.dp(host, 10)));
         UiKit.bindPressScale(action, 0.97f, () -> {
+            if (kind == Kind.CLICKER) {
+                if (!ClickerController.openAccessibilitySettings(host)) Toast.makeText(host,
+                        "请在系统无障碍中选择「" + ClickerController.serviceLabel(host) + "」", Toast.LENGTH_LONG).show();
+                return;
+            }
             try { host.startActivity(settingsIntent(host, kind)); }
             catch (RuntimeException unavailable) {
                 try { host.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

@@ -36,6 +36,14 @@ public final class ClickerSettingsActivity extends Activity {
     private TextView moduleStatus;
     private TextView permissionStatus;
     private boolean bindingSwitch;
+    private final android.os.Handler statusHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable statusRefresh = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || isDestroyed()) return;
+            refreshStatus();
+            statusHandler.postDelayed(this, 500L);
+        }
+    };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -46,14 +54,18 @@ public final class ClickerSettingsActivity extends Activity {
         super.onResume();
         ClickerController.onHostUiResumed(this);
         buildSettings();
+        statusHandler.removeCallbacks(statusRefresh);
+        statusHandler.postDelayed(statusRefresh, 500L);
     }
 
     @Override protected void onPause() {
+        statusHandler.removeCallbacks(statusRefresh);
         dismissSheet();
         super.onPause();
     }
 
     @Override protected void onDestroy() {
+        statusHandler.removeCallbacksAndMessages(null);
         dismissSheet();
         super.onDestroy();
     }
@@ -109,18 +121,24 @@ public final class ClickerSettingsActivity extends Activity {
         moduleStatus = text("", 12.5f, UiKit.TEXT_2);
         moduleStatus.setPadding(dp(4), dp(6), dp(4), dp(4));
         enableCard.addView(moduleStatus);
-        hint(body, R.string.kongye_clicker_privacy);
-        hint(body, R.string.kongye_clicker_scope);
-
+        // Keep the permission entry in the first viewport, before longer usage explanations.
         LinearLayout permissionCard = card(body);
         permissionStatus = text("", 13f, UiKit.INK);
         permissionStatus.setPadding(dp(4), dp(4), dp(4), dp(8));
         permissionCard.addView(permissionStatus);
         action(permissionCard, R.string.kongye_clicker_open_accessibility,
-                () -> openSystemPage(ClickerController.accessibilitySettingsIntent(this)));
+                () -> { if (!ClickerController.openAccessibilitySettings(this)) toast(R.string.kongye_clicker_accessibility_unavailable); });
+        TextView help = text(getString(R.string.kongye_clicker_permission_help, ClickerController.serviceLabel(this)), 12f, UiKit.TEXT_2);
+        help.setPadding(dp(4), dp(10), dp(4), dp(4));
+        help.setLineSpacing(dp(3), 1f);
+        permissionCard.addView(help, new LinearLayout.LayoutParams(-1, -2));
+        hint(permissionCard, R.string.kongye_clicker_permission_once);
         hint(permissionCard, R.string.kongye_clicker_restricted_settings);
         action(permissionCard, R.string.kongye_clicker_app_info,
                 () -> openSystemPage(ClickerController.applicationDetailsIntent(this)));
+        hint(body, R.string.kongye_clicker_bubble_help);
+        hint(body, R.string.kongye_clicker_privacy);
+        hint(body, R.string.kongye_clicker_scope);
 
         LinearLayout controls = card(body);
         action(controls, R.string.kongye_clicker_restore, () -> {
@@ -179,6 +197,7 @@ public final class ClickerSettingsActivity extends Activity {
                 UiKit.bindPressScale(item, 0.98f, () -> manage(profile), null);
             }
         } catch (RuntimeException damaged) { hint(body, R.string.kongye_clicker_store_error); }
+        hint(body, R.string.kongye_clicker_no_shizuku);
         setContentView(root);
         refreshStatus();
     }
@@ -190,6 +209,7 @@ public final class ClickerSettingsActivity extends Activity {
                     : ClickerController.isServiceConnected(this) ? R.string.kongye_clicker_authorized_connected
                     : R.string.kongye_clicker_authorized_disconnected;
             permissionStatus.setText(status);
+            permissionStatus.setTextColor(ClickerController.isServiceEnabled(this) ? UiKit.TEXT_2 : UiKit.warningText());
         }
     }
 

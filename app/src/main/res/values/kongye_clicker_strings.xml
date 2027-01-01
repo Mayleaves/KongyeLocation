@@ -6,12 +6,12 @@
     <string name="kongye_clicker_enable">启用连点器</string>
     <string name="kongye_clicker_disabled">已关闭，未建立目标会话</string>
     <string name="kongye_clicker_permission_needed">请手动开启连点器无障碍服务</string>
-    <string name="kongye_clicker_disconnected">已授权，服务尚未连接；请在系统设置检查</string>
+    <string name="kongye_clicker_disconnected">已授权，正在等待系统连接；无需重复授权</string>
     <string name="kongye_clicker_wait_launch">等待从本应用打开目标，点击不会自动开始</string>
     <string name="kongye_clicker_wait_target">正在确认目标窗口，不会自动点击</string>
     <string name="kongye_clicker_metadata_busy">目标身份验证正忙，已暂停；不会重试或阻止应用打开</string>
     <string name="kongye_clicker_ready">已就绪，请点击开始</string>
-    <string name="kongye_clicker_hidden">悬浮控制已隐藏，可在设置中恢复</string>
+    <string name="kongye_clicker_hidden">本次悬浮控制已关闭，下次从空叶定位打开目标会恢复</string>
     <string name="kongye_clicker_paused">已暂停，需要手动开始或继续</string>
     <string name="kongye_clicker_unsafe">已暂停：目标窗口未能确认或被其他窗口遮挡</string>
     <string name="kongye_clicker_position_invalid">请拖动点位，避开面板、系统栏与其他窗口</string>
@@ -30,10 +30,10 @@
     <string name="kongye_clicker_close">关闭</string>
     <string name="kongye_clicker_drag_panel">连点器 · 拖动面板</string>
     <string name="kongye_clicker_drag_point">点击位置；暂停时可拖动，运行时不拦截点击</string>
-    <string name="kongye_clicker_open_accessibility">去无障碍设置</string>
+    <string name="kongye_clicker_open_accessibility">打开本应用无障碍设置</string>
     <string name="kongye_clicker_restore">恢复悬浮控制</string>
     <string name="kongye_clicker_restore_hint">已恢复显示偏好。返回已授权的目标或重新从本应用打开目标；不会在主页、设置或其他应用显示，也不会自动点击。</string>
-    <string name="kongye_clicker_close_hint">已结束本次目标会话并隐藏控制。模块仍可启用；须在设置中恢复，再主动打开目标，不会自动开始点击。</string>
+    <string name="kongye_clicker_close_hint">已关闭本次悬浮控制。重新从空叶定位打开目标即可恢复，不需要卸载或重启；点击仍需手动开始。</string>
     <string name="kongye_clicker_app_info">打开本应用信息</string>
     <string name="kongye_clicker_restricted_settings">如果侧载应用被系统禁止开启无障碍，请在本应用信息页按系统提供的入口允许“受限设置”，再返回无障碍设置。不同系统的入口可能不同。本模块不会代开权限，也不提供 ADB 或其他绕过方式。</string>
     <string name="kongye_clicker_authorized_connected">系统已授权 · 服务已连接</string>
@@ -71,4 +71,13 @@
     <string name="kongye_clicker_store_error">连点器配置读取或保存失败，请重试</string>
     <string name="kongye_clicker_settings_missing">无法打开配置页，请返回空叶定位设置 → 连点器</string>
     <string name="kongye_clicker_accessibility_unavailable">系统无障碍设置无法打开，请手动进入系统设置</string>
+    <string name="kongye_clicker_fold">收起</string>
+    <string name="kongye_clicker_bubble_description">连点器，展开控制；长按拖到底部关闭</string>
+    <string name="kongye_clicker_drag_description">连点器面板；长按拖动，拖到底部关闭</string>
+    <string name="kongye_clicker_drag_close">拖到这里关闭</string>
+    <string name="kongye_clicker_release_close">松手关闭</string>
+    <string name="kongye_clicker_permission_help">通常只需开启一次：在系统无障碍页找到「%1$s」，点击并开启。若系统未直达，请进入「已安装的应用」「下载的服务」或「更多服务」后选择此名称。已授权但连接中时不用重复开关。</string>
+    <string name="kongye_clicker_permission_once">授权是系统保存的，不应每次打开分身都重新申请。若系统自行关闭了服务，请检查本页状态和系统后台限制；不需要卸载软件。</string>
+    <string name="kongye_clicker_bubble_help">默认显示靠边的半隐藏悬浮球，点击展开。长按后可拖动，拖到底部关闭；重新从空叶定位打开目标即可恢复。暂停时面板闲置约 5 秒会自动收起，运行中不会自动收起。</string>
+    <string name="kongye_clicker_no_shizuku">无需安装 Shizuku。当前使用系统无障碍方案；Shizuku 仍需要单独安装、启动与授权，非 Root 设备重启后还需重新启动其服务，不等于永久免授权。</string>
 </resources>
