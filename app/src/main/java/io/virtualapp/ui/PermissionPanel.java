@@ -17,9 +17,11 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import io.virtualapp.clicker.ClickerController;
+
 /** Reads real system grants and opens settings for this host, never for another build or guest package. */
 public final class PermissionPanel {
-    public enum Kind { LOCATION, NOTIFICATIONS, MEDIA, CAMERA, MICROPHONE, NEARBY, OVERLAY, INSTALL, SHORTCUTS, BATTERY }
+    public enum Kind { LOCATION, NOTIFICATIONS, MEDIA, CAMERA, MICROPHONE, NEARBY, OVERLAY, INSTALL, SHORTCUTS, BATTERY, CLICKER }
     public enum Access { ALLOWED, DENIED, PARTIAL, UNKNOWN, NOT_REQUIRED }
     private final Activity host;
     private KSheet sheet;
@@ -47,6 +49,7 @@ public final class PermissionPanel {
                         : granted(host, Manifest.permission.NEARBY_WIFI_DEVICES) ? Access.ALLOWED : Access.DENIED;
             case OVERLAY: return Settings.canDrawOverlays(host) ? Access.ALLOWED : Access.DENIED;
             case INSTALL: return host.getPackageManager().canRequestPackageInstalls() ? Access.ALLOWED : Access.DENIED;
+            case CLICKER: return ClickerController.isServiceEnabled(host) ? Access.ALLOWED : Access.DENIED;
             case SHORTCUTS:
                 // Support is not the manufacturer's permission grant. No portable API exposes that grant.
                 return Access.UNKNOWN;
@@ -68,6 +71,7 @@ public final class PermissionPanel {
         if (kind == Kind.OVERLAY) return new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, packageUri);
         if (kind == Kind.INSTALL) return new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, packageUri);
         if (kind == Kind.BATTERY) return new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+        if (kind == Kind.CLICKER) return ClickerController.accessibilitySettingsIntent(host);
         return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri);
     }
 
@@ -100,6 +104,7 @@ public final class PermissionPanel {
         add(Kind.INSTALL, "安装更新包", "下载更新后调起系统安装器；安装仍需你确认。");
         add(Kind.SHORTCUTS, "桌面快捷方式", "到本应用的「权限」或「其他权限」中查找此项；部分系统没有单独开关。");
         add(Kind.BATTERY, "电池优化", "豁免优化可能减少后台限制，但不能防止低内存、崩溃或强行停止。");
+        add(Kind.CLICKER, "连点器无障碍", "仅在主动打开的目标中执行手动开始的点击；核对窗口身份，不记录页面文字。功能默认关闭，无需另开全局悬浮窗权限。");
     }
 
     private void add(Kind kind, String title, String purpose) {
@@ -116,7 +121,8 @@ public final class PermissionPanel {
         row.setOrientation(LinearLayout.VERTICAL);
         int padding = UiKit.dp(host, 14);
         row.setPadding(padding, padding, padding, padding);
-        row.setBackground(UiKit.squircleBorder(UiKit.CARD_GRAY, UiKit.LINE, 1f, UiKit.dp(host, 14)));
+        row.setBackground(UiKit.squircleBorder(UiKit.sheetRowSurface(!UiKit.isDark()),
+                UiKit.sheetRowOutline(!UiKit.isDark()), Math.max(1, UiKit.dp(host, 1)), UiKit.dp(host, 14)));
         LinearLayout header = new LinearLayout(host);
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView label = text(title, 15, UiKit.INK);

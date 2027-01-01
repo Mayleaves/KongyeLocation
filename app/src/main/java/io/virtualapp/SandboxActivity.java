@@ -50,6 +50,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import io.virtualapp.clicker.ClickerController;
+import io.virtualapp.home.BuiltInIconSheet;
 import io.virtualapp.home.AppIcons;
 import io.virtualapp.home.AppNames;
 import io.virtualapp.home.CloneNameStore;
@@ -145,6 +147,7 @@ public class SandboxActivity extends Activity {
     private LinearLayout permissionBanner;
     private LinearLayout desktopContainer;
     private LinearLayout emptyStateView;
+    private boolean desktopContentReady;
     private BrandSplashView activeSplashView;
     private DesktopEntry pendingLaunchEntry;
     private KSheet renameAppSheet;
@@ -365,6 +368,8 @@ public class SandboxActivity extends Activity {
         emptyStateView.setVisibility(View.GONE);
         body.addView(emptyStateView, new LinearLayout.LayoutParams(-1, 0, 1f));
 
+        // An empty first snapshot is a loading state, not an immediate empty result.
+        desktopContentReady = false;
         // 2-Column App Grid
         desktopContainer = new LinearLayout(this);
         desktopContainer.setId(R.id.sandbox_desktop_grid);
@@ -384,6 +389,7 @@ public class SandboxActivity extends Activity {
                     ? ("共 " + desktopEntries.size() + " 个应用 · " + virtualActive + " 个已修改定位")
                     : ("共 " + desktopEntries.size() + " 个应用 · 全部使用真实位置"));
             renderDesktopGrid(cachedGlobal);
+            desktopContentReady = true;
         }
 
         // 3. Floating Sunset Terracotta Action Capsule ("＋ 添加应用")
@@ -609,6 +615,8 @@ public class SandboxActivity extends Activity {
     protected void onResume() {
         super.onResume();
         homeResumed = true;
+        try { ClickerController.onHostUiResumed(this); }
+        catch (RuntimeException error) { android.util.Log.w("KongyeClicker", "Unable to pause host tools", error); }
         UiKit.syncTheme(this);
         if (UiKit.isDark() != createdDarkState) {
             // Returning from settings already carries the chosen theme; no Activity handoff is needed.
@@ -637,6 +645,7 @@ public class SandboxActivity extends Activity {
     @Override
     protected void onPause() {
         themeTransition.finish();
+        if (rootScreen != null) UiTransitions.end(rootScreen);
         homeResumed = false;
         mainHandler.removeCallbacks(shortcutConfirmationCheck);
         super.onPause();
@@ -713,6 +722,7 @@ public class SandboxActivity extends Activity {
         favHeaderText.setText(favCount > 0 ? ("收藏 " + favCount) : "收藏");
 
         if (!VirtualCore.get().isStartup()) {
+            beginDesktopResultTransition(true);
             brandSubtitleView.setText("引擎未就绪");
             emptyStateView.setVisibility(View.VISIBLE);
             desktopContainer.removeAllViews();
@@ -811,6 +821,7 @@ public class SandboxActivity extends Activity {
 
             mainHandler.post(() -> {
                 if (isFinishing() || isDestroyed() || seq != refreshSeq.get()) return;
+                beginDesktopResultTransition(loaded.isEmpty());
                 unreadCounts = counts;
                 desktopEntries.clear();
                 desktopEntries.addAll(loaded);
@@ -843,6 +854,16 @@ public class SandboxActivity extends Activity {
                 }
             }
         });
+    }
+
+    private void beginDesktopResultTransition(boolean empty) {
+        boolean visibilityChanged = emptyStateView.getVisibility() != (empty ? View.VISIBLE : View.GONE);
+        if ((!desktopContentReady || visibilityChanged) && homeResumed && activeSplashView == null
+                && !themeTransition.isRunning()) {
+            // Newly inserted rows fade in as the loading layout changes size; there is no extra wait.
+            UiTransitions.begin(rootScreen);
+        }
+        desktopContentReady = true;
     }
 
     private void renderDesktopGrid(AppLocationStore.LocationConfig globalCfg) {
@@ -1022,7 +1043,7 @@ public class SandboxActivity extends Activity {
                 ? ("当前虚拟位置：" + entry.locConfig.displayLabel(globalCfg))
                 : "当前使用手机真实位置";
 
-        KSheet sheet = new KSheet(this, fullName, sub);
+        KSheet sheet = new KSheet(this, fullName, sub, false, true);
 
         if (MeetingPermissions.WECOM.equals(entry.packageName)) {
             sheet.addOption(KIconView.Type.SHIELD, "相机与会议权限", "人脸识别、拍照、扫一扫、麦克风和悬浮窗", false,
@@ -1036,7 +1057,7 @@ public class SandboxActivity extends Activity {
 
         sheet.addOption(KIconView.Type.EDIT, "重命名", "只修改这个应用或分身的显示名称", false,
                 () -> showRenameAppSheet(entry));
-        sheet.addOption(KIconView.Type.EDIT, "自定义图标", "选择自己的图片，或恢复原应用图标", false,
+        sheet.addOption(KIconView.Type.EDIT, "自定义图标", "图片、内置图案、文字数字或纯色", false,
                 () -> showCustomIconSheet(entry));
         sheet.addOption(KIconView.Type.EXTERNAL_LINK, "添加到手机桌面", "创建直接打开这个分身的快捷方式", false,
                 () -> createDesktopShortcut(entry));
@@ -1185,10 +1206,29 @@ public class SandboxActivity extends Activity {
                 Toast.makeText(this, "无法打开图片选择器", Toast.LENGTH_SHORT).show();
             }
         });
+        sheet.addOption(KIconView.Type.SPARK, "内置图标编辑", "图案、纯色、文字数字与透明背景；仅保存后生效", false,
+                () -> customIconSheet = BuiltInIconSheet.show(this, entry.packageName, entry.userId,
+                        desktopExecutor, () -> completeBuiltInIconSave(entry)));
         sheet.addOption(KIconView.Type.REFRESH, "恢复原应用图标", "不改变名称、分身数据或定位设置", false,
                 () -> persistAppIcon(entry.packageName, entry.userId, entry.originalLabel, null));
         sheet.addPrimaryButton("关闭", null);
         sheet.show();
+    }
+
+    private void completeBuiltInIconSave(DesktopEntry entry) {
+        final Context host = getApplicationContext();
+        desktopExecutor.execute(() -> {
+            boolean updated;
+            try { updated = DesktopShortcuts.updateName(host, entry.packageName, entry.userId, entry.originalLabel); }
+            catch (RuntimeException unavailable) { updated = false; }
+            final boolean desktopUpdated = updated;
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                refreshDesktop();
+                Toast.makeText(this, desktopUpdated ? "图标已保存"
+                        : "图标已保存，桌面暂未更新，请重新添加快捷方式", Toast.LENGTH_SHORT).show();
+            });
+        });
     }
 
     private void persistAppIcon(String packageName, int userId, String originalLabel, Uri image) {

@@ -1,0 +1,210 @@
+package io.virtualapp.clicker;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+
+/** One atomic preferences document for the draft and all named profiles. No session data. */
+final class ClickerStore {
+    static final String PREFS = "kongye_clicker_v1";
+    static final int MAX_PROFILES = 32;
+    private static final String DOCUMENT = "profiles";
+    private final SharedPreferences preferences;
+
+    ClickerStore(Context context) { this(context, PREFS); }
+
+    /** Private test namespace keeps persistence checks out of the real module's data. */
+    ClickerStore(Context context, String preferencesName) {
+        preferences = context.getApplicationContext().getSharedPreferences(preferencesName, Context.MODE_PRIVATE);
+    }
+
+    boolean enabled() { return preferences.getBoolean("enabled", false); }
+    boolean hidden() { return preferences.getBoolean("hidden", false); }
+
+    void enabled(boolean enabled) {
+        SharedPreferences.Editor edit = preferences.edit().putBoolean("enabled", enabled);
+        if (enabled && !enabled()) edit.putBoolean("hidden", false);
+        requireSaved(edit.commit());
+    }
+
+    void hidden(boolean hidden) { requireSaved(preferences.edit().putBoolean("hidden", hidden).commit()); }
+
+    synchronized ClickerProfile current() { return read().current; }
+
+    synchronized List<ClickerProfile> profiles() {
+        return Collections.unmodifiableList(new ArrayList<>(read().profiles));
+    }
+
+    synchronized void current(ClickerProfile profile) {
+        if (profile == null) throw new IllegalArgumentException("Missing profile");
+        Data data = read();
+        data.current = profile;
+        if (!profile.id.isEmpty() && find(data, profile.id) == null) data.current = profile.identified("", "");
+        write(data);
+    }
+
+    synchronized ClickerProfile save(String name) {
+        Data data = read();
+        name = uniqueName(data, name, null);
+        if (data.profiles.size() >= MAX_PROFILES) throw new IllegalStateException("At most 32 profiles");
+        ClickerProfile saved = data.current.identified(UUID.randomUUID().toString(), name);
+        data.profiles.add(saved);
+        data.current = saved;
+        write(data);
+        return saved;
+    }
+
+    synchronized boolean load(String id) {
+        Data data = read();
+        ClickerProfile profile = find(data, id);
+        if (profile == null) return false;
+        data.current = profile;
+        write(data);
+        return true;
+    }
+
+    synchronized boolean rename(String id, String newName) {
+        Data data = read();
+        ClickerProfile old = find(data, id);
+        if (old == null) return false;
+        String name = uniqueName(data, newName, id);
+        data.profiles.set(data.profiles.indexOf(old), old.identified(id, name));
+        if (data.current.id.equals(id)) data.current = data.current.identified(id, name);
+        write(data);
+        return true;
+    }
+
+    synchronized boolean delete(String id) {
+        Data data = read();
+        ClickerProfile old = find(data, id);
+        if (old == null) return false;
+        data.profiles.remove(old);
+        if (data.current.id.equals(id)) data.current = data.current.identified("", "");
+        write(data);
+        return true;
+    }
+
+    int[] panel(int width, int height, int rotation) {
+        if (preferences.getInt("panel_width", 0) != width
+                || preferences.getInt("panel_height", 0) != height
+                || preferences.getInt("panel_rotation", -1) != rotation) return null;
+        return new int[]{preferences.getInt("panel_x", 0), preferences.getInt("panel_y", 0)};
+    }
+
+    void panel(int x, int y, int width, int height, int rotation) {
+        requireSaved(preferences.edit().putInt("panel_x", x).putInt("panel_y", y)
+                .putInt("panel_width", width).putInt("panel_height", height)
+                .putInt("panel_rotation", rotation).commit());
+    }
+
+    private Data read() {
+        String encoded = preferences.getString(DOCUMENT, null);
+        if (encoded == null) return new Data();
+        try {
+            if (encoded.length() > 131_072) throw new JSONException("Oversize profile document");
+            JSONObject root = new JSONObject(encoded);
+            if (integer(root, "version") != 1) throw new JSONException("Unknown profile version");
+            Data data = new Data();
+            data.current = decode(root.getJSONObject("current"));
+            JSONArray array = root.getJSONArray("saved");
+            if (array.length() > MAX_PROFILES) throw new JSONException("Too many profiles");
+            Set<String> ids = new HashSet<>();
+            Set<String> names = new HashSet<>();
+            for (int i = 0; i < array.length(); i++) {
+                ClickerProfile profile = decode(array.getJSONObject(i));
+                if (profile.id.isEmpty() || !ids.add(profile.id)
+                        || !names.add(profile.name.toLowerCase(Locale.ROOT))) throw new JSONException("Duplicate identity");
+                data.profiles.add(profile);
+            }
+            if (!data.current.id.isEmpty() && find(data, data.current.id) == null) {
+                throw new JSONException("Current profile does not exist");
+            }
+            return data;
+        } catch (JSONException | IllegalArgumentException invalid) {
+            // Do not silently overwrite damaged plans with defaults.
+            throw new IllegalStateException("Invalid clicker profile document", invalid);
+        }
+    }
+
+    private void write(Data data) {
+        try {
+            JSONArray saved = new JSONArray();
+            for (ClickerProfile profile : data.profiles) saved.put(encode(profile));
+            JSONObject root = new JSONObject().put("version", 1).put("current", encode(data.current)).put("saved", saved);
+            requireSaved(preferences.edit().putString(DOCUMENT, root.toString()).commit());
+        } catch (JSONException impossible) {
+            throw new IllegalStateException("Could not encode clicker profile", impossible);
+        }
+    }
+
+    private static ClickerProfile find(Data data, String id) {
+        if (id == null) return null;
+        for (ClickerProfile profile : data.profiles) if (profile.id.equals(id)) return profile;
+        return null;
+    }
+
+    private static String uniqueName(Data data, String requested, String exceptId) {
+        String name = ClickerProfile.validateName(requested);
+        for (ClickerProfile profile : data.profiles) {
+            if (!profile.id.equals(exceptId) && profile.name.equalsIgnoreCase(name)) {
+                throw new IllegalArgumentException("A profile already has this name");
+            }
+        }
+        return name;
+    }
+
+    private static JSONObject encode(ClickerProfile p) throws JSONException {
+        return new JSONObject().put("id", p.id).put("name", p.name).put("intervalMs", p.intervalMs)
+                .put("count", p.clickCount).put("radiusPx", p.offsetRadiusPx).put("x", p.x).put("y", p.y)
+                .put("width", p.screenWidth).put("height", p.screenHeight).put("rotation", p.rotation);
+    }
+
+    private static ClickerProfile decode(JSONObject object) throws JSONException {
+        Object id = object.get("id");
+        Object name = object.get("name");
+        if (!(id instanceof String) || !(name instanceof String)) throw new JSONException("Identity is not a string");
+        return new ClickerProfile((String) id, (String) name, integer(object, "intervalMs"),
+                integer(object, "count"), integer(object, "radiusPx"), decimal(object, "x"), decimal(object, "y"),
+                integer(object, "width"), integer(object, "height"), integer(object, "rotation"));
+    }
+
+    private static int integer(JSONObject object, String key) throws JSONException {
+        Object value = object.get(key);
+        if (!(value instanceof Number)) throw new JSONException("Not a number: " + key);
+        double number = ((Number) value).doubleValue();
+        if (Double.isNaN(number) || Double.isInfinite(number) || number != Math.rint(number)
+                || number < Integer.MIN_VALUE || number > Integer.MAX_VALUE) throw new JSONException("Not an integer: " + key);
+        return (int) number;
+    }
+
+    private static float decimal(JSONObject object, String key) throws JSONException {
+        Object value = object.get(key);
+        if (!(value instanceof Number)) throw new JSONException("Not a number: " + key);
+        double number = ((Number) value).doubleValue();
+        float result = (float) number;
+        if (Double.isNaN(number) || Double.isInfinite(number) || !ClickerProfile.finite(result)) {
+            throw new JSONException("Invalid coordinate");
+        }
+        return result;
+    }
+
+    private static void requireSaved(boolean saved) {
+        if (!saved) throw new IllegalStateException("Clicker preferences could not be saved");
+    }
+
+    private static final class Data {
+        ClickerProfile current = ClickerProfile.defaults();
+        final List<ClickerProfile> profiles = new ArrayList<>();
+    }
+}

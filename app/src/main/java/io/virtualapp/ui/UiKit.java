@@ -76,6 +76,44 @@ public final class UiKit {
         return sIsDark ? 0xFF3C232A : 0xFFFFEDEA;
     }
 
+    /** Control surfaces use explicit contrast rather than the platform's translucent switch tint. */
+    public static int switchTrack(boolean checked) {
+        return checked ? ROSE : (sIsDark ? 0xFF626B82 : 0xFF727B8D);
+    }
+
+    public static int switchOutline() {
+        return sIsDark ? 0xFFADB7CC : 0xFF50596C;
+    }
+
+    public static int appBarDivider() {
+        return sIsDark ? 0xFF545D73 : 0xFFBDC5D3;
+    }
+
+    public static int sheetSurface(boolean light, boolean translucent) {
+        int color = light ? 0xFFFFFFFF : 0xFF202534;
+        return translucent ? (color & 0x00FFFFFF) | 0xEB000000 : color;
+    }
+
+    public static int sheetOutline(boolean light) {
+        return light ? 0xFFBBC3D1 : 0xFF647089;
+    }
+
+    public static int sheetRowSurface(boolean light) {
+        return light ? 0xFFF1F3F8 : 0xFF323B4D;
+    }
+
+    public static int sheetRowOutline(boolean light) {
+        return light ? 0xFF8590A3 : 0xFF7D8AA5;
+    }
+
+    public static int sheetSecondaryText(boolean light) {
+        return light ? 0xFF505969 : 0xFFCBC8D2;
+    }
+
+    public static int sheetScrim(boolean light) {
+        return light ? 0x2412151E : 0x3306070C;
+    }
+
     public static boolean isDark() {
         return sIsDark;
     }

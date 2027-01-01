@@ -1,0 +1,317 @@
+package io.virtualapp.clicker;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+
+/** Standalone JVM checks, requiring only the four pure-Java module files and no device input. */
+public final class ClickerPolicyCheck {
+    private static int assertions;
+
+    public static void main(String[] args) {
+        profiles();
+        positions();
+        sessions();
+        completionDriven();
+        finiteAndResume();
+        cancellationAndTimeout();
+        staleCallbacks();
+        failuresDoNotRetry();
+        System.out.println("ClickerPolicyCheck: " + assertions + " assertions passed");
+    }
+
+    private static void profiles() {
+        ClickerProfile defaults = ClickerProfile.defaults();
+        equal(100, defaults.intervalMs);
+        equal(0, defaults.clickCount);
+        equal(0, defaults.offsetRadiusPx);
+        check(!defaults.hasPosition(), "A fresh draft already contains a point");
+        ClickerProfile minimum = defaults.withParameters(1, 0, 0);
+        equal(1, minimum.intervalMs);
+        check(minimum.equals(defaults.withParameters(1, 0, 0)), "Configuration equality failed");
+        rejected(() -> defaults.withParameters(0, 0, 0));
+        rejected(() -> defaults.withParameters(-1, 0, 0));
+        rejected(() -> defaults.withParameters(86_400_001, 0, 0));
+        rejected(() -> defaults.withParameters(1, -1, 0));
+        rejected(() -> defaults.withParameters(1, 0, -1));
+        rejected(() -> defaults.withParameters(1, 0, 10_001));
+        equal(Integer.MAX_VALUE, defaults.withParameters(86_400_000, Integer.MAX_VALUE, 10_000).clickCount);
+        ClickerProfile point = minimum.withPosition(200.25f, 600.5f, 1080, 2400, 0);
+        check(point.fitsDisplay(1080, 2400, 0), "Saved physical point did not match its display");
+        check(!point.fitsDisplay(2400, 1080, 1), "Rotation silently reused old coordinates");
+        check(!point.fitsDisplay(1080, 2400, 2), "180 degree rotation silently reused a point");
+        check(!point.fitsDisplay(1440, 3200, 0), "A resolution change silently reused a point");
+        rejected(() -> minimum.withPosition(Float.NaN, 100, 1080, 2400, 0));
+        rejected(() -> minimum.withPosition(Float.POSITIVE_INFINITY, 100, 1080, 2400, 0));
+        rejected(() -> minimum.withPosition(1080, 100, 1080, 2400, 0));
+        rejected(() -> minimum.withPosition(-1, 100, 1080, 2400, 0));
+        rejected(() -> minimum.withPosition(100, 100, 1080, 2400, 4));
+        equal("计划甲", ClickerProfile.validateName(" 计划甲 "));
+        rejected(() -> ClickerProfile.validateName(" "));
+        rejected(() -> ClickerProfile.validateName("bad\nname"));
+        rejected(() -> point.identified("id", " padded "));
+    }
+
+    private static void positions() {
+        ClickerGeometry.Bounds safe = new ClickerGeometry.Bounds(0, 60, 1080, 2300);
+        ClickerGeometry.Bounds controls = new ClickerGeometry.Bounds(20, 80, 240, 700);
+        List<ClickerGeometry.Bounds> blocked = Collections.singletonList(controls);
+        check(ClickerGeometry.allows(500, 1000, 0, safe, blocked), "A safe exact point was rejected");
+        check(!ClickerGeometry.allows(100, 100, 0, safe, blocked), "A point inside controls was allowed");
+        check(!ClickerGeometry.allows(240, 500, 0, safe, blocked), "A point on a controls edge was allowed");
+        check(!ClickerGeometry.allows(250, 500, 20, safe, blocked), "An offset disk touching controls was allowed");
+        check(!ClickerGeometry.allows(500, 40, 0, safe, blocked), "A status bar point was allowed");
+        check(!ClickerGeometry.allows(500, 2320, 0, safe, blocked), "A navigation bar point was allowed");
+        check(!ClickerGeometry.allows(1070, 1000, 20, safe, blocked), "An offset disk crossed the screen edge");
+        check(!ClickerGeometry.allows(Float.NaN, 1000, 0, safe, blocked), "NaN coordinates were allowed");
+        check(!ClickerGeometry.allows(500, 1000, 0, new ClickerGeometry.Bounds(0, 0, 0, 0), blocked), "Empty window was allowed");
+        List<ClickerGeometry.Bounds> system = Arrays.asList(controls, new ClickerGeometry.Bounds(400, 900, 600, 1100));
+        check(!ClickerGeometry.allows(500, 1000, 0, safe, system), "Another window's region was allowed");
+        float[] exact = ClickerGeometry.sample(500.25f, 1000.5f, 0, new Random(4));
+        equal(500.25f, exact[0]);
+        equal(1000.5f, exact[1]);
+        Random random = new Random(37);
+        for (int i = 0; i < 200; i++) {
+            float[] point = ClickerGeometry.sample(500, 1000, 80, random);
+            double dx = point[0] - 500;
+            double dy = point[1] - 1000;
+            check(dx * dx + dy * dy <= 80 * 80 + 0.01, "A sampled offset exceeded its radius");
+            check(ClickerGeometry.allows(point[0], point[1], 0, safe, blocked), "A sample escaped the verified disk");
+        }
+    }
+
+    private static void sessions() {
+        ClickerSession clone = new ClickerSession("host.debug", "target.app", 3, 100);
+        check(!clone.authorized(), "A new launch automatically authorized a window");
+        check(clone.acceptsPackage("host.debug"), "Host metadata could not be examined");
+        check(!clone.acceptsPackage("other.app"), "A foreign package was allowed");
+        check(!clone.authorize(4, "host.debug", "Stub", 80, 1000, 101, false), "An unverified host stub granted authority");
+        check(!clone.authorize(4, "host.debug", "TargetActivity", 80, -1, 101, true), "A clone without process identity was allowed");
+        check(!clone.authorize(4, "host.debug", "TargetActivity", 80, 1000, 99, true), "A prelaunch event granted authority");
+        check(clone.authorize(4, "host.debug", "TargetActivity", 80, 1000, 101, true), "Verified target did not authorize");
+        check(clone.matches(4, "host.debug", "TargetActivity", 80, 1000), "A locked window did not match");
+        check(!clone.matches(5, "host.debug", "TargetActivity", 80, 1000), "Window replacement retained authority");
+        check(!clone.matches(4, "host.debug", "SettingsActivity", 80, 1000), "Host Settings retained authority");
+        check(!clone.matches(4, "host.debug", "TargetActivity", 81, 1000), "Another task retained authority");
+        check(!clone.matches(4, "host.debug", "TargetActivity", 80, 1001), "A process restart retained authority");
+        clone.invalidate();
+        check(!clone.authorized(), "Leaving the target did not invalidate its window");
+        check(!clone.matches(4, "host.debug", "TargetActivity", 80, 1000), "Invalidated authority could still dispatch");
+        ClickerSession nativeApp = new ClickerSession("host.debug", "target.app", -1, 100);
+        check(!nativeApp.acceptsPackage("host.debug"), "A native target authorized the host home");
+        check(nativeApp.authorize(7, "target.app", "TargetActivity", -1, -1, 100, true), "Verified native target was rejected");
+        rejected(() -> new ClickerSession("host.debug", "host.debug", 0, 100));
+        rejected(() -> new ClickerSession("host.debug", "target.app", -2, 100));
+        check(!new ClickerSession("host.debug", "target.app", 3, 100).authorized(), "A process-new session resumed authority");
+    }
+
+    private static void completionDriven() {
+        Fixture f = new Fixture();
+        check(f.scheduler.start(1, 0, true), "The 1ms configuration was rejected");
+        f.timer.advance(ClickerScheduler.START_SETTLE_MS - 1);
+        equal(0, f.dispatcher.sent);
+        f.timer.advance(1);
+        equal(1, f.dispatcher.sent);
+        f.timer.advance(700);
+        equal(1, f.dispatcher.sent);
+        check(f.scheduler.hasInFlight(), "The current gesture lost its lock");
+        f.dispatcher.complete();
+        equal(1L, f.scheduler.completedCount());
+        equal(1, f.dispatcher.sent);
+        f.timer.advance(1);
+        equal(2, f.dispatcher.sent);
+        for (int i = 0; i < 20; i++) {
+            f.dispatcher.complete();
+            f.timer.advance(1);
+        }
+        check(f.scheduler.isRunning(), "Zero limit did not remain unlimited");
+        f.scheduler.pause(ClickerScheduler.Reason.USER);
+        equal(0, f.timer.tasks.size());
+        check(!f.scheduler.start(1, 0, false), "Start overlapped the previous in-flight gesture");
+        f.dispatcher.complete();
+        f.timer.advance(10000);
+        equal(22, f.dispatcher.sent);
+    }
+
+    private static void finiteAndResume() {
+        Fixture f = new Fixture();
+        f.scheduler.start(5, 3, true);
+        f.timer.advance(ClickerScheduler.START_SETTLE_MS);
+        f.dispatcher.complete();
+        f.scheduler.pause(ClickerScheduler.Reason.USER);
+        equal(0, f.timer.tasks.size());
+        check(f.scheduler.start(5, 3, false), "Explicit resume was rejected");
+        f.timer.advance(ClickerScheduler.START_SETTLE_MS);
+        f.dispatcher.complete();
+        equal(2L, f.scheduler.completedCount());
+        f.timer.advance(5);
+        f.dispatcher.complete();
+        equal(3L, f.scheduler.completedCount());
+        equal(ClickerScheduler.Reason.COMPLETE, f.scheduler.reason());
+        equal(0, f.timer.tasks.size());
+        f.timer.advance(100000);
+        equal(3, f.dispatcher.sent);
+        check(!f.scheduler.start(5, 3, false), "A completed finite run resumed past its limit");
+        check(f.scheduler.start(5, 3, true), "A new explicit run after completion was rejected");
+        equal(0L, f.scheduler.completedCount());
+        f.scheduler.reset();
+        equal(0, f.timer.tasks.size());
+    }
+
+    private static void cancellationAndTimeout() {
+        Fixture cancelled = new Fixture();
+        cancelled.scheduler.start(1, 0, true);
+        cancelled.timer.advance(ClickerScheduler.START_SETTLE_MS);
+        cancelled.dispatcher.cancel();
+        equal(ClickerScheduler.Reason.CANCELLED, cancelled.scheduler.reason());
+        equal(0L, cancelled.scheduler.completedCount());
+        equal(0, cancelled.timer.tasks.size());
+        cancelled.timer.advance(10000);
+        equal(1, cancelled.dispatcher.sent);
+
+        Fixture timedOut = new Fixture();
+        timedOut.scheduler.start(1, 0, true);
+        timedOut.timer.advance(ClickerScheduler.START_SETTLE_MS + ClickerScheduler.RESULT_TIMEOUT_MS);
+        equal(ClickerScheduler.Reason.TIMEOUT, timedOut.scheduler.reason());
+        check(timedOut.scheduler.hasInFlight(), "A timeout released an unconfirmed gesture");
+        check(!timedOut.scheduler.start(1, 0, false), "Timeout caused an overlapping retry");
+        equal(0, timedOut.timer.tasks.size());
+        timedOut.dispatcher.complete();
+        check(!timedOut.scheduler.hasInFlight(), "A late result did not release the old lock");
+        check(!timedOut.scheduler.isRunning(), "A late result automatically resumed a timed-out run");
+        equal(0, timedOut.timer.tasks.size());
+    }
+
+    private static void staleCallbacks() {
+        Fixture f = new Fixture();
+        f.scheduler.start(1, 0, true);
+        Runnable oldTick = f.timer.tasks.get(0).runnable;
+        f.scheduler.pause(ClickerScheduler.Reason.UNSAFE);
+        f.scheduler.start(1, 0, true);
+        oldTick.run();
+        f.scheduler.pause(ClickerScheduler.Reason.UNSAFE);
+        equal(0, f.timer.tasks.size());
+        equal(0, f.dispatcher.sent);
+        f.scheduler.start(1, 0, true);
+        f.timer.advance(ClickerScheduler.START_SETTLE_MS);
+        Runnable oldTimeout = f.timer.tasks.get(0).runnable;
+        ClickerScheduler.Result oldResult = f.dispatcher.current;
+        f.scheduler.pause(ClickerScheduler.Reason.USER);
+        f.dispatcher.complete();
+        f.scheduler.start(1, 0, true);
+        f.timer.advance(ClickerScheduler.START_SETTLE_MS);
+        oldResult.completed();
+        oldTimeout.run();
+        check(f.scheduler.isRunning(), "An old callback paused a new run");
+        equal(0L, f.scheduler.completedCount());
+        f.scheduler.pause(ClickerScheduler.Reason.USER);
+        equal(0, f.timer.tasks.size());
+        f.scheduler.reset();
+        f.dispatcher.complete();
+        equal(0L, f.scheduler.completedCount());
+        check(!f.scheduler.isRunning(), "An old callback resumed a reset configuration");
+    }
+
+    private static void failuresDoNotRetry() {
+        Fixture rejected = new Fixture();
+        rejected.dispatcher.reject = true;
+        rejected.scheduler.start(1, 0, true);
+        rejected.timer.advance(100000);
+        equal(1, rejected.dispatcher.sent);
+        equal(ClickerScheduler.Reason.REJECTED, rejected.scheduler.reason());
+        equal(0, rejected.timer.tasks.size());
+        check(!rejected.scheduler.hasInFlight(), "A false dispatch return retained a nonexistent gesture");
+        Fixture uncertain = new Fixture();
+        uncertain.dispatcher.throwOnSend = true;
+        uncertain.scheduler.start(1, 0, true);
+        uncertain.timer.advance(100000);
+        equal(1, uncertain.dispatcher.sent);
+        check(uncertain.scheduler.hasInFlight(), "A throwing submission was treated as certainly absent");
+        check(!uncertain.scheduler.start(1, 0, true), "A throwing dispatch led to an overlapping retry");
+        uncertain.scheduler.release();
+        equal(0, uncertain.timer.tasks.size());
+        check(!uncertain.scheduler.hasInFlight(), "Service release retained local queued state");
+    }
+
+    private static final class Fixture {
+        final FakeTimer timer = new FakeTimer();
+        final FakeDispatcher dispatcher = new FakeDispatcher();
+        final ClickerScheduler scheduler = new ClickerScheduler(timer, dispatcher, () -> { });
+    }
+
+    private static final class FakeDispatcher implements ClickerScheduler.Dispatcher {
+        int sent;
+        boolean reject;
+        boolean throwOnSend;
+        ClickerScheduler.Result current;
+
+        @Override public boolean dispatch(ClickerScheduler.Result result) {
+            check(current == null, "Gestures overlapped");
+            sent++;
+            if (throwOnSend) throw new IllegalStateException("Uncertain binder submission");
+            if (reject) return false;
+            current = result;
+            return true;
+        }
+
+        void complete() {
+            ClickerScheduler.Result result = current;
+            check(result != null, "No current gesture");
+            current = null;
+            result.completed();
+        }
+
+        void cancel() {
+            ClickerScheduler.Result result = current;
+            current = null;
+            result.cancelled();
+        }
+    }
+
+    private static final class FakeTimer implements ClickerScheduler.Timer {
+        long now;
+        final List<Task> tasks = new ArrayList<>();
+
+        @Override public void postDelayed(Runnable runnable, long delay) { tasks.add(new Task(now + delay, runnable)); }
+        @Override public void remove(Runnable runnable) { tasks.removeIf(task -> task.runnable == runnable); }
+
+        void advance(long milliseconds) {
+            long end = now + milliseconds;
+            int executed = 0;
+            while (true) {
+                Task next = null;
+                for (Task task : tasks) if (task.due <= end && (next == null || task.due < next.due)) next = task;
+                if (next == null) break;
+                check(++executed < 1000, "A busy loop appeared in the scheduler");
+                tasks.remove(next);
+                now = next.due;
+                next.runnable.run();
+            }
+            now = end;
+        }
+    }
+
+    private static final class Task {
+        final long due;
+        final Runnable runnable;
+        Task(long due, Runnable runnable) { this.due = due; this.runnable = runnable; }
+    }
+
+    private static void equal(Object expected, Object actual) {
+        check(expected.equals(actual), "Expected " + expected + ", got " + actual);
+    }
+
+    private static void rejected(Runnable operation) {
+        try {
+            operation.run();
+            throw new AssertionError("Invalid input was accepted");
+        } catch (IllegalArgumentException expected) { assertions++; }
+    }
+
+    private static void check(boolean condition, String message) {
+        assertions++;
+        if (!condition) throw new AssertionError(message);
+    }
+}

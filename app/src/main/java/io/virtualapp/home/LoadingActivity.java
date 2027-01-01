@@ -30,6 +30,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 import io.virtualapp.R;
+import io.virtualapp.clicker.ClickerController;
 import io.virtualapp.abs.ui.VActivity;
 import io.virtualapp.abs.ui.VUiKit;
 import io.virtualapp.home.models.PackageAppData;
@@ -59,6 +60,8 @@ public class LoadingActivity extends VActivity {
     private final Runnable openTimeout = this::onOpenTimeout;
     private long waitRemainingMs = -1;
     private long waitDeadline;
+    private volatile long clickerLaunchToken;
+    private volatile boolean dispatchAccepted;
 
     public static boolean launch(Context context, String packageName, int userId) {
         // Older callers expect an immediate false for a missing launcher.
@@ -214,19 +217,33 @@ public class LoadingActivity extends VActivity {
             }
             long dispatchStart = SystemClock.elapsedRealtime();
             try {
+                try {
+                    // This private host launch path authorizes controls, never automatic playback.
+                    clickerLaunchToken = ClickerController.beginLaunch(getApplicationContext(), packageName, userToLaunch);
+                } catch (RuntimeException toolError) {
+                    // An optional tool must not prevent the existing guest launch.
+                    Log.w(TAG, "Clicker unavailable for this launch", toolError);
+                }
+                if (isFinishing() || isDestroyed()) {
+                    cancelClickerLaunch();
+                    return;
+                }
                 int result = VActivityManager.get().startActivity(intentToLaunch, userToLaunch);
                 Log.i(TAG, "Launch dispatched pkg=" + packageName + " user=" + userToLaunch
                         + " elapsedMs=" + (SystemClock.elapsedRealtime() - start)
                         + " dispatchMs=" + (SystemClock.elapsedRealtime() - dispatchStart) + " result=" + result);
                 if (result < 0) {
+                    cancelClickerLaunch();
                     runOnUiThread(this::launchFailed);
                 } else {
+                    dispatchAccepted = true;
                     runOnUiThread(() -> {
                         waitRemainingMs = OPEN_TIMEOUT_MS;
                         resumeOpenTimeout();
                     });
                 }
             } catch (RuntimeException error) {
+                cancelClickerLaunch();
                 Log.e(TAG, "Start activity failed", error);
                 runOnUiThread(this::launchFailed);
             }
@@ -243,12 +260,21 @@ public class LoadingActivity extends VActivity {
 
     private void onOpenTimeout() {
         if (!resumed || isFinishing() || isDestroyed()) return;
+        cancelClickerLaunch();
         Log.w(TAG, "Guest open timeout pkg=" + packageName + " user=" + userToLaunch);
         Toast.makeText(getApplicationContext(), "打开「" + appName + "」超时，请重试", Toast.LENGTH_SHORT).show();
         finish();
     }
 
+    private void cancelClickerLaunch() {
+        long token = clickerLaunchToken;
+        clickerLaunchToken = 0;
+        try { ClickerController.cancelLaunch(getApplicationContext(), token); }
+        catch (RuntimeException error) { Log.w(TAG, "Unable to cancel optional clicker controls", error); }
+    }
+
     private void launchFailed() {
+        cancelClickerLaunch();
         if (isFinishing() || isDestroyed()) return;
         Toast.makeText(getApplicationContext(), getString(R.string.start_app_failed, appName), Toast.LENGTH_SHORT).show();
         finish();
@@ -297,7 +323,11 @@ public class LoadingActivity extends VActivity {
         public void onAppOpened(String packageName, int userId) throws RemoteException {
             Log.i(TAG, "Guest opened pkg=" + packageName + " user=" + userId
                     + " elapsedMs=" + (SystemClock.elapsedRealtime() - start));
-            runOnUiThread(LoadingActivity.this::finish);
+            runOnUiThread(() -> {
+                dispatchAccepted = true;
+                clickerLaunchToken = 0; // The service keeps its verified session; do not reset it here.
+                finish();
+            });
         }
 
         @Override
@@ -333,8 +363,14 @@ public class LoadingActivity extends VActivity {
         super.onPause();
     }
 
+    @Override public void onBackPressed() {
+        cancelClickerLaunch();
+        super.onBackPressed();
+    }
+
     @Override
     protected void onDestroy() {
+        if (!dispatchAccepted) cancelClickerLaunch();
         main.removeCallbacks(openTimeout);
         pendingAction = null;
         super.onDestroy();

@@ -3,7 +3,7 @@ package io.virtualapp.settings;
 import android.Manifest;
 import android.app.Activity;
 import android.app.Dialog;
-import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
@@ -27,7 +27,6 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -38,6 +37,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import io.virtualapp.BuildConfig;
+import io.virtualapp.clicker.ClickerController;
+import io.virtualapp.ui.KSwitch;
 import io.virtualapp.backup.BackupManager;
 import io.virtualapp.location.AppLocationStore;
 import io.virtualapp.location.LocationPickerActivity;
@@ -80,6 +81,7 @@ public final class KongyeSettingsActivity extends Activity {
     private TextView batteryValueView;
     private TextView updateValueView;
     private TextView mediaPermissionValueView;
+    private TextView clickerValueView;
     private Dialog updateDialog;
     private boolean checkingUpdates;
     private String updateStatus;
@@ -115,10 +117,19 @@ public final class KongyeSettingsActivity extends Activity {
             });
         }
 
-        // 1. Minimalist Top Navigation Bar
+        // The pinned bar has its own opaque surface and a boundary above the scroll region.
+        FrameLayout appBar = new FrameLayout(this);
+        appBar.setTag("settings-app-bar");
+        appBar.setBackgroundColor(UiKit.BG);
+        UiKit.applySoftShadow(appBar, 0f, dp(1));
+        root.addView(appBar, new LinearLayout.LayoutParams(-1, dp(54)));
         FrameLayout navBar = new FrameLayout(this);
         navBar.setPadding(dp(20), dp(10), dp(20), dp(8));
-        root.addView(navBar, new LinearLayout.LayoutParams(-1, dp(54)));
+        appBar.addView(navBar, new FrameLayout.LayoutParams(-1, -1));
+        View barBoundary = new View(this);
+        barBoundary.setBackgroundColor(UiKit.appBarDivider());
+        barBoundary.setAlpha(0.55f);
+        appBar.addView(barBoundary, new FrameLayout.LayoutParams(-1, Math.max(1, dp(1)), Gravity.BOTTOM));
 
         FrameLayout backBtn = new FrameLayout(this);
         backBtn.setContentDescription("返回");
@@ -136,11 +147,26 @@ public final class KongyeSettingsActivity extends Activity {
         navTitle.setTextColor(UiKit.INK);
         navBar.addView(navTitle, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
-        // 2. Scrollable Minimalist Grouped Settings
+        // The fade lives above scrolling content, without moving the bar or intercepting input.
+        FrameLayout scrollRegion = new FrameLayout(this);
+        root.addView(scrollRegion, new LinearLayout.LayoutParams(-1, 0, 1f));
         ScrollView scroll = new ScrollView(this);
         settingsScroll = scroll;
         scroll.setVerticalScrollBarEnabled(false);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        scrollRegion.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        View scrollEdge = new View(this);
+        scrollEdge.setTag("settings-scroll-edge");
+        scrollEdge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        scrollEdge.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{UiKit.BG, UiKit.BG & 0x00FFFFFF}));
+        scrollEdge.setAlpha(0f);
+        scrollRegion.addView(scrollEdge, new FrameLayout.LayoutParams(-1, dp(18), Gravity.TOP));
+        scroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
+            float strength = Math.min(1f, Math.max(0, y) / (float) Math.max(1, dp(18)));
+            appBar.setElevation(dp(1) + dp(5) * strength);
+            barBoundary.setAlpha(0.55f + 0.45f * strength);
+            scrollEdge.setAlpha(strength);
+        });
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -160,19 +186,13 @@ public final class KongyeSettingsActivity extends Activity {
         thLp.leftMargin = dp(6);
         body.addView(themeHint, thLp);
         LinearLayout startupGroup = createGroupContainer(dark);
-        Switch splashSwitch = new Switch(this);
+        KSwitch splashSwitch = new KSwitch(this);
         splashSwitch.setText("开屏动画");
         splashSwitch.setTextSize(15f);
         splashSwitch.setTextColor(UiKit.INK);
         splashSwitch.setContentDescription("开屏动画开关，关闭后直接进入首页");
         splashSwitch.setPadding(dp(16), dp(14), dp(16), dp(14));
         splashSwitch.setChecked(UiKit.isSplashEnabled(this));
-        splashSwitch.setThumbTintList(new ColorStateList(
-                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
-                new int[]{UiKit.ROSE, UiKit.TEXT_3}));
-        splashSwitch.setTrackTintList(new ColorStateList(
-                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
-                new int[]{UiKit.ROSE_SOFT, UiKit.LINE}));
         splashSwitch.setOnCheckedChangeListener((button, enabled) -> UiKit.setSplashEnabled(this, enabled));
         startupGroup.addView(splashSwitch, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams startupLp = new LinearLayout.LayoutParams(-1, -2);
@@ -208,6 +228,8 @@ public final class KongyeSettingsActivity extends Activity {
         LinearLayout runtimeGroup = createGroupContainer(dark);
         addGroupRow(runtimeGroup, KIconView.Type.SHIELD, "权限检测与设置", "状态 / 用途 / 去开启", true,
                 permissionPanel::show);
+        clickerValueView = addGroupRow(runtimeGroup, KIconView.Type.TARGET, "连点器", "默认关闭", true,
+                () -> startActivity(ClickerController.settingsIntent(this)));
         mediaPermissionValueView = addGroupRow(runtimeGroup, KIconView.Type.FOLDER, "照片和视频",
                 "检查中", true, this::showMediaPermissions);
         notifyValueView = addGroupRow(runtimeGroup, KIconView.Type.BELL, "消息通知与红点",
@@ -431,6 +453,8 @@ public final class KongyeSettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        try { ClickerController.onHostUiResumed(this); }
+        catch (RuntimeException error) { android.util.Log.w("KongyeClicker", "Unable to pause host tools", error); }
         UiKit.syncTheme(this);
         if (renderedDark != UiKit.isDark()) buildSettings();
         refreshValues();
@@ -442,7 +466,10 @@ public final class KongyeSettingsActivity extends Activity {
         super.onWindowFocusChanged(hasFocus);
         // Some system confirmation dialogs only return window focus.
         if (hasFocus && batteryValueView != null) refreshBatteryStatus();
-        if (hasFocus) permissionPanel.refresh();
+        if (hasFocus) {
+            permissionPanel.refresh();
+            refreshClickerStatus();
+        }
     }
 
     @Override
@@ -493,6 +520,20 @@ public final class KongyeSettingsActivity extends Activity {
 
         refreshBatteryStatus();
         refreshUpdateCard();
+        refreshClickerStatus();
+    }
+
+    private void refreshClickerStatus() {
+        if (clickerValueView == null) return;
+        try {
+            clickerValueView.setText(ClickerController.statusText(this));
+            clickerValueView.setTextColor(ClickerController.isEnabled(this)
+                    && !ClickerController.isServiceEnabled(this) ? UiKit.warningText() : UiKit.TEXT_2);
+        } catch (RuntimeException unavailable) {
+            clickerValueView.setText("暂不可用");
+            clickerValueView.setTextColor(UiKit.warningText());
+        }
+        clickerValueView.setVisibility(View.VISIBLE);
     }
 
     private void checkForUpdates() {

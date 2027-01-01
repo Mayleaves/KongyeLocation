@@ -315,7 +315,10 @@ public final class StartupUpdateFeatureCheck extends Instrumentation {
                 == io.virtualapp.ui.PermissionPanel.Access.UNKNOWN, "Launcher support was confused with OEM permission grant");
         for (io.virtualapp.ui.PermissionPanel.Kind kind : io.virtualapp.ui.PermissionPanel.Kind.values()) {
             Intent route = io.virtualapp.ui.PermissionPanel.settingsIntent(host, kind);
-            if (kind != io.virtualapp.ui.PermissionPanel.Kind.BATTERY && kind != io.virtualapp.ui.PermissionPanel.Kind.NOTIFICATIONS) {
+            if (kind == io.virtualapp.ui.PermissionPanel.Kind.CLICKER) {
+                check(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS.equals(route.getAction()),
+                        "Clicker permission route did not use the user's accessibility settings");
+            } else if (kind != io.virtualapp.ui.PermissionPanel.Kind.BATTERY && kind != io.virtualapp.ui.PermissionPanel.Kind.NOTIFICATIONS) {
                 check(("package:" + host.getPackageName()).equals(route.getDataString()), "Permission route targeted another app");
             }
         }

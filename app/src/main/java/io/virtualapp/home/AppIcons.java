@@ -13,6 +13,7 @@ import android.graphics.drawable.Drawable;
 import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
+import android.util.Log;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -20,10 +21,13 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.function.BooleanSupplier;
 
 /** Host-private, per-package/per-user icons. Picking a picture needs no broad storage permission. */
 public final class AppIcons {
@@ -72,23 +76,119 @@ public final class AppIcons {
     static void saveFromStream(Context host, String packageName, int userId, InputStream input) throws IOException {
         Bitmap bitmap = decode(readBounded(input, MAX_INPUT_BYTES));
         try {
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) throw new IOException("无法保存图标");
-            if (output.size() > MAX_ICON_BYTES) throw new IOException("图标文件过大");
-            Path file = path(host, packageName, userId);
-            Files.createDirectories(file.getParent());
-            Path temporary = Files.createTempFile(file.getParent(), "icon-", ".tmp");
-            try {
-                try (FileOutputStream stream = new FileOutputStream(temporary.toFile())) {
-                    output.writeTo(stream);
-                    stream.getFD().sync();
-                }
-                Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } finally {
-                Files.deleteIfExists(temporary);
-            }
+            // Recompression deliberately discards any generated-style metadata from a picked image.
+            saveBitmap(host, packageName, userId, bitmap, null, new WriteRequest());
         } finally {
             bitmap.recycle();
+        }
+    }
+
+    /**
+     * Call on a worker. A missing icon or an older picture PNG has no editable built-in style.
+     * Corrupt/unsupported metadata throws; this method never repairs, removes or changes the icon.
+     */
+    public static IconStyle loadGeneratedStyle(Context host, String packageName, int userId) throws IOException {
+        Path file = path(host, packageName, userId);
+        try (InputStream input = Files.newInputStream(file)) {
+            return IconPngMetadata.read(readBounded(input, MAX_ICON_BYTES));
+        } catch (NoSuchFileException absent) {
+            return null;
+        }
+    }
+
+    /**
+     * Explicit worker-only save. The 256px PNG and its bounded editable style commit together.
+     * On failure before the atomic replacement the previous icon is untouched. No sidecar/cache.
+     */
+    public static void saveGenerated(Context host, String packageName, int userId, IconStyle style) throws IOException {
+        saveGenerated(host, packageName, userId, style, new WriteRequest());
+    }
+
+    static void saveGenerated(Context host, String packageName, int userId, IconStyle style,
+                              WriteRequest request) throws IOException {
+        CloneNameStore.key(packageName, userId);
+        if (style == null) throw new IllegalArgumentException("请选择图标样式");
+        style.validateForSave();
+        request.checkActive();
+        Bitmap bitmap = BuiltInIcons.render(style);
+        try {
+            saveBitmap(host, packageName, userId, bitmap, style, request);
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    /** Both URI pictures and generated artwork use this same host-private atomic PNG writer. */
+    private static void saveBitmap(Context host, String packageName, int userId, Bitmap bitmap,
+                                   IconStyle style, WriteRequest request) throws IOException {
+        Path file = path(host, packageName, userId);
+        request.checkActive();
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) throw new IOException("无法保存图标");
+        if (output.size() > MAX_ICON_BYTES) throw new IOException("图标文件过大");
+        byte[] png = output.toByteArray();
+        if (style != null) png = IconPngMetadata.attach(png, style);
+        if (png.length > MAX_ICON_BYTES) throw new IOException("图标文件过大");
+        request.checkActive();
+        Files.createDirectories(file.getParent());
+        Path temporary = Files.createTempFile(file.getParent(), "icon-", ".tmp");
+        try {
+            try (FileOutputStream stream = new FileOutputStream(temporary.toFile())) {
+                stream.write(png);
+                stream.getFD().sync();
+            }
+            request.commit(temporary, file);
+        } finally {
+            // Nothing throwable follows a successful replacement: never report a committed icon as failed.
+            if (!request.isCommitted()) {
+                try {
+                    Files.deleteIfExists(temporary);
+                } catch (IOException | RuntimeException cleanupError) {
+                    Log.w("KongyeAppIcons", "Unable to remove an uncommitted temporary icon", cleanupError);
+                }
+            }
+        }
+    }
+
+    /** One request per save, not a per-clone registry. Only the final rename shares the cancel lock. */
+    static final class WriteRequest {
+        private final BooleanSupplier targetExists;
+        private volatile boolean cancelled;
+        private volatile boolean committed;
+
+        WriteRequest() {
+            this(null);
+        }
+
+        WriteRequest(BooleanSupplier targetExists) {
+            this.targetExists = targetExists;
+        }
+
+        synchronized boolean cancel() {
+            if (committed) return false;
+            cancelled = true;
+            return true;
+        }
+
+        boolean isCommitted() {
+            return committed;
+        }
+
+        void checkActive() throws InterruptedIOException {
+            if (cancelled || Thread.currentThread().isInterrupted()) {
+                throw new InterruptedIOException("图标保存已取消");
+            }
+        }
+
+        void commit(Path temporary, Path file) throws IOException {
+            checkActive();
+            // Potential package-manager work stays outside the short cancellation/rename lock.
+            if (targetExists != null && !targetExists.getAsBoolean()) throw new IOException("分身已被移除");
+            synchronized (this) {
+                checkActive();
+                Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                committed = true;
+            }
         }
     }
 

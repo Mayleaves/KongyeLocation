@@ -1,5 +1,7 @@
 apply plugin: 'com.android.application'
 def labBuild = providers.gradleProperty('kongye.labBuild').map { it.toBoolean() }.orElse(false).get()
+def uiControlsTests = providers.gradleProperty('kongye.uiControlsTests').map { it.toBoolean() }.orElse(false).get()
+def clickerStorageTests = providers.gradleProperty('kongye.clickerStorageTests').map { it.toBoolean() }.orElse(false).get()
 android {
     namespace 'io.virtualapp'
     compileSdk 37
@@ -11,7 +13,9 @@ android {
         targetSdk 33
         versionCode 74
         versionName '1.0.29'
-        testInstrumentationRunner providers.gradleProperty('kongye.startupTests').map { it.toBoolean() }.orElse(false).get()
+        testInstrumentationRunner uiControlsTests ? 'io.virtualapp.ui.UiControlsFeatureCheck'
+                : clickerStorageTests ? 'io.virtualapp.clicker.ClickerStorageCheck'
+                : providers.gradleProperty('kongye.startupTests').map { it.toBoolean() }.orElse(false).get()
                 ? 'io.virtualapp.update.StartupUpdateFeatureCheck' : 'io.virtualapp.home.DesktopFeatureCheck'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
     }
@@ -111,7 +115,26 @@ dependencies {
         classpath = files(startupClasses)
         mainClass.set('io.virtualapp.update.StartupUpdateCheck')
     }
+    def clickerClasses = layout.buildDirectory.dir("classes/clickerCheck/${variant}")
+    def compileClicker = tasks.register("compile${variant}ClickerPolicy", JavaCompile) {
+        source 'src/main/java/io/virtualapp/clicker/ClickerProfile.java'
+        source 'src/main/java/io/virtualapp/clicker/ClickerGeometry.java'
+        source 'src/main/java/io/virtualapp/clicker/ClickerSession.java'
+        source 'src/main/java/io/virtualapp/clicker/ClickerScheduler.java'
+        source fileTree('src/clickerCheck/java') { include '**/*.java' }
+        classpath = files()
+        destinationDirectory.set(clickerClasses)
+        options.encoding = 'UTF-8'
+        options.release.set(8)
+    }
+    def checkClicker = tasks.register("check${variant}ClickerPolicy", JavaExec) {
+        group = 'verification'
+        description = "Verify ${variant} clicker scheduling, point bounds, and session invalidation."
+        dependsOn compileClicker
+        classpath = files(clickerClasses)
+        mainClass.set('io.virtualapp.clicker.ClickerPolicyCheck')
+    }
     tasks.withType(Test).matching { it.name == "test${variant}UnitTest" }.configureEach {
-        dependsOn checkNames, checkStartup
+        dependsOn checkNames, checkStartup, checkClicker
     }
 }
