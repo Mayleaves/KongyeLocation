@@ -13,8 +13,8 @@ android {
         manifestPlaceholders.kongyeMeetingPip = 'true'
         minSdk 26
         targetSdk 33
-        versionCode 74
-        versionName '1.0.29'
+        versionCode 75
+        versionName '1.0.30'
         testInstrumentationRunner sheetExitTests ? 'io.virtualapp.ui.SheetExitFeatureCheck'
                 : sheetTests ? 'io.virtualapp.ui.BottomSheetFeatureCheck'
                 : uiControlsTests ? 'io.virtualapp.ui.UiControlsFeatureCheck'
