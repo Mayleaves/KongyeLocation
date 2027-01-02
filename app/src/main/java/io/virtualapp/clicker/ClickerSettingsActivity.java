@@ -272,7 +272,9 @@ public final class ClickerSettingsActivity extends Activity {
     private void editParameters() {
         try {
             ClickerProfile current = ClickerController.getCurrentProfile(this);
-            KSheet sheet = newSheet(R.string.kongye_clicker_current, getString(R.string.kongye_clicker_edit_hint));
+            KSheet sheet = newSheet(R.string.kongye_clicker_current, getString(R.string.kongye_clicker_global_edit_hint));
+            EditText press = input(sheet.getBody(), R.string.kongye_clicker_press,
+                    Integer.toString(current.pressDurationMs), true, 4);
             EditText interval = input(sheet.getBody(), R.string.kongye_clicker_interval,
                     Integer.toString(current.intervalMs), true, 8);
             EditText count = input(sheet.getBody(), R.string.kongye_clicker_count,
@@ -282,7 +284,7 @@ public final class ClickerSettingsActivity extends Activity {
             sheet.addPrimaryButton(getString(R.string.kongye_clicker_apply), () -> {
                 try {
                     ClickerProfile edited = ClickerController.getCurrentProfile(this)
-                            .withParameters(integer(interval), integer(count), integer(radius));
+                            .withParameters(integer(press), integer(interval), integer(count), integer(radius));
                     ClickerController.setCurrentProfile(this, edited);
                     sheet.dismiss();
                     toast(R.string.kongye_clicker_saved);
@@ -412,7 +414,7 @@ public final class ClickerSettingsActivity extends Activity {
     }
 
     private String summary(ClickerProfile profile) {
-        return getString(R.string.kongye_clicker_profile_summary, profile.intervalMs,
+        return getString(R.string.kongye_clicker_profile_summary, profile.pressDurationMs, profile.intervalMs,
                 profile.clickCount == 0 ? getString(R.string.kongye_clicker_unlimited) : Integer.toString(profile.clickCount),
                 profile.offsetRadiusPx) + "\n" + getString(R.string.kongye_clicker_point_summary, profile.points.size());
     }
@@ -425,6 +427,10 @@ public final class ClickerSettingsActivity extends Activity {
             if (i > 0) positions.append('\n');
             positions.append(i + 1).append(" · ").append(getString(R.string.kongye_clicker_position_summary,
                     point.x, point.y, point.screenWidth, point.screenHeight, point.rotation));
+            positions.append("\n   ").append(getString(R.string.kongye_clicker_point_parameters,
+                    profile.effectivePressDurationMs(point), profile.effectiveIntervalMs(point),
+                    profile.effectiveOffsetRadiusPx(point),
+                    getString(point.hasOwnParameters() ? R.string.kongye_clicker_point_own : R.string.kongye_clicker_point_global)));
         }
         return positions.toString();
     }

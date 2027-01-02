@@ -15,6 +15,8 @@ final class ClickerScheduler {
 
     interface Result {
         void completed();
+        /** Complete this gesture and wait the completed point's interval before the next one. */
+        default void completed(long nextIntervalMs) { completed(); }
         void cancelled();
     }
 
@@ -123,8 +125,9 @@ final class ClickerScheduler {
         boolean accepted;
         try {
             accepted = dispatcher.dispatch(new Result() {
-                @Override public void completed() { finish(gestureId, expectedGeneration, expectedEpoch, true); }
-                @Override public void cancelled() { finish(gestureId, expectedGeneration, expectedEpoch, false); }
+                @Override public void completed() { finish(gestureId, expectedGeneration, expectedEpoch, true, interval); }
+                @Override public void completed(long nextIntervalMs) { finish(gestureId, expectedGeneration, expectedEpoch, true, nextIntervalMs); }
+                @Override public void cancelled() { finish(gestureId, expectedGeneration, expectedEpoch, false, interval); }
             });
         } catch (RuntimeException uncertainSubmission) {
             // A throwing binder call does not prove the system received nothing. Fail closed
@@ -151,7 +154,8 @@ final class ClickerScheduler {
         }
     }
 
-    private void finish(long gestureId, long expectedGeneration, long expectedEpoch, boolean success) {
+    private void finish(long gestureId, long expectedGeneration, long expectedEpoch,
+                        boolean success, long nextIntervalMs) {
         if (!inFlight || inFlightId != gestureId) return;
         inFlight = false;
         if (timeout != null) timer.remove(timeout);
@@ -165,9 +169,13 @@ final class ClickerScheduler {
             pause(Reason.CANCELLED);
         } else if (limit > 0 && completed >= limit) {
             pause(Reason.COMPLETE);
+        } else if (nextIntervalMs < ClickerProfile.MIN_INTERVAL_MS
+                || nextIntervalMs > ClickerProfile.MAX_INTERVAL_MS) {
+            pause(Reason.REJECTED);
         } else {
-            // Wait from the actual callback. Slow callbacks NEVER produce catch-up bursts.
-            queue(interval, expectedGeneration);
+            // Wait from the actual callback using the completed point's own interval.
+            // Slow callbacks NEVER produce catch-up bursts.
+            queue(nextIntervalMs, expectedGeneration);
         }
     }
 

@@ -146,12 +146,17 @@ public final class ClickerShizukuBridge {
     }
 
     public static boolean tap(ClickerShellWindowSnapshot snapshot, int x, int y) {
-        return tap(snapshot, x, y, null);
+        return tap(snapshot, x, y, ClickerProfile.MIN_PRESS_MS, null);
     }
 
     /** False is not permission to retry: cancellation/death can race a completed system input. */
     public static boolean tap(ClickerShellWindowSnapshot snapshot, int x, int y, String ownWindowPrefix) {
+        return tap(snapshot, x, y, ClickerProfile.MIN_PRESS_MS, ownWindowPrefix);
+    }
+
+    public static boolean tap(ClickerShellWindowSnapshot snapshot, int x, int y, int pressMs, String ownWindowPrefix) {
         if (snapshot == null || !snapshot.valid() || snapshot.keyboardVisible || x < 0 || y < 0 || !snapshot.contains(x, y)
+                || pressMs < ClickerProfile.MIN_PRESS_MS || pressMs > ClickerProfile.MAX_PRESS_MS
                 || snapshot.obstructed(x, y) || !ClickerShellWindowSnapshot.validOwnWindowPrefix(ownWindowPrefix)) {
             return false;
         }
@@ -160,7 +165,7 @@ public final class ClickerShizukuBridge {
         try {
             IShizukuClickerInput remote = binding.remote;
             if (remote == null || !live(binding)) return false;
-            boolean result = remote.tap(snapshot.component, snapshot.token, x, y, ownWindowPrefix);
+            boolean result = remote.tap(snapshot.component, snapshot.token, x, y, pressMs, ownWindowPrefix);
             return result && live(binding);
         } catch (RemoteException | RuntimeException | LinkageError unavailable) {
             postDisconnected(binding);
@@ -296,7 +301,7 @@ public final class ClickerShizukuBridge {
     private static final class Binding implements ServiceConnection {
         final Shizuku.UserServiceArgs args = new Shizuku.UserServiceArgs(
                 new ComponentName(BuildConfig.APPLICATION_ID, ShizukuClickerInputService.class.getName()))
-                .tag(SERVICE_TAG).version(5).processNameSuffix("clicker_input").daemon(false);
+                .tag(SERVICE_TAG).version(6).processNameSuffix("clicker_input").daemon(false);
         final AtomicBoolean operation = new AtomicBoolean();
         final Runnable timeout = () -> disconnectOnMain(this);
         final Shizuku.OnBinderDeadListener shizukuDeath = () -> postDisconnected(this);

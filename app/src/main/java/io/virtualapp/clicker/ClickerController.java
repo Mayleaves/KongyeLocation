@@ -307,6 +307,15 @@ public final class ClickerController {
         return result;
     }
 
+    /** Atomic edit + update-current / save-as-new from the floating settings window. */
+    public static ClickerProfile applyAndSaveProfile(Context context, ClickerProfile edited, String name, boolean saveAsNew) {
+        requireMainThread();
+        pauseForEdit(context);
+        ClickerProfile result = new ClickerStore(context).applyAndSave(edited, name, saveAsNew);
+        refreshProfile(context);
+        return result;
+    }
+
     public static boolean loadProfile(Context context, String id) {
         requireMainThread();
         pauseForEdit(context);

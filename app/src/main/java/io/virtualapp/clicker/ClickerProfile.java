@@ -7,6 +7,8 @@ import java.util.Objects;
 
 /** Immutable configuration. Coordinates and radius are physical pixels, never dp. */
 public final class ClickerProfile {
+    public static final int MIN_PRESS_MS = 1;
+    public static final int MAX_PRESS_MS = 2_000;
     public static final int MIN_INTERVAL_MS = 1;
     public static final int MAX_INTERVAL_MS = 86_400_000;
     public static final int MAX_RADIUS_PX = 10_000;
@@ -15,6 +17,8 @@ public final class ClickerProfile {
 
     public final String id;
     public final String name;
+    /** Touch-down to touch-up duration of each tap; bounded so command/result timeouts stay finite. */
+    public final int pressDurationMs;
     /** Delay AFTER the previous gesture's completion callback, not a promised click rate. */
     public final int intervalMs;
     /** Zero means unlimited. Each completed tap, not each round, consumes one count. */
@@ -30,16 +34,24 @@ public final class ClickerProfile {
 
     ClickerProfile(String id, String name, int intervalMs, int clickCount, int radius,
                    float x, float y, int width, int height, int rotation) {
-        this(id, name, intervalMs, clickCount, radius, legacyPoints(x, y, width, height, rotation));
+        this(id, name, MIN_PRESS_MS, intervalMs, clickCount, radius, legacyPoints(x, y, width, height, rotation));
     }
 
     ClickerProfile(String id, String name, int intervalMs, int clickCount, int radius, List<ClickerPoint> points) {
+        this(id, name, MIN_PRESS_MS, intervalMs, clickCount, radius, points);
+    }
+
+    ClickerProfile(String id, String name, int pressDurationMs, int intervalMs, int clickCount, int radius,
+                   List<ClickerPoint> points) {
         if (id == null || name == null || id.length() > 64
                 || (!id.isEmpty() && !id.matches("[A-Za-z0-9-]+"))) {
             throw new IllegalArgumentException("Invalid profile identity");
         }
         if (id.isEmpty() != name.isEmpty()) throw new IllegalArgumentException("Incomplete profile identity");
         if (!id.isEmpty() && !validateName(name).equals(name)) throw new IllegalArgumentException("Untrimmed profile name");
+        if (pressDurationMs < MIN_PRESS_MS || pressDurationMs > MAX_PRESS_MS) {
+            throw new IllegalArgumentException("Press duration must be 1..2000 milliseconds");
+        }
         if (intervalMs < MIN_INTERVAL_MS || intervalMs > MAX_INTERVAL_MS) {
             throw new IllegalArgumentException("Interval must be 1..86400000 milliseconds");
         }
@@ -50,6 +62,7 @@ public final class ClickerProfile {
         for (ClickerPoint point : copy) if (point == null) throw new IllegalArgumentException("Missing click point");
         this.id = id;
         this.name = name;
+        this.pressDurationMs = pressDurationMs;
         this.intervalMs = intervalMs;
         this.clickCount = clickCount;
         offsetRadiusPx = radius;
@@ -68,39 +81,72 @@ public final class ClickerProfile {
     }
 
     public static ClickerProfile defaults() {
-        return new ClickerProfile("", "", 100, 0, 0, Collections.emptyList());
+        return new ClickerProfile("", "", MIN_PRESS_MS, 100, 0, 0, Collections.emptyList());
     }
 
+    /** Legacy three-argument edit keeps the existing press duration (1ms by default). */
     public ClickerProfile withParameters(int intervalMs, int clickCount, int offsetRadiusPx) {
-        return new ClickerProfile(id, name, intervalMs, clickCount, offsetRadiusPx, points);
+        return new ClickerProfile(id, name, pressDurationMs, intervalMs, clickCount, offsetRadiusPx, points);
+    }
+
+    public ClickerProfile withParameters(int pressDurationMs, int intervalMs, int clickCount, int offsetRadiusPx) {
+        return new ClickerProfile(id, name, pressDurationMs, intervalMs, clickCount, offsetRadiusPx, points);
+    }
+
+    /** Update only the global finite click-count limit; point overrides and global defaults stay intact. */
+    public ClickerProfile withClickCount(int clickCount) {
+        return new ClickerProfile(id, name, pressDurationMs, intervalMs, clickCount, offsetRadiusPx, points);
+    }
+
+    /** Effective values for a point: its own configured values, otherwise the profile's global defaults. */
+    public int effectivePressDurationMs(ClickerPoint point) {
+        return point != null && point.pressDurationMs != null ? point.pressDurationMs : pressDurationMs;
+    }
+
+    public int effectiveIntervalMs(ClickerPoint point) {
+        return point != null && point.intervalMs != null ? point.intervalMs : intervalMs;
+    }
+
+    public int effectiveOffsetRadiusPx(ClickerPoint point) {
+        return point != null && point.offsetRadiusPx != null ? point.offsetRadiusPx : offsetRadiusPx;
+    }
+
+    /** Replace only one point's own press/interval/offset without changing other points or global defaults. */
+    public ClickerProfile withPointParameters(int index, int pressDurationMs, int intervalMs, int offsetRadiusPx) {
+        if (index < 0 || index >= points.size()) throw new IllegalArgumentException("Missing selected click point");
+        ArrayList<ClickerPoint> copy = new ArrayList<>(points);
+        copy.set(index, copy.get(index).withParameters(pressDurationMs, intervalMs, offsetRadiusPx));
+        return new ClickerProfile(id, name, this.pressDurationMs, this.intervalMs, clickCount, this.offsetRadiusPx, copy);
     }
 
     /** Legacy single-point replacement. Editing one member of a multi-point plan uses withPointPosition. */
     public ClickerProfile withPosition(float x, float y, int width, int height, int rotation) {
-        return new ClickerProfile(id, name, intervalMs, clickCount, offsetRadiusPx,
+        return new ClickerProfile(id, name, pressDurationMs, intervalMs, clickCount, offsetRadiusPx,
                 Collections.singletonList(new ClickerPoint(x, y, width, height, rotation)));
     }
 
     public ClickerProfile withPointPosition(int index, float x, float y, int width, int height, int rotation) {
         ArrayList<ClickerPoint> copy = new ArrayList<>(points);
-        ClickerPoint moved = new ClickerPoint(x, y, width, height, rotation);
+        ClickerPoint moved = copy.isEmpty() && index == 0
+                ? new ClickerPoint(x, y, width, height, rotation)
+                : copy.get(index).withPosition(x, y, width, height, rotation);
         if (copy.isEmpty() && index == 0) copy.add(moved);
         else copy.set(index, moved);
-        return new ClickerProfile(id, name, intervalMs, clickCount, offsetRadiusPx, copy);
+        return new ClickerProfile(id, name, pressDurationMs, intervalMs, clickCount, offsetRadiusPx, copy);
     }
 
     public ClickerProfile withAddedPoint(float x, float y, int width, int height, int rotation) {
         if (points.size() >= MAX_POINTS) throw new IllegalStateException("At most 32 click points");
         ArrayList<ClickerPoint> copy = new ArrayList<>(points);
         copy.add(new ClickerPoint(x, y, width, height, rotation));
-        return new ClickerProfile(id, name, intervalMs, clickCount, offsetRadiusPx, copy);
+        return new ClickerProfile(id, name, pressDurationMs, intervalMs, clickCount, offsetRadiusPx, copy);
     }
 
     public ClickerProfile withoutPoint(int index) {
         if (points.size() <= 1) throw new IllegalStateException("Keep at least one click point");
         ArrayList<ClickerPoint> copy = new ArrayList<>(points);
         copy.remove(index);
-        return new ClickerProfile(id, name, intervalMs, clickCount, offsetRadiusPx, copy);
+        return new ClickerProfile(id, name, pressDurationMs, intervalMs, clickCount, offsetRadiusPx, copy);
     }
 
     public ClickerPoint pointForCompleted(long completed) {
@@ -118,7 +164,7 @@ public final class ClickerProfile {
     }
 
     ClickerProfile identified(String id, String name) {
-        return new ClickerProfile(id, name, intervalMs, clickCount, offsetRadiusPx, points);
+        return new ClickerProfile(id, name, pressDurationMs, intervalMs, clickCount, offsetRadiusPx, points);
     }
 
     static String validateName(String name) {
@@ -136,9 +182,10 @@ public final class ClickerProfile {
     @Override public boolean equals(Object other) {
         if (!(other instanceof ClickerProfile)) return false;
         ClickerProfile profile = (ClickerProfile) other;
-        return id.equals(profile.id) && name.equals(profile.name) && intervalMs == profile.intervalMs
+        return id.equals(profile.id) && name.equals(profile.name) && pressDurationMs == profile.pressDurationMs
+                && intervalMs == profile.intervalMs
                 && clickCount == profile.clickCount && offsetRadiusPx == profile.offsetRadiusPx && points.equals(profile.points);
     }
 
-    @Override public int hashCode() { return Objects.hash(id, name, intervalMs, clickCount, offsetRadiusPx, points); }
+    @Override public int hashCode() { return Objects.hash(id, name, pressDurationMs, intervalMs, clickCount, offsetRadiusPx, points); }
 }

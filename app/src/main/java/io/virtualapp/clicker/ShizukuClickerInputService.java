@@ -24,6 +24,8 @@ import io.virtualapp.BuildConfig;
 public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub {
     private static final String HOST_PACKAGE = BuildConfig.APPLICATION_ID;
     private static final long COMMAND_TIMEOUT_MS = 1500;
+    private static final long MAX_COMMAND_TIMEOUT_MS = 5000;
+    private static final long PRESS_OVERHEAD_MS = 1500;
     private static final long CLEANUP_TIMEOUT_MS = 250;
     private static final long POLL_NS = TimeUnit.MILLISECONDS.toNanos(10);
     private static final int MAX_OUTPUT_BYTES = 256 * 1024;
@@ -96,10 +98,11 @@ public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub 
         }
     }
 
-    @Override public boolean tap(String expectedComponent, String expectedToken, int x, int y,
+    @Override public boolean tap(String expectedComponent, String expectedToken, int x, int y, int pressMs,
                                   String ownWindowPrefix) {
         if (!authorized() || expectedComponent == null || expectedComponent.length() > 512
                 || expectedToken == null || expectedToken.length() > 16 || x < 0 || y < 0
+                || pressMs < ClickerProfile.MIN_PRESS_MS || pressMs > ClickerProfile.MAX_PRESS_MS
                 || !ClickerShellWindowSnapshot.validOwnWindowPrefix(ownWindowPrefix)
                 || !operation.compareAndSet(false, true)) return false;
         try {
@@ -107,7 +110,13 @@ public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub 
             ClickerShellWindowSnapshot fresh = readSnapshot(ownWindowPrefix);
             if (!fresh.valid() || !ownedTarget(fresh) || fresh.keyboardVisible || !expectedComponent.equals(fresh.component) || !expectedToken.equals(fresh.token)
                     || !fresh.contains(x, y) || fresh.obstructed(x, y) || destroyed) return false;
-            byte[] result = execute(new String[]{"/system/bin/input", "tap", Integer.toString(x), Integer.toString(y)});
+            // Fixed typed argv only. 1ms keeps the original tap command; longer presses use a
+            // stationary swipe so the shell input command holds touch down for the typed duration.
+            String[] argv = pressMs == ClickerProfile.MIN_PRESS_MS
+                    ? new String[]{"/system/bin/input", "tap", Integer.toString(x), Integer.toString(y)}
+                    : new String[]{"/system/bin/input", "swipe", Integer.toString(x), Integer.toString(y),
+                            Integer.toString(x), Integer.toString(y), Integer.toString(pressMs)};
+            byte[] result = execute(argv, commandTimeoutMs(pressMs));
             // Successful input tap is silent. A ROM may print a rejection while returning 0;
             // do not count that as completed input or probe it with another automatic tap.
             return result != null && result.length == 0 && !destroyed;
@@ -125,20 +134,26 @@ public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub 
             throws IOException, InterruptedException {
         // Recent Android separates focus from the windows-only section and omits frames
         // unless verbose output is requested. One bounded full dump proves both together.
-        byte[] output = execute(new String[]{"/system/bin/dumpsys", "window", "-a"});
+        byte[] output = execute(new String[]{"/system/bin/dumpsys", "window", "-a"}, COMMAND_TIMEOUT_MS);
         if (output == null || destroyed) return ClickerShellWindowSnapshot.invalid();
         return ClickerShellWindowSnapshot.parse(new String(output, StandardCharsets.UTF_8), ownWindowPrefix, hostUid);
     }
 
-    /** Only the two constant argv call sites above exist. No shell, arbitrary path, or extra service. */
-    private byte[] execute(String[] argv) throws IOException, InterruptedException {
+    /** Bounded timeout covers the configured press duration while keeping a hard upper limit. */
+    private static long commandTimeoutMs(int pressMs) {
+        return Math.min(MAX_COMMAND_TIMEOUT_MS, Math.max(COMMAND_TIMEOUT_MS, (long) pressMs + PRESS_OVERHEAD_MS));
+    }
+
+    /** Only the fixed argv call sites above exist. No shell, arbitrary path, or extra service. */
+    private byte[] execute(String[] argv, long timeoutMs) throws IOException, InterruptedException {
         final java.lang.Process process;
         synchronized (processLock) {
             if (destroyed || child != null) return null;
             process = new ProcessBuilder(argv).redirectErrorStream(true).start();
             child = process;
         }
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(COMMAND_TIMEOUT_MS);
+        long timeout = Math.max(1L, Math.min(MAX_COMMAND_TIMEOUT_MS, timeoutMs));
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         try {
             InputStream stream = process.getInputStream();

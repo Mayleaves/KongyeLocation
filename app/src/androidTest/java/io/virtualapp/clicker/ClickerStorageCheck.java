@@ -37,15 +37,16 @@ public final class ClickerStorageCheck extends Instrumentation {
 
     @Override public void onStart() {
         Bundle result = new Bundle();
-        Context test = getContext();
+        Context host = getTargetContext();
+        Context test = host; // Target context avoids a null/broken test-APK context on this emulator image.
         String namespace = "clicker_check_" + UUID.randomUUID();
         int outcome = Activity.RESULT_CANCELED;
         try {
-            Context host = getTargetContext();
             check(host.getPackageName().endsWith(".debug") || host.getPackageName().endsWith(".lab"),
                     "Refusing a production target");
             persistence(test, namespace);
             pointMigration(test, namespace);
+            pointParameters(test, namespace);
             malformedDocument(test, namespace);
             integrationIntents(host);
             serviceMetadata(host);
@@ -67,11 +68,11 @@ public final class ClickerStorageCheck extends Instrumentation {
         check(!store.hidden(), "Fresh controls were hidden before first opt-in");
         check(store.profiles().isEmpty(), "Fresh storage already contained plans");
         equal(0, store.current().offsetRadiusPx);
-        ClickerProfile first = ClickerProfile.defaults().withParameters(1, 7, 0)
+        ClickerProfile first = ClickerProfile.defaults().withParameters(1, 1, 7, 0)
                 .withPosition(420.5f, 900.25f, 1080, 2400, 0);
         store.current(first);
         ClickerProfile savedFirst = store.save("计划甲");
-        ClickerProfile second = first.withParameters(120, 0, 24).withPosition(620, 1400, 1080, 2400, 0);
+        ClickerProfile second = first.withParameters(250, 120, 0, 24).withPosition(620, 1400, 1080, 2400, 0);
         store.current(second);
         ClickerProfile savedSecond = store.save("计划乙");
         ClickerStore reopened = new ClickerStore(context, namespace);
@@ -93,6 +94,7 @@ public final class ClickerStorageCheck extends Instrumentation {
         equal("", reopened.current().id);
         equal(first.x, reopened.current().x);
         equal(first.intervalMs, reopened.current().intervalMs);
+        equal(250, ClickerProfile.defaults().withParameters(250, 120, 0, 24).pressDurationMs);
         check(!reopened.load(savedFirst.id), "A deleted plan could still be loaded");
         check(reopened.load(savedSecond.id), "Deleting one plan removed another plan");
         store.enabled(true);
@@ -129,11 +131,12 @@ public final class ClickerStorageCheck extends Instrumentation {
         ClickerProfile old = store.current();
         equal(1, old.points.size());
         equal(old.x, old.points.get(0).x);
+        equal(1, old.pressDurationMs);
         equal(plans.length(), store.profiles().size());
         ClickerProfile multiple = old.withAddedPoint(800, 1800, 1080, 2400, 0);
         store.current(multiple);
         equal(multiple, new ClickerStore(context, namespace).current());
-        equal(2, new JSONObject(preferences.getString("profiles", "")).getInt("version"));
+        equal(4, new JSONObject(preferences.getString("profiles", "")).getInt("version"));
         JSONObject malformed = new JSONObject(preferences.getString("profiles", ""));
         malformed.getJSONObject("current").getJSONArray("points").getJSONObject(1).put("x", -10);
         String broken = malformed.toString();
@@ -142,6 +145,115 @@ public final class ClickerStorageCheck extends Instrumentation {
         catch (IllegalStateException expected) { assertions++; }
         equal(broken, preferences.getString("profiles", ""));
         check(preferences.edit().putString("profiles", intact).commit(), "Could not restore original fixture");
+    }
+
+
+    private void pointParameters(Context context, String namespace) throws Exception {
+        SharedPreferences preferences = context.getSharedPreferences(namespace, Context.MODE_PRIVATE);
+        String original = preferences.getString("profiles", "");
+        try {
+            ClickerStore store = new ClickerStore(context, namespace);
+            ClickerProfile base = ClickerProfile.defaults().withParameters(1, 100, 0, 0)
+                    .withPosition(100, 200, 1080, 2400, 0)
+                    .withAddedPoint(500, 600, 1080, 2400, 0);
+            ClickerProfile configured = base.withPointParameters(0, 250, 120, 0)
+                    .withPointParameters(1, 100, 300, 6).withClickCount(8);
+            store.current(configured);
+            ClickerProfile reopened = new ClickerStore(context, namespace).current();
+            equal(8, reopened.clickCount);
+            equal(1, reopened.pressDurationMs);
+            equal(100, reopened.intervalMs);
+            equal(0, reopened.offsetRadiusPx);
+            equal(250, reopened.effectivePressDurationMs(reopened.points.get(0)));
+            equal(120, reopened.effectiveIntervalMs(reopened.points.get(0)));
+            equal(0, reopened.effectiveOffsetRadiusPx(reopened.points.get(0)));
+            equal(100, reopened.effectivePressDurationMs(reopened.points.get(1)));
+            equal(300, reopened.effectiveIntervalMs(reopened.points.get(1)));
+            equal(6, reopened.effectiveOffsetRadiusPx(reopened.points.get(1)));
+            check(reopened.points.get(0).hasOwnParameters() && reopened.points.get(1).hasOwnParameters(),
+                    "Point overrides did not round-trip");
+            equal(4, new JSONObject(preferences.getString("profiles", "")).getInt("version"));
+
+            ClickerProfile moved = reopened.withPointPosition(1, 510, 610, 1080, 2400, 0);
+            equal(100, moved.effectivePressDurationMs(moved.points.get(1)));
+            equal(300, moved.effectiveIntervalMs(moved.points.get(1)));
+            equal(6, moved.effectiveOffsetRadiusPx(moved.points.get(1)));
+            ClickerProfile deleted = reopened.withoutPoint(0);
+            equal(1, deleted.points.size());
+            equal(100, deleted.effectivePressDurationMs(deleted.points.get(0)));
+            equal(300, deleted.effectiveIntervalMs(deleted.points.get(0)));
+            equal(6, deleted.effectiveOffsetRadiusPx(deleted.points.get(0)));
+
+            ClickerProfile inherited = base.withParameters(200, 150, 8, 9)
+                    .withPointParameters(0, 250, 120, 0);
+            store.current(inherited);
+            ClickerProfile readBack = new ClickerStore(context, namespace).current();
+            equal(250, readBack.effectivePressDurationMs(readBack.points.get(0)));
+            equal(200, readBack.effectivePressDurationMs(readBack.points.get(1)));
+            equal(150, readBack.effectiveIntervalMs(readBack.points.get(1)));
+            equal(9, readBack.effectiveOffsetRadiusPx(readBack.points.get(1)));
+            check(!readBack.points.get(1).hasOwnParameters(), "Unset point gained own parameters");
+            JSONObject encoded = new JSONObject(preferences.getString("profiles", ""));
+            JSONObject encodedPoint0 = encoded.getJSONObject("current").getJSONArray("points").getJSONObject(0);
+            JSONObject encodedPoint1 = encoded.getJSONObject("current").getJSONArray("points").getJSONObject(1);
+            check(encodedPoint0.has("pressDurationMs") && encodedPoint0.has("intervalMs") && encodedPoint0.has("radiusPx"),
+                    "Own point parameters were not encoded");
+            check(!encodedPoint1.has("pressDurationMs") && !encodedPoint1.has("intervalMs") && !encodedPoint1.has("radiusPx"),
+                    "Inherited point encoded unnecessary overrides");
+
+            // Version 3 documents have no point overrides and preserve their global press/interval/radius.
+            JSONObject v3 = new JSONObject(encoded.toString()).put("version", 3);
+            JSONObject v3Current = v3.getJSONObject("current");
+            v3Current.put("pressDurationMs", 170).put("intervalMs", 180).put("radiusPx", 7);
+            removePointParameters(v3Current);
+            for (int i = 0; i < v3.getJSONArray("saved").length(); i++) {
+                JSONObject saved = v3.getJSONArray("saved").getJSONObject(i);
+                removePointParameters(saved);
+            }
+            check(preferences.edit().putString("profiles", v3.toString()).commit(), "Could not write v3 fixture");
+            ClickerProfile migrated3 = new ClickerStore(context, namespace).current();
+            equal(2, migrated3.points.size());
+            equal(170, migrated3.effectivePressDurationMs(migrated3.points.get(0)));
+            equal(180, migrated3.effectiveIntervalMs(migrated3.points.get(1)));
+            equal(7, migrated3.effectiveOffsetRadiusPx(migrated3.points.get(1)));
+            check(!migrated3.points.get(0).hasOwnParameters() && !migrated3.points.get(1).hasOwnParameters(),
+                    "v3 migration invented point overrides");
+
+            // Version 2 documents had no per-profile press field; global press defaults to 1ms.
+            JSONObject v2 = new JSONObject(v3.toString()).put("version", 2);
+            v2.getJSONObject("current").remove("pressDurationMs");
+            for (int i = 0; i < v2.getJSONArray("saved").length(); i++) {
+                v2.getJSONArray("saved").getJSONObject(i).remove("pressDurationMs");
+            }
+            check(preferences.edit().putString("profiles", v2.toString()).commit(), "Could not write v2 fixture");
+            ClickerProfile migrated2 = new ClickerStore(context, namespace).current();
+            equal(1, migrated2.pressDurationMs);
+            equal(180, migrated2.intervalMs);
+            equal(7, migrated2.offsetRadiusPx);
+            equal(1, migrated2.effectivePressDurationMs(migrated2.points.get(0)));
+
+            // Invalid point overrides fail closed without replacing stored data.
+            store.current(configured);
+            JSONObject broken = new JSONObject(preferences.getString("profiles", ""));
+            broken.getJSONObject("current").getJSONArray("points").getJSONObject(0).put("pressDurationMs", 0);
+            String brokenText = broken.toString();
+            check(preferences.edit().putString("profiles", brokenText).commit(), "Could not write malformed point override");
+            try { store.current(); throw new AssertionError("Invalid point press duration was accepted"); }
+            catch (IllegalStateException expected) { assertions++; }
+            equal(brokenText, preferences.getString("profiles", ""));
+        } finally {
+            check(preferences.edit().putString("profiles", original).commit(), "Could not restore point fixture");
+        }
+    }
+
+    private static void removePointParameters(JSONObject profile) throws Exception {
+        org.json.JSONArray points = profile.getJSONArray("points");
+        for (int i = 0; i < points.length(); i++) {
+            JSONObject point = points.getJSONObject(i);
+            point.remove("pressDurationMs");
+            point.remove("intervalMs");
+            point.remove("radiusPx");
+        }
     }
 
     private void malformedDocument(Context context, String namespace) throws Exception {

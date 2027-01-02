@@ -9,34 +9,42 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 import io.virtualapp.R;
+import io.virtualapp.ui.KIconView;
 import io.virtualapp.ui.UiKit;
 
-/** A visually half-docked entry with a full touch target, and explicit expandable controls. */
+/** Persistent click markers, a compact vertical icon bar, a half-docked entry and floating settings. */
 final class ClickerOverlay {
     interface Listener {
         void start();
         void pause();
-        void configure();
         void hide();
         void close();
         void pointMoved(int index, float x, float y);
@@ -47,6 +55,10 @@ final class ClickerOverlay {
     }
 
     private static final String WINDOW_TOKEN = "io.virtualapp.clicker.window";
+    private static final int PANEL_WIDTH_DP = 56;
+    private static final int PANEL_BUTTON_DP = 48;
+    private static final int MARKER_SIZE_DP = 44;
+    private static final int SETTINGS_FIELDS = 4;
     private final Context context;
     private final WindowManager manager;
     private final int windowType;
@@ -60,12 +72,17 @@ final class ClickerOverlay {
     private OwnedFrame bubble;
     private BubbleView bubbleGlyph;
     private OwnedFrame panel;
-    private TextView status;
-    private TextView start;
-    private TextView addPoint;
-    private TextView removePoint;
+    private ControlButton start;
+    private ControlButton addPoint;
+    private ControlButton removePoint;
+    private ControlButton settingsButton;
+    private ControlButton foldButton;
+    private ControlButton closeButton;
+    private TextView countView;
     private final List<MarkerState> markers = new ArrayList<>();
+    private final List<MarkerState> retiringMarkers = new ArrayList<>();
     private int selectedPoint;
+    private int markerWindowTransitions;
     private OwnedFrame closeTarget;
     private TextView closeLabel;
     private WindowManager.LayoutParams bubbleParams;
@@ -73,8 +90,11 @@ final class ClickerOverlay {
     private ClickerAccessibilityService.Frame frame;
     private ClickerProfile profile;
     private boolean expanded;
+    private int panelButtonDp = PANEL_BUTTON_DP;
     // Clamping for an IME is temporary; only a deliberate drag changes the saved anchor.
     private int preferredY;
+    private Integer panelAnchorX;
+    private Integer savedPanelX;
     private boolean rightEdge = true;
     private boolean clickThrough;
     private boolean dragging;
@@ -83,12 +103,28 @@ final class ClickerOverlay {
     private boolean inFlight;
     private boolean mayStart;
     private boolean mayResume;
+    private long completedCount;
     private String stateText = "";
     private ValueAnimator dockAnimation;
     private ValueAnimator entryAnimation;
     private boolean transitioning;
     private long transitionGeneration;
     private Runnable pendingLongPress;
+
+    // Floating settings window (kept non-focusable so the target keeps real focus and IME ownership).
+    private boolean settingsOpen;
+    private OwnedFrame settings;
+    private WindowManager.LayoutParams settingsParams;
+    private LinearLayout settingsEditor;
+    private LinearLayout settingsProfiles;
+    private LinearLayout settingsProfileList;
+    private TextView settingsTitle;
+    private TextView settingsProfileInfo;
+    private TextView settingsError;
+    private final TextView[] settingsValueViews = new TextView[SETTINGS_FIELDS];
+    private final String[] settingsValues = new String[]{"1", "100", "0", "0"};
+    private int settingsActiveField;
+    private boolean settingsShowingProfiles;
 
     ClickerOverlay(Context context, ClickerStore store, Listener listener) {
         this(context, store, listener, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY);
@@ -107,7 +143,8 @@ final class ClickerOverlay {
     String ownerPrefix() { return "连点器:" + ownerToken + ":"; }
 
     boolean show(ClickerAccessibilityService.Frame frame, ClickerProfile profile, String message) {
-        if ((bubble != null && bubble.getParent() == null) || (panel != null && panel.getParent() == null)) hide();
+        if ((bubble != null && bubble.getParent() == null) || (panel != null && panel.getParent() == null)
+                || (settings != null && settings.getParent() == null)) hide();
         this.frame = frame;
         this.profile = profile;
         stateText = message;
@@ -117,21 +154,26 @@ final class ClickerOverlay {
                 UiKit.syncTheme(context);
                 int[] saved = store.panel(frame.width, frame.height, frame.rotation);
                 rightEdge = saved == null || ClickerDock.rightSide(saved[0], dp(48), frame.safe);
+                savedPanelX = saved == null ? null : saved[0];
+                panelAnchorX = null;
                 addBubble(saved == null ? Math.round(frame.safe.top) + dp(72) : saved[1]);
             }
             positionControls();
-            if (expanded) syncMarkers();
+            if (expanded) resizePanelForSafeArea();
+            if (settingsOpen) positionSettings();
+            syncMarkers();
             applyState();
             return true;
         } catch (RuntimeException unavailable) { hide(); return false; }
     }
 
-    void state(String message, boolean running, boolean inFlight, boolean mayStart, boolean mayResume) {
+    void state(String message, boolean running, boolean inFlight, boolean mayStart, boolean mayResume, long completedCount) {
         this.stateText = message;
         this.running = running;
         this.inFlight = inFlight;
         this.mayStart = mayStart;
         this.mayResume = mayResume;
+        this.completedCount = completedCount;
         boolean nextThrough = running || inFlight;
         if (clickThrough != nextThrough) {
             clickThrough = nextThrough;
@@ -143,23 +185,39 @@ final class ClickerOverlay {
                     manager.updateViewLayout(marker.root, marker.layout);
                     readyAfterDraw(marker);
                 }
-            } catch (RuntimeException unavailable) { hide(); }
+                for (MarkerState marker : retiringMarkers) {
+                    marker.layout.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                    manager.updateViewLayout(marker.root, marker.layout);
+                }
+            } catch (RuntimeException unavailable) { hide(); return; }
         }
         applyState();
     }
 
+    private boolean markerBusy() { return markerWindowTransitions > 0 || !retiringMarkers.isEmpty(); }
+
     private void applyState() {
-        if (status != null) status.setText(stateText);
-        if (start != null) {
-            start.setText(mayResume ? R.string.kongye_clicker_resume : R.string.kongye_clicker_start);
-            start.setEnabled(expanded && !transitioning && !running && !inFlight && mayStart && !dragging && !pointDragging);
-            start.setAlpha(start.isEnabled() ? 1f : 0.55f);
+        boolean panelUsable = expanded && !transitioning && !settingsOpen && !dragging && !pointDragging;
+        if (countView != null) {
+            countView.setText(Long.toString(completedCount));
+            countView.setContentDescription(context.getString(R.string.kongye_clicker_completed_count, completedCount));
         }
-        boolean editable = expanded && !transitioning && !running && !inFlight && !dragging && !pointDragging;
-        if (addPoint != null) { addPoint.setEnabled(editable && profile != null && profile.points.size() < ClickerProfile.MAX_POINTS); addPoint.setAlpha(addPoint.isEnabled() ? 1f : 0.55f); }
-        if (removePoint != null) { removePoint.setEnabled(editable && profile != null && profile.points.size() > 1); removePoint.setAlpha(removePoint.isEnabled() ? 1f : 0.55f); }
-        for (MarkerState marker : markers) { marker.glyph.selected = marker.index == selectedPoint; marker.glyph.invalidate(); }
+        if (start != null) {
+            start.setIcon(running ? KIconView.Type.PAUSE : KIconView.Type.PLAY_FILLED, true);
+            start.setLabel(running ? R.string.kongye_clicker_pause
+                    : (mayResume ? R.string.kongye_clicker_resume : R.string.kongye_clicker_start));
+            boolean available = running || (!inFlight && mayStart);
+            start.setControlEnabled(panelUsable && available);
+        }
+        boolean editable = panelUsable && !running && !inFlight && !markerBusy();
+        if (addPoint != null) addPoint.setControlEnabled(editable && profile != null && profile.points.size() < ClickerProfile.MAX_POINTS);
+        if (removePoint != null) removePoint.setControlEnabled(editable && profile != null && profile.points.size() > 1);
+        if (settingsButton != null) settingsButton.setControlEnabled(expanded && !transitioning && !settingsOpen && !dragging && !pointDragging && !inFlight);
+        if (foldButton != null) foldButton.setControlEnabled(expanded && !transitioning && !settingsOpen && !dragging);
+        if (closeButton != null) closeButton.setControlEnabled(!transitioning && !dragging);
+        for (MarkerState marker : markers) marker.glyph.setSelected(marker.index == selectedPoint, true);
         if (bubbleGlyph != null) { bubbleGlyph.busy = running; bubbleGlyph.invalidate(); }
+        if (settingsOpen) updateSettingsTitle();
     }
 
     boolean isExpanded() { return expanded; }
@@ -168,8 +226,9 @@ final class ClickerOverlay {
     boolean ownsWindow(int id) { return id >= 0 && (ownsLiveWindow(id) || retiredWindowIds.contains(id)); }
     boolean ownsLiveWindow(int id) {
         if (id < 0) return false;
-        if (id == windowId(bubble) || id == windowId(panel) || id == windowId(closeTarget)) return true;
+        if (id == windowId(bubble) || id == windowId(panel) || id == windowId(closeTarget) || id == windowId(settings)) return true;
         for (MarkerState marker : markers) if (id == windowId(marker.root)) return true;
+        for (MarkerState marker : retiringMarkers) if (id == windowId(marker.root)) return true;
         return false;
     }
     boolean ownsWindow(AccessibilityWindowInfo window) { return ownsInfo(window, false); }
@@ -195,8 +254,9 @@ final class ClickerOverlay {
     }
 
     private boolean liveToken(String token) {
-        if (matches(bubble, token) || matches(panel, token) || matches(closeTarget, token)) return true;
+        if (matches(bubble, token) || matches(panel, token) || matches(closeTarget, token) || matches(settings, token)) return true;
         for (MarkerState marker : markers) if (matches(marker.root, token)) return true;
+        for (MarkerState marker : retiringMarkers) if (matches(marker.root, token)) return true;
         return false;
     }
     private static boolean matches(OwnedFrame view, String token) { return view != null && view.getParent() != null && view.token.equals(token); }
@@ -211,7 +271,7 @@ final class ClickerOverlay {
     }
 
     boolean markerAligned(ClickerProfile profile) {
-        if (!expanded || transitioning || pointDragging || profile == null || markers.size() != profile.points.size() || markers.isEmpty()) return false;
+        if (transitioning || pointDragging || markerBusy() || profile == null || markers.size() != profile.points.size() || markers.isEmpty()) return false;
         for (MarkerState marker : markers) {
             if (!sized(marker.root) || !marker.inputReady) return false;
             ClickerPoint point = profile.points.get(marker.index);
@@ -249,7 +309,7 @@ final class ClickerOverlay {
             if (bubble != added || expanded) return;
             Runnable finish = () -> {
                 if (bubble != added || expanded) return;
-                removePanel(); removeMarker();
+                removePanel();
                 listener.panelMoved(bubbleParams.x, preferredY);
                 positionControls(); applyState();
             };
@@ -271,19 +331,27 @@ final class ClickerOverlay {
         stopDockAnimation();
         int y = bubbleParams == null ? Math.round(frame.safe.top) + dp(8) : preferredY;
         try {
-            int width = Math.min(dp(196), (int) (frame.safe.right - frame.safe.left));
-            if (width < dp(144)) return;
-            LinearLayout controls = buildPanel();
+            int width = Math.min(dp(PANEL_WIDTH_DP), (int) (frame.safe.right - frame.safe.left));
+            if (width < dp(48)) return;
+            int available = (int) (frame.safe.bottom - frame.safe.top);
+            panelButtonDp = panelButtonDpFor(available);
+            LinearLayout controls = buildPanel(panelButtonDp);
             controls.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             int height = controls.getMeasuredHeight();
-            if (height > frame.safe.bottom - frame.safe.top) return;
+            if (height > available) return;
+            int desiredX;
+            if (panelAnchorX != null) desiredX = panelAnchorX;
+            else if (savedPanelX != null && !isBubbleAnchor(savedPanelX)) desiredX = savedPanelX;
+            else desiredX = defaultPanelX(width);
+            int x = clamp(desiredX, (int) frame.safe.left, (int) frame.safe.right - width);
+            panelAnchorX = x;
             panel = owned("controls");
             panel.setAlpha(0f);
             transitioning = true;
             panel.addView(controls, new FrameLayout.LayoutParams(-1, -1));
             panelParams = params(width, height, false, panel);
-            panelParams.x = rightEdge ? (int) frame.safe.right - width : (int) frame.safe.left;
-            panelParams.y = panelY(y, width, height, panelParams.x);
+            panelParams.x = x;
+            panelParams.y = panelY(y, width, height, x);
             expanded = true;
             manager.addView(panel, panelParams); // Do not remove the active entry before this exists.
             OwnedFrame added = panel;
@@ -297,8 +365,16 @@ final class ClickerOverlay {
             syncMarkers();
             applyState();
         } catch (RuntimeException unavailable) {
-            cancelEntryAnimation(); removePanel(); removeMarker(); expanded = false; applyState();
+            cancelEntryAnimation(); removePanel(); expanded = false; applyState();
         }
+    }
+
+    private boolean isBubbleAnchor(int x) {
+        return x == ClickerDock.edgeX(true, dp(48), frame.safe) || x == ClickerDock.edgeX(false, dp(48), frame.safe);
+    }
+
+    private int defaultPanelX(int width) {
+        return rightEdge ? (int) frame.safe.right - width - dp(4) : (int) frame.safe.left + dp(4);
     }
 
     private int panelY(int preferred, int width, int height, int x) {
@@ -325,13 +401,11 @@ final class ClickerOverlay {
             entryAnimation = null; transitioning = false;
             resetPose(incoming);
             if (outgoing != null) outgoing.setAlpha(0f);
-            for (MarkerState marker : markers) marker.root.setAlpha(expanded ? 1f : 0f);
             finish.run(); applyState();
         };
         if (!ValueAnimator.areAnimatorsEnabled()) { complete.run(); return; }
         incoming.setAlpha(0f); incoming.setScaleX(0.94f); incoming.setScaleY(0.94f); incoming.setTranslationY(dp(8));
         if (outgoing != null) outgoing.setAlpha(1f);
-        for (MarkerState marker : markers) marker.root.setAlpha(expanded ? 0f : 1f);
         entryAnimation = ValueAnimator.ofFloat(0f, 1f);
         entryAnimation.setDuration(expanded ? 180L : 140L);
         entryAnimation.addUpdateListener(animation -> {
@@ -340,7 +414,6 @@ final class ClickerOverlay {
             incoming.setAlpha(value); incoming.setScaleX(0.94f + 0.06f * value); incoming.setScaleY(0.94f + 0.06f * value);
             incoming.setTranslationY(dp(8) * (1f - value));
             if (outgoing != null) outgoing.setAlpha(1f - value);
-            for (MarkerState marker : markers) marker.root.setAlpha(expanded ? value : 1f - value);
         });
         entryAnimation.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animator) { complete.run(); }
@@ -360,7 +433,6 @@ final class ClickerOverlay {
         }
         transitioning = false;
         resetPose(bubble); resetPose(panel);
-        for (MarkerState marker : markers) resetPose(marker.root);
     }
 
     private void positionControls() {
@@ -370,56 +442,108 @@ final class ClickerOverlay {
             int y = ClickerDock.keepY(preferredY, dp(48), frame.safe);
             if (x != bubbleParams.x || y != bubbleParams.y) {
                 bubbleParams.x = x; bubbleParams.y = y;
-                manager.updateViewLayout(bubble, bubbleParams);
+                try { manager.updateViewLayout(bubble, bubbleParams); } catch (RuntimeException unavailable) { hide(); }
             }
         }
         if (panel != null && panelParams != null) {
-            int x = clamp(panelParams.x, (int) frame.safe.left, (int) frame.safe.right - panelParams.width);
+            int desired = panelAnchorX != null ? panelAnchorX : defaultPanelX(panelParams.width);
+            int x = clamp(desired, (int) frame.safe.left, (int) frame.safe.right - panelParams.width);
             int y = panelY(preferredY, panelParams.width, panelParams.height, x);
             if (x != panelParams.x || y != panelParams.y) {
                 panelParams.x = x; panelParams.y = y;
-                manager.updateViewLayout(panel, panelParams);
+                panelAnchorX = x;
+                try { manager.updateViewLayout(panel, panelParams); } catch (RuntimeException unavailable) { hide(); }
             }
         }
     }
 
-    private LinearLayout buildPanel() {
+    private int panelButtonDpFor(int availablePx) {
+        float density = context.getResources().getDisplayMetrics().density;
+        int chromeDp = 4 * 2 + 20 + 1 + 18 + 2 * 5;
+        return Math.min(PANEL_BUTTON_DP, Math.max(36, (int) Math.floor(availablePx / density - chromeDp) / 6));
+    }
+
+    private void resizePanelForSafeArea() {
+        if (panel == null || panelParams == null || frame == null || transitioning || dragging) return;
+        int desired = panelButtonDpFor((int) (frame.safe.bottom - frame.safe.top));
+        if (desired == panelButtonDp) return;
+        int width = panelParams.width;
+        LinearLayout controls = buildPanel(desired);
+        controls.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int height = controls.getMeasuredHeight();
+        panel.removeAllViews();
+        panel.addView(controls, new FrameLayout.LayoutParams(-1, -1));
+        panelButtonDp = desired;
+        panelParams.height = height;
+        panelParams.x = clamp(panelAnchorX != null ? panelAnchorX : defaultPanelX(width), (int) frame.safe.left, (int) frame.safe.right - width);
+        panelParams.y = panelY(preferredY, width, height, panelParams.x);
+        try { manager.updateViewLayout(panel, panelParams); }
+        catch (RuntimeException unavailable) { hide(); }
+    }
+
+    private LinearLayout buildPanel(int buttonDp) {
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(8), dp(8), dp(8), dp(8));
-        content.setBackground(UiKit.squircle(UiKit.sheetSurface(!UiKit.isDark(), false), dp(18)));
-        UiKit.applySoftShadow(content, dp(18), dp(6));
-        TextView handle = text(context.getString(R.string.kongye_clicker_drag_panel), UiKit.TEXT_2);
-        handle.setTextSize(12f); handle.setSingleLine(true); handle.setEllipsize(TextUtils.TruncateAt.END);
+        content.setPadding(dp(4), dp(4), dp(4), dp(4));
+        content.setGravity(Gravity.CENTER_HORIZONTAL);
+        content.setBackground(UiKit.squircle(UiKit.sheetSurface(!UiKit.isDark(), false), dp(26)));
+        UiKit.applySoftShadow(content, dp(26), dp(5));
+        content.setContentDescription(stateText);
+
+        FrameLayout handle = new FrameLayout(context);
         handle.setContentDescription(context.getString(R.string.kongye_clicker_drag_description));
+        View grip = new View(context);
+        grip.setBackground(UiKit.squircle(UiKit.TEXT_3, dp(2)));
+        grip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        handle.addView(grip, new FrameLayout.LayoutParams(dp(18), dp(3), Gravity.CENTER));
         bindDrag(handle, false);
-        content.addView(handle, new LinearLayout.LayoutParams(-1, dp(40)));
-        status = text(stateText, UiKit.TEXT_2);
-        status.setTextSize(11.5f); status.setMaxLines(2); status.setEllipsize(TextUtils.TruncateAt.END);
-        content.addView(status, new LinearLayout.LayoutParams(-1, dp(40)));
-        LinearLayout first = row();
-        start = button(R.string.kongye_clicker_start, true, listener::start);
-        first.addView(start, new LinearLayout.LayoutParams(0, dp(48), 1));
-        LinearLayout.LayoutParams pauseLayout = new LinearLayout.LayoutParams(0, dp(48), 1); pauseLayout.leftMargin = dp(6);
-        first.addView(button(R.string.kongye_clicker_pause, false, listener::pause), pauseLayout);
-        content.addView(first, new LinearLayout.LayoutParams(-1, dp(48)));
-        LinearLayout.LayoutParams configureLayout = new LinearLayout.LayoutParams(-1, dp(48)); configureLayout.topMargin = dp(6);
-        content.addView(button(R.string.kongye_clicker_configure, false, listener::configure), configureLayout);
-        LinearLayout points = row();
-        addPoint = button(R.string.kongye_clicker_add_point, false, listener::addPoint);
-        points.addView(addPoint, new LinearLayout.LayoutParams(0, dp(48), 1));
-        removePoint = button(R.string.kongye_clicker_remove_point, false, () -> listener.removePoint(selectedPoint));
-        LinearLayout.LayoutParams removeLayout = new LinearLayout.LayoutParams(0, dp(48), 1); removeLayout.leftMargin = dp(6);
-        points.addView(removePoint, removeLayout);
-        LinearLayout.LayoutParams pointsLayout = new LinearLayout.LayoutParams(-1, dp(48)); pointsLayout.topMargin = dp(6);
-        content.addView(points, pointsLayout);
-        LinearLayout last = row();
-        last.addView(button(R.string.kongye_clicker_fold, false, this::collapse), new LinearLayout.LayoutParams(0, dp(48), 1));
-        LinearLayout.LayoutParams closeLayout = new LinearLayout.LayoutParams(0, dp(48), 1); closeLayout.leftMargin = dp(6);
-        last.addView(button(R.string.kongye_clicker_close, false, listener::close), closeLayout);
-        LinearLayout.LayoutParams lastLayout = new LinearLayout.LayoutParams(-1, dp(48)); lastLayout.topMargin = dp(6);
-        content.addView(last, lastLayout);
+        content.addView(handle, new LinearLayout.LayoutParams(-1, dp(20)));
+
+        countView = new TextView(context);
+        countView.setText("0");
+        countView.setTextColor(UiKit.INK);
+        countView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        countView.setTypeface(null, Typeface.BOLD);
+        countView.setGravity(Gravity.CENTER);
+        countView.setIncludeFontPadding(false);
+        countView.setSingleLine(true);
+        countView.setPadding(dp(2), 0, dp(2), 0);
+        countView.setBackground(UiKit.squircle(UiKit.CHIP, dp(9)));
+        countView.setContentDescription(context.getString(R.string.kongye_clicker_completed_count, completedCount));
+        if (Build.VERSION.SDK_INT >= 26) countView.setAutoSizeTextTypeUniformWithConfiguration(7, 11, 1, TypedValue.COMPLEX_UNIT_SP);
+        LinearLayout.LayoutParams countLayout = new LinearLayout.LayoutParams(-1, dp(18));
+        countLayout.topMargin = dp(1);
+        content.addView(countView, countLayout);
+
+        start = new ControlButton(KIconView.Type.PLAY_FILLED, R.string.kongye_clicker_start, true, buttonDp, this::onStartPause);
+        content.addView(start, buttonLayout(buttonDp, 0));
+        addPoint = new ControlButton(KIconView.Type.PLUS, R.string.kongye_clicker_add_point, false, buttonDp, listener::addPoint);
+        content.addView(addPoint, buttonLayout(buttonDp, dp(2)));
+        removePoint = new ControlButton(KIconView.Type.TRASH, R.string.kongye_clicker_remove_point, false, buttonDp,
+                () -> listener.removePoint(selectedPoint));
+        content.addView(removePoint, buttonLayout(buttonDp, dp(2)));
+        settingsButton = new ControlButton(KIconView.Type.SETTINGS, R.string.kongye_clicker_configure, false, buttonDp, () -> {
+            listener.pause();
+            openSettings();
+        });
+        content.addView(settingsButton, buttonLayout(buttonDp, dp(2)));
+        foldButton = new ControlButton(rightEdge ? KIconView.Type.CHEVRON_RIGHT : KIconView.Type.BACK,
+                R.string.kongye_clicker_fold, false, buttonDp, this::collapse);
+        content.addView(foldButton, buttonLayout(buttonDp, dp(2)));
+        closeButton = new ControlButton(KIconView.Type.CLOSE, R.string.kongye_clicker_close, false, buttonDp, listener::close);
+        content.addView(closeButton, buttonLayout(buttonDp, dp(2)));
         return content;
+    }
+
+    private LinearLayout.LayoutParams buttonLayout(int buttonDp, int topMargin) {
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, dp(buttonDp));
+        layout.topMargin = topMargin;
+        return layout;
+    }
+
+    private void onStartPause() {
+        if (running) listener.pause();
+        else listener.start();
     }
 
     private void bindDrag(View handle, boolean ball) {
@@ -427,12 +551,14 @@ final class ClickerOverlay {
             final ClickerPointerGesture pointer = new ClickerPointerGesture();
             float downX, downY;
             int originalX, originalY;
-            private void beginDrag(View view, WindowManager.LayoutParams layout) {
+            private void beginDrag(View view, WindowManager.LayoutParams layout, boolean fromLongPress) {
                 cancelLongPress(); dragging = true;
                 originalX = layout.x; originalY = layout.y;
                 if (ball) setBubbleDocked(false);
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-                showCloseTarget(); applyState();
+                // The narrow bar repositions itself; only its explicit long-press drag exposes close.
+                if (ball || fromLongPress) showCloseTarget(); else removeCloseTarget();
+                applyState();
             }
             @Override public boolean onTouch(View view, MotionEvent event) {
                 WindowManager.LayoutParams layout = ball ? bubbleParams : panelParams;
@@ -444,15 +570,16 @@ final class ClickerOverlay {
                         view.setAlpha(0.9f);
                         pendingLongPress = () -> {
                             pendingLongPress = null;
-                            if (frame != null && (ball ? bubbleParams : panelParams) == layout && pointer.longPress()) beginDrag(view, layout);
+                            if (frame != null && (ball ? bubbleParams : panelParams) == layout && pointer.longPress()) beginDrag(view, layout, true);
                         };
                         ui.postDelayed(pendingLongPress, ViewConfiguration.getLongPressTimeout());
                         return true;
                     case MotionEvent.ACTION_MOVE:
-                        if (pointer.move(event.getRawX(), event.getRawY(), ViewConfiguration.get(context).getScaledTouchSlop())) beginDrag(view, layout);
+                        if (pointer.move(event.getRawX(), event.getRawY(), ViewConfiguration.get(context).getScaledTouchSlop())) beginDrag(view, layout, false);
                         if (!pointer.dragging()) return true;
                         layout.x = clamp(originalX + Math.round(event.getRawX() - downX), (int) frame.safe.left, (int) frame.safe.right - layout.width);
                         layout.y = ClickerDock.keepY(originalY + event.getRawY() - downY, layout.height, frame.safe);
+                        if (!ball) panelAnchorX = layout.x;
                         try { manager.updateViewLayout(ball ? bubble : panel, layout); }
                         catch (RuntimeException unavailable) { listener.close(); return true; }
                         updateCloseTarget(event.getRawX(), event.getRawY());
@@ -466,8 +593,16 @@ final class ClickerOverlay {
                         boolean tap = pointer.finish(event.getActionMasked() == MotionEvent.ACTION_CANCEL);
                         dragging = false; removeCloseTarget();
                         if (delete) { listener.close(); return true; }
-                        if (wasDragging) { preferredY = layout.y; if (ball) dockBubble(); else collapse(); }
-                        else if (ball && tap) view.performClick();
+                        if (wasDragging) {
+                            preferredY = layout.y;
+                            if (ball) dockBubble();
+                            else {
+                                rightEdge = ClickerDock.rightSide(layout.x, layout.width, frame.safe);
+                                panelAnchorX = layout.x;
+                                listener.panelMoved(layout.x, layout.y);
+                                positionControls();
+                            }
+                        } else if (ball && tap) view.performClick();
                         applyState(); return true;
                     default: return true;
                 }
@@ -483,6 +618,7 @@ final class ClickerOverlay {
         int to = ClickerDock.edgeX(rightEdge, size, frame.safe);
         int direction = rightEdge ? 1 : -1;
         bubbleGlyph.half = true; bubbleGlyph.right = rightEdge;
+        panelAnchorX = null;
         if (!ValueAnimator.areAnimatorsEnabled()) { finishDock(); return; }
         dockAnimation = ValueAnimator.ofFloat(0f, 1f); dockAnimation.setDuration(220L);
         dockAnimation.addUpdateListener(animation -> {
@@ -536,32 +672,97 @@ final class ClickerOverlay {
     private void removeCloseTarget() { removeOwned(closeTarget); closeTarget = null; closeLabel = null; }
 
     private void syncMarkers() {
-        if (!expanded || frame == null || profile == null) return;
-        selectedPoint = Math.max(0, Math.min(selectedPoint, profile.points.size() - 1));
-        if (markers.size() != profile.points.size()) {
-            if (!markers.isEmpty() && profile.points.size() > markers.size()) selectedPoint = profile.points.size() - 1;
-            removeMarker();
-            for (int i = 0; i < profile.points.size(); i++) {
+        if (frame == null || profile == null) return;
+        List<MarkerState> previous = new ArrayList<>(markers);
+        markers.clear();
+        int oldCount = previous.size();
+        int newCount = profile.points.size();
+        if (newCount > oldCount) selectedPoint = newCount - 1;
+        else if (newCount < oldCount) selectedPoint = Math.min(selectedPoint, Math.max(0, newCount - 1));
+        if (newCount > 0) selectedPoint = clamp(selectedPoint, 0, newCount - 1);
+
+        boolean[] used = new boolean[previous.size()];
+        MarkerState[] resolved = new MarkerState[newCount];
+        // 1) same index and same point (ordinary update / selection).
+        for (int i = 0; i < newCount && i < previous.size(); i++) {
+            if (!used[i] && previous.get(i).point.equals(profile.points.get(i))) {
+                resolved[i] = previous.get(i); used[i] = true;
+            }
+        }
+        // 2) same point moved by an earlier deletion.
+        for (int i = 0; i < newCount; i++) {
+            if (resolved[i] != null) continue;
+            for (int j = 0; j < previous.size(); j++) {
+                if (!used[j] && previous.get(j).point.equals(profile.points.get(i))) {
+                    resolved[i] = previous.get(j); used[j] = true; break;
+                }
+            }
+        }
+        // 3) same index with changed coordinates: reuse the window for a moved point.
+        for (int i = 0; i < newCount; i++) {
+            if (resolved[i] != null) continue;
+            if (i < previous.size() && !used[i]) { resolved[i] = previous.get(i); used[i] = true; }
+        }
+        for (int i = 0; i < newCount; i++) {
+            ClickerPoint point = profile.points.get(i);
+            MarkerState marker = resolved[i];
+            if (marker == null) {
                 OwnedFrame root = owned("point");
                 PointView glyph = new PointView(context, i + 1);
+                glyph.setSelectedImmediate(i == selectedPoint);
                 root.addView(glyph, new FrameLayout.LayoutParams(-1, -1));
                 root.setContentDescription(context.getString(R.string.kongye_clicker_point_description, i + 1));
-                int size = dp(44);
-                MarkerState marker = new MarkerState(i, root, glyph, params(size, size, clickThrough, root));
+                int size = dp(MARKER_SIZE_DP);
+                marker = new MarkerState(i, point, root, glyph, params(size, size, clickThrough, root));
                 markers.add(marker);
                 positionMarkerParams(marker);
                 bindPointDrag(marker);
-                if (transitioning) root.setAlpha(0f);
                 manager.addView(root, marker.layout);
                 readyAfterDraw(marker);
-            }
-        } else if (!pointDragging) {
-            for (MarkerState marker : markers) {
-                int x = marker.layout.x, y = marker.layout.y;
-                positionMarkerParams(marker);
-                if (x != marker.layout.x || y != marker.layout.y) manager.updateViewLayout(marker.root, marker.layout);
+                markerWindowTransitions++;
+                glyph.animateAppear(() -> {
+                    markerWindowTransitions = Math.max(0, markerWindowTransitions - 1);
+                    applyState();
+                });
+            } else {
+                marker.index = i;
+                marker.point = point;
+                markers.add(marker);
+                marker.root.setContentDescription(context.getString(R.string.kongye_clicker_point_description, i + 1));
+                marker.glyph.animateNumber(i + 1, true);
+                marker.glyph.setSelected(i == selectedPoint, true);
+                if (!(pointDragging && marker.root == draggedRoot())) {
+                    int oldX = marker.layout.x, oldY = marker.layout.y;
+                    positionMarkerParams(marker);
+                    if (oldX != marker.layout.x || oldY != marker.layout.y) {
+                        try { manager.updateViewLayout(marker.root, marker.layout); }
+                        catch (RuntimeException unavailable) { hide(); return; }
+                    }
+                }
             }
         }
+        for (int j = 0; j < previous.size(); j++) {
+            if (!used[j]) retireMarker(previous.get(j));
+        }
+        if (settingsOpen) updateSettingsTitle();
+    }
+
+    private View draggedRoot;
+    private View draggedRoot() { return draggedRoot; }
+
+    private void retireMarker(MarkerState marker) {
+        retiringMarkers.add(marker);
+        marker.root.setContentDescription(context.getString(R.string.kongye_clicker_point_description, marker.index + 1));
+        marker.layout.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        try { manager.updateViewLayout(marker.root, marker.layout); }
+        catch (RuntimeException unavailable) { /* The window may already be detached. */ }
+        markerWindowTransitions++;
+        marker.glyph.animateExit(() -> {
+            retiringMarkers.remove(marker);
+            removeOwned(marker.root);
+            markerWindowTransitions = Math.max(0, markerWindowTransitions - 1);
+            applyState();
+        });
     }
 
     private void readyAfterDraw(MarkerState marker) {
@@ -570,7 +771,8 @@ final class ClickerOverlay {
             @Override public boolean onPreDraw() {
                 android.view.ViewTreeObserver observer = marker.root.getViewTreeObserver();
                 if (observer.isAlive()) observer.removeOnPreDrawListener(this);
-                if (markers.contains(marker) && generation == marker.inputGeneration && attached(marker.root)) marker.inputReady = true;
+                if ((markers.contains(marker) || retiringMarkers.contains(marker)) && generation == marker.inputGeneration
+                        && attached(marker.root)) marker.inputReady = true;
                 return true;
             }
         });
@@ -593,8 +795,18 @@ final class ClickerOverlay {
                 if (!markers.contains(marker) || frame == null || clickThrough || transitioning) return true;
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
-                        selectedPoint = marker.index; pointDragging = true; moved = false; listener.pause();
+                        boolean selectionChanged = selectedPoint != marker.index;
+                        selectedPoint = marker.index; pointDragging = true; moved = false; draggedRoot = marker.root;
+                        listener.pause();
                         downX = event.getRawX(); downY = event.getRawY(); oldX = marker.layout.x; oldY = marker.layout.y;
+                        if (settingsOpen) {
+                            if (selectionChanged) {
+                                ClickerProfile current = profile != null ? profile : ClickerController.getCurrentProfile(context);
+                                loadSettingsValues(current);
+                                if (settingsShowingProfiles) showSettingsEditor();
+                            }
+                            updateSettingsTitle();
+                        }
                         applyState(); return true;
                     case MotionEvent.ACTION_MOVE:
                         if (Math.hypot(event.getRawX() - downX, event.getRawY() - downY) > ViewConfiguration.get(context).getScaledTouchSlop()) moved = true;
@@ -604,14 +816,14 @@ final class ClickerOverlay {
                         try { manager.updateViewLayout(marker.root, marker.layout); } catch (RuntimeException unavailable) { listener.close(); }
                         return true;
                     case MotionEvent.ACTION_UP:
-                        pointDragging = false;
+                        pointDragging = false; draggedRoot = null;
                         if (moved) {
                             int[] where = new int[2]; marker.root.getLocationOnScreen(where);
                             listener.pointMoved(marker.index, where[0] + marker.root.getWidth() / 2f, where[1] + marker.root.getHeight() / 2f);
                         }
                         applyState(); return true;
                     case MotionEvent.ACTION_CANCEL:
-                        pointDragging = false; syncMarkers(); listener.pause(); applyState(); return true;
+                        pointDragging = false; draggedRoot = null; syncMarkers(); listener.pause(); applyState(); return true;
                     default: return true;
                 }
             }
@@ -619,14 +831,15 @@ final class ClickerOverlay {
     }
 
     private static final class MarkerState {
-        final int index;
+        int index;
+        ClickerPoint point;
         final OwnedFrame root;
         final PointView glyph;
         final WindowManager.LayoutParams layout;
         boolean inputReady;
         long inputGeneration;
-        MarkerState(int index, OwnedFrame root, PointView glyph, WindowManager.LayoutParams layout) {
-            this.index = index; this.root = root; this.glyph = glyph; this.layout = layout;
+        MarkerState(int index, ClickerPoint point, OwnedFrame root, PointView glyph, WindowManager.LayoutParams layout) {
+            this.index = index; this.point = point; this.root = root; this.glyph = glyph; this.layout = layout;
         }
     }
 
@@ -642,22 +855,11 @@ final class ClickerOverlay {
         return layout;
     }
 
-    private TextView button(int label, boolean primary, Runnable action) {
-        TextView button = text(context.getString(label), primary ? 0xFFFAF4EC : UiKit.INK);
-        button.setTypeface(null, Typeface.BOLD); button.setContentDescription(context.getString(label));
-        button.setBackground(UiKit.squircle(primary ? UiKit.ROSE : UiKit.CHIP, dp(12)));
-        UiKit.bindPressScale(button, 0.97f, () -> { if (!transitioning) action.run(); }, null);
-        if (label != R.string.kongye_clicker_start) button.setOnTouchListener((view, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN && view.isEnabled()) listener.pause();
-            return false;
-        });
-        return button;
-    }
     private TextView text(String label, int color) {
         TextView view = new TextView(context); view.setText(label); view.setTextColor(color); view.setTextSize(14f);
         view.setGravity(Gravity.CENTER); view.setIncludeFontPadding(false); return view;
     }
-    private LinearLayout row() { LinearLayout row = new LinearLayout(context); row.setOrientation(LinearLayout.HORIZONTAL); return row; }
+
     private void afterLayout(OwnedFrame root, Runnable action) {
         root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View view, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
@@ -667,26 +869,443 @@ final class ClickerOverlay {
             }
         });
     }
+
     private void cancelLongPress() { if (pendingLongPress != null) ui.removeCallbacks(pendingLongPress); pendingLongPress = null; }
     private void stopDockAnimation() {
         if (dockAnimation == null) return;
         dockAnimation.removeAllListeners(); dockAnimation.removeAllUpdateListeners(); dockAnimation.cancel(); dockAnimation = null;
     }
 
+    // ---------- Floating settings window ----------
+
+    private void openSettings() {
+        if (frame == null || settingsOpen || transitioning) return;
+        if (settings != null) removeSettingsWindow();
+        UiKit.syncTheme(context);
+        settings = owned("settings");
+        buildSettingsWindow(settings);
+        settingsOpen = true;
+        int width = Math.min(dp(320), Math.max(dp(220), (int) (frame.safe.right - frame.safe.left) - dp(16)));
+        int height = Math.min(dp(480), Math.max(dp(260), (int) (frame.safe.bottom - frame.safe.top) - dp(16)));
+        int x = clamp(Math.round((frame.safe.left + frame.safe.right - width) / 2f), (int) frame.safe.left + dp(8), (int) frame.safe.right - width - dp(8));
+        int y = clamp((int) frame.safe.top + dp(8), (int) frame.safe.top, (int) frame.safe.bottom - height);
+        settingsParams = params(width, height, false, settings);
+        settingsParams.x = x; settingsParams.y = y;
+        try {
+            manager.addView(settings, settingsParams);
+        } catch (RuntimeException unavailable) {
+            removeSettingsWindow();
+            return;
+        }
+        ClickerProfile current = profile != null ? profile : ClickerController.getCurrentProfile(context);
+        loadSettingsValues(current);
+        showSettingsEditor();
+        applyState();
+    }
+
+    private void positionSettings() {
+        if (!settingsOpen || settings == null || settingsParams == null || frame == null) return;
+        int width = Math.min(dp(320), Math.max(dp(220), (int) (frame.safe.right - frame.safe.left) - dp(16)));
+        int height = Math.min(dp(480), Math.max(dp(260), (int) (frame.safe.bottom - frame.safe.top) - dp(16)));
+        int x = clamp(Math.round((frame.safe.left + frame.safe.right - width) / 2f), (int) frame.safe.left + dp(8), (int) frame.safe.right - width - dp(8));
+        int y = clamp((int) frame.safe.top + dp(8), (int) frame.safe.top, (int) frame.safe.bottom - height);
+        if (width != settingsParams.width || height != settingsParams.height || x != settingsParams.x || y != settingsParams.y) {
+            settingsParams.width = width; settingsParams.height = height; settingsParams.x = x; settingsParams.y = y;
+            try { manager.updateViewLayout(settings, settingsParams); } catch (RuntimeException unavailable) { removeSettingsWindow(); }
+        }
+    }
+
+    private void buildSettingsWindow(OwnedFrame root) {
+        root.setBackground(UiKit.squircle(UiKit.sheetSurface(!UiKit.isDark(), false), dp(22)));
+        root.setClipToOutline(true);
+        UiKit.applySoftShadow(root, dp(22), dp(8));
+        ScrollView scroll = new ScrollView(context);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setFillViewport(true);
+        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout content = new LinearLayout(context);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(12), dp(10), dp(12), dp(12));
+        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
+
+        LinearLayout header = new LinearLayout(context);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        settingsTitle = new TextView(context);
+        settingsTitle.setTextSize(15f);
+        settingsTitle.setTypeface(null, Typeface.BOLD);
+        settingsTitle.setTextColor(UiKit.INK);
+        settingsTitle.setSingleLine(true);
+        header.addView(settingsTitle, new LinearLayout.LayoutParams(0, dp(40), 1));
+        ControlButton close = new ControlButton(KIconView.Type.CLOSE, R.string.kongye_clicker_settings_close, false, 40, this::closeSettings);
+        header.addView(close, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        content.addView(header, new LinearLayout.LayoutParams(-1, dp(40)));
+
+        settingsProfileInfo = new TextView(context);
+        settingsProfileInfo.setTextColor(UiKit.TEXT_2);
+        settingsProfileInfo.setTextSize(11.5f);
+        settingsProfileInfo.setSingleLine(true);
+        content.addView(settingsProfileInfo, new LinearLayout.LayoutParams(-1, dp(20)));
+
+        settingsError = new TextView(context);
+        settingsError.setTextColor(UiKit.warningText());
+        settingsError.setTextSize(11.5f);
+        settingsError.setVisibility(View.GONE);
+        settingsError.setPadding(0, dp(2), 0, dp(2));
+        content.addView(settingsError, new LinearLayout.LayoutParams(-1, -2));
+
+        settingsEditor = new LinearLayout(context);
+        settingsEditor.setOrientation(LinearLayout.VERTICAL);
+        content.addView(settingsEditor, new LinearLayout.LayoutParams(-1, -2));
+        int[] labels = new int[]{R.string.kongye_clicker_press, R.string.kongye_clicker_interval,
+                R.string.kongye_clicker_radius, R.string.kongye_clicker_count};
+        for (int i = 0; i < SETTINGS_FIELDS; i++) {
+            final int index = i;
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView label = new TextView(context);
+            label.setText(context.getString(labels[i]));
+            label.setTextColor(UiKit.TEXT_2);
+            label.setTextSize(11.5f);
+            row.addView(label, new LinearLayout.LayoutParams(0, dp(36), 1));
+            TextView value = new TextView(context);
+            value.setTextSize(14f);
+            value.setTextColor(UiKit.INK);
+            value.setGravity(Gravity.CENTER);
+            value.setSingleLine(true);
+            value.setContentDescription(context.getString(labels[i]));
+            value.setPadding(dp(6), 0, dp(6), 0);
+            value.setOnClickListener(v -> {
+                settingsActiveField = index;
+                clearSettingsError();
+                updateSettingsFieldStyles();
+            });
+            row.addView(value, new LinearLayout.LayoutParams(dp(112), dp(36)));
+            settingsValueViews[i] = value;
+            LinearLayout.LayoutParams rowLayout = new LinearLayout.LayoutParams(-1, dp(38));
+            if (i > 0) rowLayout.topMargin = dp(2);
+            settingsEditor.addView(row, rowLayout);
+        }
+
+        LinearLayout keypad = new LinearLayout(context);
+        keypad.setOrientation(LinearLayout.VERTICAL);
+        String[] keys = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "清空", "0", "退格"};
+        for (int r = 0; r < 4; r++) {
+            LinearLayout keyRow = new LinearLayout(context);
+            keyRow.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < 3; c++) {
+                final String key = keys[r * 3 + c];
+                TextView button = new TextView(context);
+                button.setText(key);
+                button.setTextSize(14f);
+                button.setTypeface(null, Typeface.BOLD);
+                button.setTextColor(UiKit.INK);
+                button.setGravity(Gravity.CENTER);
+                button.setBackground(UiKit.squircle(UiKit.CHIP, dp(10)));
+                button.setContentDescription(key.equals("清空") ? context.getString(R.string.kongye_clicker_key_clear)
+                        : key.equals("退格") ? context.getString(R.string.kongye_clicker_key_backspace)
+                        : context.getString(R.string.kongye_clicker_key_digit, Integer.parseInt(key)));
+                LinearLayout.LayoutParams keyLayout = new LinearLayout.LayoutParams(0, dp(34), 1);
+                keyLayout.setMargins(dp(2), dp(2), dp(2), dp(2));
+                keyRow.addView(button, keyLayout);
+                UiKit.bindPressScale(button, 0.94f, () -> onSettingsKey(key), null);
+            }
+            settingsEditor.addView(keyRow, new LinearLayout.LayoutParams(-1, dp(38)));
+        }
+
+        LinearLayout actions = new LinearLayout(context);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout first = new LinearLayout(context);
+        first.setOrientation(LinearLayout.HORIZONTAL);
+        TextView save = settingsActionButton(R.string.kongye_clicker_save_update, true, () -> saveSettings(false));
+        first.addView(save, weightedActionLayout(0));
+        TextView saveAs = settingsActionButton(R.string.kongye_clicker_save_as, false, () -> saveSettings(true));
+        first.addView(saveAs, weightedActionLayout(dp(6)));
+        actions.addView(first, new LinearLayout.LayoutParams(-1, dp(42)));
+        LinearLayout second = new LinearLayout(context);
+        second.setOrientation(LinearLayout.HORIZONTAL);
+        TextView load = settingsActionButton(R.string.kongye_clicker_load, false, this::showProfileList);
+        second.addView(load, new LinearLayout.LayoutParams(-1, dp(42)));
+        LinearLayout.LayoutParams secondLayout = new LinearLayout.LayoutParams(-1, dp(42));
+        secondLayout.topMargin = dp(6);
+        actions.addView(second, secondLayout);
+        LinearLayout.LayoutParams actionsLayout = new LinearLayout.LayoutParams(-1, -2);
+        actionsLayout.topMargin = dp(8);
+        settingsEditor.addView(actions, actionsLayout);
+
+        settingsProfiles = new LinearLayout(context);
+        settingsProfiles.setOrientation(LinearLayout.VERTICAL);
+        settingsProfiles.setVisibility(View.GONE);
+        content.addView(settingsProfiles, new LinearLayout.LayoutParams(-1, -2));
+        settingsProfileList = new LinearLayout(context);
+        settingsProfileList.setOrientation(LinearLayout.VERTICAL);
+        settingsProfiles.addView(settingsProfileList, new LinearLayout.LayoutParams(-1, -2));
+        updateSettingsTitle();
+    }
+
+    private LinearLayout.LayoutParams weightedActionLayout(int leftMargin) {
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(0, dp(42), 1);
+        layout.leftMargin = leftMargin;
+        return layout;
+    }
+
+    private TextView settingsActionButton(int titleRes, boolean primary, Runnable action) {
+        TextView button = text(context.getString(titleRes), primary ? 0xFFFAF4EC : UiKit.INK);
+        button.setTypeface(null, Typeface.BOLD);
+        button.setTextSize(13.5f);
+        button.setContentDescription(context.getString(titleRes));
+        button.setBackground(UiKit.squircle(primary ? UiKit.ROSE : UiKit.CHIP, dp(12)));
+        UiKit.bindPressScale(button, 0.97f, action, null);
+        return button;
+    }
+
+    private void onSettingsKey(String key) {
+        int maxLength = settingsActiveField == 0 ? 4 : settingsActiveField == 1 ? 8 : settingsActiveField == 2 ? 5 : 10;
+        String current = settingsValues[settingsActiveField];
+        if ("清空".equals(key)) current = "";
+        else if ("退格".equals(key)) current = current.isEmpty() ? "" : current.substring(0, current.length() - 1);
+        else {
+            if (current.equals("0")) current = "";
+            if (current.length() < maxLength) current = current + key;
+        }
+        settingsValues[settingsActiveField] = current;
+        clearSettingsError();
+        updateSettingsValueViews();
+    }
+
+    private void updateSettingsValueViews() {
+        for (int i = 0; i < SETTINGS_FIELDS; i++) {
+            if (settingsValueViews[i] != null) settingsValueViews[i].setText(settingsValues[i]);
+        }
+    }
+
+    private void updateSettingsFieldStyles() {
+        int stroke = UiKit.LINE;
+        for (int i = 0; i < SETTINGS_FIELDS; i++) {
+            TextView view = settingsValueViews[i];
+            if (view == null) continue;
+            boolean active = i == settingsActiveField;
+            view.setSelected(active);
+            view.setBackground(UiKit.squircleBorder(active ? UiKit.ROSE_SOFT : UiKit.CHIP,
+                    active ? UiKit.ROSE : UiKit.LINE, dp(active ? 1.5f : 1f), dp(10)));
+        }
+    }
+
+    private void loadSettingsValues(ClickerProfile value) {
+        if (value == null) return;
+        ClickerPoint point = null;
+        if (!value.points.isEmpty()) {
+            selectedPoint = clamp(selectedPoint, 0, value.points.size() - 1);
+            point = value.points.get(selectedPoint);
+        }
+        settingsValues[0] = Integer.toString(value.effectivePressDurationMs(point));
+        settingsValues[1] = Integer.toString(value.effectiveIntervalMs(point));
+        settingsValues[2] = Integer.toString(value.effectiveOffsetRadiusPx(point));
+        settingsValues[3] = Integer.toString(value.clickCount);
+        settingsActiveField = 0;
+        updateSettingsValueViews();
+        updateSettingsFieldStyles();
+        clearSettingsError();
+    }
+
+    private void updateSettingsTitle() {
+        if (settingsTitle != null) {
+            String title = context.getString(R.string.kongye_clicker_settings_point, Math.max(1, selectedPoint + 1));
+            settingsTitle.setText(title);
+            settingsTitle.setContentDescription(title);
+        }
+        if (settingsProfileInfo != null) {
+            ClickerProfile current = profile != null ? profile : null;
+            settingsProfileInfo.setText(current != null && !current.name.isEmpty()
+                    ? current.name : context.getString(R.string.kongye_clicker_settings_unnamed));
+        }
+    }
+
+    private void clearSettingsError() {
+        if (settingsError != null) { settingsError.setText(""); settingsError.setVisibility(View.GONE); }
+    }
+
+    private void showSettingsError(int message) {
+        if (settingsError != null) { settingsError.setText(message); settingsError.setVisibility(View.VISIBLE); }
+    }
+
+    private int settingsInteger(int index, int min, int max) {
+        String value = settingsValues[index];
+        if (value == null || !value.matches("[0-9]{1,10}")) throw new SettingsInvalid(index);
+        long parsed;
+        try { parsed = Long.parseLong(value); } catch (NumberFormatException overflow) { throw new SettingsInvalid(index); }
+        if (parsed < min || parsed > max) throw new SettingsInvalid(index);
+        return (int) parsed;
+    }
+
+    private void saveSettings(boolean saveAsNew) {
+        try {
+            int press = settingsInteger(0, ClickerProfile.MIN_PRESS_MS, ClickerProfile.MAX_PRESS_MS);
+            int interval = settingsInteger(1, ClickerProfile.MIN_INTERVAL_MS, ClickerProfile.MAX_INTERVAL_MS);
+            int radius = settingsInteger(2, 0, ClickerProfile.MAX_RADIUS_PX);
+            int count = settingsInteger(3, 0, Integer.MAX_VALUE);
+            ClickerProfile current = ClickerController.getCurrentProfile(context);
+            if (current.points.isEmpty()) throw new IllegalStateException("Missing selected click point");
+            selectedPoint = clamp(selectedPoint, 0, current.points.size() - 1);
+            ClickerProfile edited = current.withClickCount(count)
+                    .withPointParameters(selectedPoint, press, interval, radius);
+            String name;
+            if (saveAsNew) {
+                String root = current.name.isEmpty() ? context.getString(R.string.kongye_clicker_default_profile) : current.name + " 副本";
+                name = uniqueProfileName(root);
+            } else {
+                name = current.id.isEmpty() ? uniqueProfileName(context.getString(R.string.kongye_clicker_default_profile)) : current.name;
+            }
+            ClickerProfile saved = ClickerController.applyAndSaveProfile(context, edited, name, saveAsNew);
+            profile = saved;
+            loadSettingsValues(saved);
+            clearSettingsError();
+            Toast.makeText(context, R.string.kongye_clicker_saved, Toast.LENGTH_SHORT).show();
+            applyState();
+            syncMarkers();
+        } catch (SettingsInvalid invalid) {
+            settingsActiveField = invalid.field;
+            updateSettingsFieldStyles();
+            showSettingsError(R.string.kongye_clicker_input_error);
+        } catch (IllegalArgumentException invalid) {
+            showSettingsError(R.string.kongye_clicker_input_error);
+        } catch (IllegalStateException failed) {
+            showSettingsError(failed.getMessage() != null && failed.getMessage().contains("32")
+                    ? R.string.kongye_clicker_profile_limit : R.string.kongye_clicker_store_error);
+        } catch (RuntimeException failed) {
+            showSettingsError(R.string.kongye_clicker_store_error);
+        }
+    }
+
+    private String uniqueProfileName(String root) {
+        String base = root == null ? "" : root.trim();
+        if (base.isEmpty()) base = context.getString(R.string.kongye_clicker_default_profile);
+        Set<String> used = new HashSet<>();
+        for (ClickerProfile existing : ClickerController.getProfiles(context)) {
+            used.add(existing.name.toLowerCase(Locale.ROOT));
+        }
+        for (int n = 1; n < 1000; n++) {
+            String suffix = n == 1 ? "" : " " + n;
+            int limit = ClickerProfile.MAX_NAME_LENGTH - suffix.length();
+            String prefix = base.length() > limit ? base.substring(0, limit) : base;
+            String candidate = prefix + suffix;
+            if (!used.contains(candidate.toLowerCase(Locale.ROOT))) return candidate;
+        }
+        throw new IllegalArgumentException("No free profile name");
+    }
+
+    private void showProfileList() {
+        if (settingsProfiles == null || settingsEditor == null) return;
+        settingsShowingProfiles = true;
+        settingsEditor.setVisibility(View.GONE);
+        settingsProfiles.setVisibility(View.VISIBLE);
+        settingsProfileList.removeAllViews();
+        settingsTitle.setText(R.string.kongye_clicker_load);
+        settingsTitle.setContentDescription(context.getString(R.string.kongye_clicker_load));
+        clearSettingsError();
+        TextView back = settingsActionButton(R.string.kongye_clicker_settings_back, false, this::showSettingsEditor);
+        settingsProfileList.addView(back, new LinearLayout.LayoutParams(-1, dp(40)));
+        try {
+            List<ClickerProfile> profiles = ClickerController.getProfiles(context);
+            if (profiles.isEmpty()) {
+                TextView empty = text(context.getString(R.string.kongye_clicker_no_profiles), UiKit.TEXT_2);
+                empty.setTextSize(12f); empty.setPadding(dp(4), dp(12), dp(4), dp(4));
+                settingsProfileList.addView(empty, new LinearLayout.LayoutParams(-1, -2));
+                return;
+            }
+            for (ClickerProfile saved : profiles) {
+                LinearLayout row = new LinearLayout(context);
+                row.setOrientation(LinearLayout.VERTICAL);
+                row.setPadding(dp(10), dp(8), dp(10), dp(8));
+                row.setBackground(UiKit.squircle(UiKit.CHIP, dp(12)));
+                TextView name = text(saved.name, UiKit.INK); name.setTextSize(14f); name.setGravity(Gravity.START); name.setTypeface(null, Typeface.BOLD);
+                row.addView(name, new LinearLayout.LayoutParams(-1, -2));
+                String summary = context.getString(R.string.kongye_clicker_press_summary, saved.pressDurationMs, saved.intervalMs,
+                        saved.clickCount == 0 ? context.getString(R.string.kongye_clicker_unlimited) : Integer.toString(saved.clickCount),
+                        saved.offsetRadiusPx) + " · " + context.getString(R.string.kongye_clicker_point_summary, saved.points.size());
+                TextView detail = text(summary, UiKit.TEXT_2); detail.setTextSize(11f); detail.setGravity(Gravity.START);
+                row.addView(detail, new LinearLayout.LayoutParams(-1, -2));
+                row.setContentDescription(context.getString(R.string.kongye_clicker_profile_row, saved.name));
+                UiKit.bindPressScale(row, 0.98f, () -> loadProfileFromSettings(saved), null);
+                LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
+                layout.topMargin = dp(6);
+                settingsProfileList.addView(row, layout);
+            }
+        } catch (RuntimeException failed) {
+            showSettingsError(R.string.kongye_clicker_store_error);
+        }
+    }
+
+    private void showSettingsEditor() {
+        settingsShowingProfiles = false;
+        if (settingsProfiles != null) settingsProfiles.setVisibility(View.GONE);
+        if (settingsEditor != null) settingsEditor.setVisibility(View.VISIBLE);
+        clearSettingsError();
+        updateSettingsTitle();
+    }
+
+    private void loadProfileFromSettings(ClickerProfile saved) {
+        try {
+            if (!ClickerController.loadProfile(context, saved.id)) {
+                showSettingsError(R.string.kongye_clicker_missing_profile);
+                return;
+            }
+            profile = ClickerController.getCurrentProfile(context);
+            loadSettingsValues(profile);
+            showSettingsEditor();
+            Toast.makeText(context, R.string.kongye_clicker_loaded, Toast.LENGTH_SHORT).show();
+            applyState();
+            syncMarkers();
+        } catch (RuntimeException failed) {
+            showSettingsError(R.string.kongye_clicker_store_error);
+        }
+    }
+
+    private void closeSettings() {
+        removeSettingsWindow();
+        applyState();
+    }
+
+    private void removeSettingsWindow() {
+        settingsOpen = false;
+        settingsShowingProfiles = false;
+        removeOwned(settings);
+        settings = null; settingsParams = null;
+        settingsEditor = null; settingsProfiles = null; settingsProfileList = null;
+        settingsTitle = null; settingsProfileInfo = null; settingsError = null;
+        for (int i = 0; i < SETTINGS_FIELDS; i++) settingsValueViews[i] = null;
+    }
+
+    private static final class SettingsInvalid extends RuntimeException {
+        final int field;
+        SettingsInvalid(int field) { this.field = field; }
+    }
+
+    // ---------- Lifecycle ----------
+
     void hide() {
-        cancelLongPress(); stopDockAnimation(); cancelEntryAnimation(); removeCloseTarget(); removeMarker(); removePanel(); removeBubble();
+        cancelLongPress(); stopDockAnimation(); cancelEntryAnimation(); removeCloseTarget();
+        removeSettingsWindow();
+        removeMarker(); removePanel(); removeBubble();
         frame = null; profile = null; expanded = false; dragging = false; pointDragging = false;
+        panelAnchorX = null; savedPanelX = null; markerWindowTransitions = 0;
     }
     void destroy() { hide(); retiredWindowIds.clear(); retiredTokens.clear(); ui.removeCallbacksAndMessages(null); }
-    private void removePanel() { removeOwned(panel); panel = null; panelParams = null; status = null; start = null; addPoint = null; removePoint = null; }
+    private void removePanel() { removeOwned(panel); panel = null; panelParams = null; start = null; addPoint = null; removePoint = null; settingsButton = null; foldButton = null; closeButton = null; countView = null; panelButtonDp = PANEL_BUTTON_DP; }
     private void removeBubble() { removeOwned(bubble); bubble = null; bubbleGlyph = null; bubbleParams = null; }
-    private void removeMarker() { for (MarkerState marker : markers) removeOwned(marker.root); markers.clear(); pointDragging = false; }
+    private void removeMarker() {
+        for (MarkerState marker : markers) { marker.glyph.cancelAnimations(); removeOwned(marker.root); }
+        markers.clear();
+        for (MarkerState marker : retiringMarkers) { marker.glyph.cancelAnimations(); removeOwned(marker.root); }
+        retiringMarkers.clear(); pointDragging = false; draggedRoot = null; markerWindowTransitions = 0;
+    }
     private OwnedFrame owned(String kind) { return new OwnedFrame(context, ownerToken + ":" + kind + "_" + (++nextWindow)); }
     private void removeOwned(OwnedFrame view) {
         if (view == null) return;
         int id = windowId(view);
-        if (id >= 0) { if (retiredWindowIds.size() == ClickerProfile.MAX_POINTS * 2 + 16) retiredWindowIds.removeFirst(); retiredWindowIds.addLast(id); }
-        if (retiredTokens.size() == ClickerProfile.MAX_POINTS * 2 + 16) retiredTokens.removeFirst(); retiredTokens.addLast(view.token);
+        if (id >= 0) { if (retiredWindowIds.size() == ClickerProfile.MAX_POINTS * 2 + 24) retiredWindowIds.removeFirst(); retiredWindowIds.addLast(id); }
+        if (retiredTokens.size() == ClickerProfile.MAX_POINTS * 2 + 24) retiredTokens.removeFirst(); retiredTokens.addLast(view.token);
         view.animate().cancel();
         try { manager.removeViewImmediate(view); } catch (RuntimeException alreadyRemoved) { }
     }
@@ -700,42 +1319,349 @@ final class ClickerOverlay {
     private static int clamp(int value, int min, int max) { return Math.max(min, Math.min(value, Math.max(min, max))); }
     private int dp(float value) { return UiKit.dp(context, value); }
 
+    private final class ControlButton extends FrameLayout {
+        private KIconView icon;
+        private final View pressTint;
+        private final int iconSize;
+        private KIconView.Type iconType;
+        private final int iconColor;
+        private int labelRes;
+        private final Runnable action;
+        private final int radius;
+        private boolean pressed;
+        private boolean longPressed;
+        private Runnable hintTask;
+
+        ControlButton(KIconView.Type type, int labelRes, boolean primary, int sizeDp, Runnable action) {
+            super(context);
+            this.iconType = type; this.labelRes = labelRes; this.action = action;
+            radius = dp(16);
+            iconColor = primary ? 0xFFFAF4EC : UiKit.INK;
+            iconSize = dp(sizeDp * 24f / 48f);
+            setClickable(true); setLongClickable(true); setFocusable(true);
+            setContentDescription(context.getString(labelRes));
+            setBackground(UiKit.squircle(primary ? UiKit.ROSE : UiKit.CHIP, radius));
+            pressTint = new View(context);
+            pressTint.setBackground(UiKit.squircle(0x33FFFFFF, radius));
+            pressTint.setAlpha(0f);
+            pressTint.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(pressTint, new FrameLayout.LayoutParams(-1, -1));
+            icon = new KIconView(context, type, iconColor);
+            icon.setStrokeWidthDp(2.15f);
+            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(icon, new FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER));
+            setOnLongClickListener(v -> {
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                Toast.makeText(context, context.getString(labelRes), Toast.LENGTH_SHORT).show();
+                return true;
+            });
+            setOnTouchListener((v, event) -> {
+                int actionMask = event.getActionMasked();
+                if (actionMask == MotionEvent.ACTION_DOWN) {
+                    if (!isEnabled()) return true;
+                    pressed = true; longPressed = false; animateVisual(true);
+                    cancelHint();
+                    hintTask = () -> {
+                        hintTask = null;
+                        if (pressed && isEnabled()) { longPressed = true; performLongClick(); }
+                    };
+                    ui.postDelayed(hintTask, ViewConfiguration.getLongPressTimeout());
+                    return true;
+                }
+                if (actionMask == MotionEvent.ACTION_MOVE) {
+                    if (pressed) {
+                        boolean inside = event.getX() >= 0 && event.getY() >= 0
+                                && event.getX() < getWidth() && event.getY() < getHeight();
+                        if (!inside) { cancelHint(); pressed = false; animateVisual(false); }
+                    }
+                    return true;
+                }
+                if (actionMask == MotionEvent.ACTION_UP || actionMask == MotionEvent.ACTION_CANCEL) {
+                    cancelHint();
+                    boolean inside = event.getX() >= 0 && event.getY() >= 0
+                            && event.getX() < getWidth() && event.getY() < getHeight();
+                    boolean click = actionMask == MotionEvent.ACTION_UP && pressed && !longPressed && inside && isEnabled();
+                    pressed = false;
+                    animateVisual(false);
+                    if (click) performClick();
+                    return true;
+                }
+                return true;
+            });
+            addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) { }
+                @Override public void onViewDetachedFromWindow(View v) {
+                    cancelHint(); animate().cancel(); pressTint.animate().cancel();
+                    if (icon != null) { icon.animate().cancel(); }
+                }
+            });
+        }
+
+        void setLabel(int res) {
+            if (labelRes == res) return;
+            labelRes = res;
+            setContentDescription(context.getString(res));
+        }
+
+        void setControlEnabled(boolean enabled) {
+            if (isEnabled() == enabled) return;
+            if (!enabled) { cancelHint(); pressed = false; }
+            setEnabled(enabled);
+            animateVisual(false);
+        }
+
+        private void cancelHint() {
+            if (hintTask != null) ui.removeCallbacks(hintTask);
+            hintTask = null;
+        }
+
+        private void animateVisual(boolean down) {
+            float scale = down ? 0.90f : 1f;
+            float alpha = (isEnabled() ? 1f : 0.42f) * (down ? 0.88f : 1f);
+            if (!isAttachedToWindow() || !ValueAnimator.areAnimatorsEnabled()) {
+                setScaleX(scale); setScaleY(scale); setAlpha(alpha);
+                pressTint.setAlpha(down ? 1f : 0f);
+                return;
+            }
+            animate().cancel();
+            animate().scaleX(scale).scaleY(scale).alpha(alpha)
+                    .setDuration(down ? 80L : 150L).setInterpolator(new DecelerateInterpolator()).start();
+            pressTint.animate().cancel();
+            pressTint.animate().alpha(down ? 1f : 0f).setDuration(down ? 70L : 150L).start();
+        }
+
+        void setIcon(KIconView.Type type, boolean animate) {
+            if (type == iconType) return;
+            if (!animate || !isAttachedToWindow() || !ValueAnimator.areAnimatorsEnabled()) {
+                iconType = type; icon.setIcon(type, iconColor); return;
+            }
+            final KIconView old = icon;
+            final KIconView next = new KIconView(context, type, iconColor);
+            next.setStrokeWidthDp(2.15f);
+            next.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            next.setAlpha(0f); next.setScaleX(0.72f); next.setScaleY(0.72f);
+            addView(next, new FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER));
+            old.animate().alpha(0f).scaleX(0.72f).scaleY(0.72f).setDuration(130L).start();
+            next.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(150L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> { if (old.getParent() == this) removeView(old); }).start();
+            icon = next; iconType = type;
+        }
+
+        @Override public boolean performClick() {
+            super.performClick();
+            if (isEnabled()) action.run();
+            return true;
+        }
+    }
+
     private static final class OwnedFrame extends FrameLayout {
         final String token;
         OwnedFrame(Context context, String token) { super(context); this.token = token; setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES); }
         @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) { super.onInitializeAccessibilityNodeInfo(info); info.getExtras().putString(WINDOW_TOKEN, token); }
     }
+
     private static final class BubbleView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         boolean busy, half, right;
         BubbleView(Context context) { super(context); }
         @Override protected void onDraw(Canvas canvas) {
-            float x = getWidth() / 2f, y = getHeight() / 2f, r = Math.min(x, y) - UiKit.dp(getContext(), 2);
-            paint.setStyle(Paint.Style.FILL); paint.setColor(busy ? 0xFF38845B : UiKit.ROSE); canvas.drawCircle(x, y, r, paint);
-            // An inward chevron remains in the visible half; it is not the crosshair click point.
+            float x = getWidth() / 2f, y = getHeight() / 2f;
+            float outer = Math.min(x, y) - UiKit.dp(getContext(), 4);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(busy ? 0xFF38845B : UiKit.ROSE);
+            canvas.drawCircle(x, y, outer, paint);
+            // Subtle inner rim gives the half-docked entry a controlled padding without a heavy border.
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(UiKit.dp(getContext(), 1.2f));
+            paint.setColor(0x33FFFFFF);
+            canvas.drawCircle(x, y, outer - UiKit.dp(getContext(), 2.2f), paint);
+            // The inward chevron sits inside the visible half, never on the target click points.
             float cx = half ? (right ? x / 2f : x * 1.5f) : x;
-            float d = UiKit.dp(getContext(), 4), h = UiKit.dp(getContext(), 6);
+            float d = UiKit.dp(getContext(), 3.8f), h = UiKit.dp(getContext(), 5.2f);
             float direction = half && right ? -1f : 1f;
-            paint.setColor(Color.WHITE); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(UiKit.dp(getContext(), 2.5f)); paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setColor(Color.WHITE); paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(UiKit.dp(getContext(), 2.2f)); paint.setStrokeCap(Paint.Cap.ROUND);
             canvas.drawLine(cx - direction * d, y - h, cx + direction * d, y, paint);
             canvas.drawLine(cx + direction * d, y, cx - direction * d, y + h, paint);
         }
     }
+
     private static final class PointView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final String number;
-        boolean selected;
-        PointView(Context context, int number) { super(context); this.number = Integer.toString(number); }
+        int number;
+        int oldNumber;
+        float numberMix = 1f;
+        float selection;
+        float selectedTarget;
+        float appear = 1f;
+        float exitProgress;
+        private ValueAnimator selectionAnim;
+        private ValueAnimator appearAnim;
+        private ValueAnimator exitAnim;
+        private ValueAnimator numberAnim;
+
+        PointView(Context context, int number) {
+            super(context);
+            this.number = number; this.oldNumber = number;
+        }
+
+        void setSelectedImmediate(boolean selected) {
+            cancelSelection();
+            selectedTarget = selected ? 1f : 0f;
+            selection = selectedTarget;
+            invalidate();
+        }
+
+        void setSelected(boolean selected, boolean animate) {
+            float target = selected ? 1f : 0f;
+            if (target == selectedTarget && (selectionAnim != null || selection == target)) {
+                selectedTarget = target;
+                return;
+            }
+            selectedTarget = target;
+            cancelSelection();
+            if (!animate || !ValueAnimator.areAnimatorsEnabled()
+                    || Math.abs(selection - target) < 0.001f) {
+                selection = target; invalidate(); return;
+            }
+            selectionAnim = ValueAnimator.ofFloat(selection, target);
+            selectionAnim.setDuration(240L);
+            selectionAnim.setInterpolator(new DecelerateInterpolator());
+            selectionAnim.addUpdateListener(a -> {
+                selection = (Float) a.getAnimatedValue();
+                invalidate();
+            });
+            selectionAnim.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animator) {
+                    if (selectionAnim != animator) return;
+                    selectionAnim = null; selection = target; invalidate();
+                }
+            });
+            selectionAnim.start();
+        }
+
+        void animateNumber(int next, boolean animate) {
+            if (next == number) return;
+            if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
+                oldNumber = next; number = next; numberMix = 1f; invalidate(); return;
+            }
+            cancelNumber();
+            oldNumber = number; number = next; numberMix = 0f;
+            numberAnim = ValueAnimator.ofFloat(0f, 1f);
+            numberAnim.setDuration(200L);
+            numberAnim.addUpdateListener(a -> { numberMix = (Float) a.getAnimatedValue(); invalidate(); });
+            numberAnim.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animator) {
+                    if (numberAnim != animator) return;
+                    numberAnim = null; numberMix = 1f; oldNumber = next; invalidate();
+                }
+            });
+            numberAnim.start();
+        }
+
+        void animateAppear(Runnable onEnd) {
+            cancelAppear();
+            appear = 0f;
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                appear = 1f; invalidate(); onEnd.run(); return;
+            }
+            appearAnim = ValueAnimator.ofFloat(0f, 1f);
+            appearAnim.setDuration(260L);
+            appearAnim.setInterpolator(new DecelerateInterpolator());
+            appearAnim.addUpdateListener(a -> { appear = (Float) a.getAnimatedValue(); invalidate(); });
+            appearAnim.addListener(new AnimatorListenerAdapter() {
+                private boolean done;
+                @Override public void onAnimationEnd(Animator animator) {
+                    if (done || appearAnim != animator) return;
+                    done = true; appearAnim = null; appear = 1f; invalidate(); onEnd.run();
+                }
+                @Override public void onAnimationCancel(Animator animator) { }
+            });
+            appearAnim.start();
+            invalidate();
+        }
+
+        void animateExit(Runnable onEnd) {
+            cancelExit();
+            exitProgress = 0f;
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                exitProgress = 1f; invalidate(); onEnd.run(); return;
+            }
+            exitAnim = ValueAnimator.ofFloat(0f, 1f);
+            exitAnim.setDuration(220L);
+            exitAnim.addUpdateListener(a -> { exitProgress = (Float) a.getAnimatedValue(); invalidate(); });
+            exitAnim.addListener(new AnimatorListenerAdapter() {
+                private boolean done;
+                @Override public void onAnimationEnd(Animator animator) {
+                    if (done || exitAnim != animator) return;
+                    done = true; exitAnim = null; exitProgress = 1f; invalidate(); onEnd.run();
+                }
+                @Override public void onAnimationCancel(Animator animator) { }
+            });
+            exitAnim.start();
+            invalidate();
+        }
+
+        boolean isAnimating() {
+            return (appearAnim != null && appearAnim.isRunning()) || (exitAnim != null && exitAnim.isRunning())
+                    || (selectionAnim != null && selectionAnim.isRunning()) || (numberAnim != null && numberAnim.isRunning());
+        }
+
+        private void cancelSelection() {
+            if (selectionAnim != null) { selectionAnim.removeAllListeners(); selectionAnim.removeAllUpdateListeners(); selectionAnim.cancel(); selectionAnim = null; }
+        }
+        private void cancelAppear() {
+            if (appearAnim != null) { appearAnim.removeAllListeners(); appearAnim.removeAllUpdateListeners(); appearAnim.cancel(); appearAnim = null; }
+        }
+        private void cancelExit() {
+            if (exitAnim != null) { exitAnim.removeAllListeners(); exitAnim.removeAllUpdateListeners(); exitAnim.cancel(); exitAnim = null; }
+        }
+        private void cancelNumber() {
+            if (numberAnim != null) { numberAnim.removeAllListeners(); numberAnim.removeAllUpdateListeners(); numberAnim.cancel(); numberAnim = null; }
+        }
+        void cancelAnimations() {
+            cancelSelection(); cancelAppear(); cancelExit(); cancelNumber();
+        }
+
         @Override protected void onDraw(Canvas canvas) {
-            float x = getWidth() / 2f, y = getHeight() / 2f;
-            float radius = UiKit.dp(getContext(), selected ? 10 : 8);
-            // The tap center stays entirely transparent: no filled disk, plus or crosshair.
-            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(UiKit.dp(getContext(), selected ? 1.5f : 1f));
-            paint.setColor(UiKit.ROSE); paint.setAlpha(selected ? 220 : 170);
-            canvas.drawCircle(x, y, radius, paint);
-            paint.setStyle(Paint.Style.FILL); paint.setAlpha(230); paint.setTypeface(Typeface.DEFAULT_BOLD);
-            paint.setTextSize(UiKit.dp(getContext(), 10)); paint.setTextAlign(Paint.Align.RIGHT);
-            canvas.drawText(number, getWidth() - UiKit.dp(getContext(), 2), UiKit.dp(getContext(), 11), paint);
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            float appearAlpha = Math.max(0f, Math.min(1f, appear));
+            float exit = Math.max(0f, Math.min(1f, exitProgress));
+            float alpha = appearAlpha * (1f - exit);
+            if (alpha <= 0.001f) return;
+            float scale = (0.72f + 0.28f * appear) * (1f - 0.30f * exit);
+            canvas.save();
+            canvas.scale(scale, scale, cx, cy);
+            float sel = Math.max(0f, Math.min(1f, selection));
+            float radius = UiKit.dp(getContext(), 14.5f + 1.5f * sel);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xFF202430);
+            paint.setAlpha(Math.round((52f + 56f * sel) * alpha));
+            canvas.drawCircle(cx, cy, radius, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(UiKit.dp(getContext(), 2.1f + 0.6f * sel));
+            paint.setColor(UiKit.ROSE);
+            paint.setAlpha(Math.round((200f + 55f * sel) * alpha));
+            canvas.drawCircle(cx, cy, radius, paint);
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setTypeface(Typeface.DEFAULT_BOLD);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTextSize(UiKit.dp(getContext(), 11.2f + 0.6f * sel));
+            Paint.FontMetrics metrics = paint.getFontMetrics();
+            float baseline = cy - (metrics.ascent + metrics.descent) / 2f;
+            paint.setColor(0xFFFAF4EC);
+            if (numberMix < 1f) {
+                paint.setAlpha(Math.round(255f * (1f - numberMix) * alpha));
+                canvas.drawText(Integer.toString(oldNumber), cx, baseline, paint);
+                paint.setAlpha(Math.round(255f * numberMix * alpha));
+                canvas.drawText(Integer.toString(number), cx, baseline, paint);
+            } else {
+                paint.setAlpha(Math.round(255f * alpha));
+                canvas.drawText(Integer.toString(number), cx, baseline, paint);
+            }
+            canvas.restore();
         }
     }
 }

@@ -26,7 +26,10 @@ final class ClickerStore {
 
     /** Private test namespace keeps persistence checks out of the real module's data. */
     ClickerStore(Context context, String preferencesName) {
-        preferences = context.getApplicationContext().getSharedPreferences(preferencesName, Context.MODE_PRIVATE);
+        Context application = context == null ? null : context.getApplicationContext();
+        Context owner = application != null ? application : context;
+        if (owner == null) throw new IllegalArgumentException("Missing clicker store context");
+        preferences = owner.getSharedPreferences(preferencesName, Context.MODE_PRIVATE);
     }
 
     boolean enabled() { return preferences.getBoolean("enabled", false); }
@@ -64,6 +67,29 @@ final class ClickerStore {
         name = uniqueName(data, name, null);
         if (data.profiles.size() >= MAX_PROFILES) throw new IllegalStateException("At most 32 profiles");
         ClickerProfile saved = data.current.identified(UUID.randomUUID().toString(), name);
+        data.profiles.add(saved);
+        data.current = saved;
+        write(data);
+        return saved;
+    }
+
+    /** Update the named current plan, or save a new plan when the draft is unnamed. */
+    synchronized ClickerProfile applyAndSave(ClickerProfile edited, String name, boolean saveAsNew) {
+        if (edited == null) throw new IllegalArgumentException("Missing profile");
+        Data data = read();
+        if (!saveAsNew && !data.current.id.isEmpty()) {
+            ClickerProfile old = find(data, data.current.id);
+            if (old == null) throw new IllegalStateException("Current profile no longer exists");
+            String validated = uniqueName(data, name, old.id);
+            ClickerProfile updated = edited.identified(old.id, validated);
+            data.profiles.set(data.profiles.indexOf(old), updated);
+            data.current = updated;
+            write(data);
+            return updated;
+        }
+        if (data.profiles.size() >= MAX_PROFILES) throw new IllegalStateException("At most 32 profiles");
+        String validated = uniqueName(data, name, null);
+        ClickerProfile saved = edited.identified("", "").identified(UUID.randomUUID().toString(), validated);
         data.profiles.add(saved);
         data.current = saved;
         write(data);
@@ -120,7 +146,7 @@ final class ClickerStore {
             if (encoded.length() > 131_072) throw new JSONException("Oversize profile document");
             JSONObject root = new JSONObject(encoded);
             int version = integer(root, "version");
-            if (version != 1 && version != 2) throw new JSONException("Unknown profile version");
+            if (version != 1 && version != 2 && version != 3 && version != 4) throw new JSONException("Unknown profile version");
             Data data = new Data();
             data.current = decode(root.getJSONObject("current"), version);
             JSONArray array = root.getJSONArray("saved");
@@ -147,7 +173,7 @@ final class ClickerStore {
         try {
             JSONArray saved = new JSONArray();
             for (ClickerProfile profile : data.profiles) saved.put(encode(profile));
-            JSONObject root = new JSONObject().put("version", 2).put("current", encode(data.current)).put("saved", saved);
+            JSONObject root = new JSONObject().put("version", 4).put("current", encode(data.current)).put("saved", saved);
             requireSaved(preferences.edit().putString(DOCUMENT, root.toString()).commit());
         } catch (JSONException impossible) {
             throw new IllegalStateException("Could not encode clicker profile", impossible);
@@ -172,9 +198,16 @@ final class ClickerStore {
 
     private static JSONObject encode(ClickerProfile p) throws JSONException {
         JSONArray points = new JSONArray();
-        for (ClickerPoint point : p.points) points.put(new JSONObject().put("x", point.x).put("y", point.y)
-                .put("width", point.screenWidth).put("height", point.screenHeight).put("rotation", point.rotation));
-        return new JSONObject().put("id", p.id).put("name", p.name).put("intervalMs", p.intervalMs)
+        for (ClickerPoint point : p.points) {
+            JSONObject encodedPoint = new JSONObject().put("x", point.x).put("y", point.y)
+                    .put("width", point.screenWidth).put("height", point.screenHeight).put("rotation", point.rotation);
+            if (point.pressDurationMs != null) encodedPoint.put("pressDurationMs", point.pressDurationMs);
+            if (point.intervalMs != null) encodedPoint.put("intervalMs", point.intervalMs);
+            if (point.offsetRadiusPx != null) encodedPoint.put("radiusPx", point.offsetRadiusPx);
+            points.put(encodedPoint);
+        }
+        return new JSONObject().put("id", p.id).put("name", p.name).put("pressDurationMs", p.pressDurationMs)
+                .put("intervalMs", p.intervalMs)
                 .put("count", p.clickCount).put("radiusPx", p.offsetRadiusPx).put("x", p.x).put("y", p.y)
                 .put("width", p.screenWidth).put("height", p.screenHeight).put("rotation", p.rotation).put("points", points);
     }
@@ -183,18 +216,28 @@ final class ClickerStore {
         Object id = object.get("id");
         Object name = object.get("name");
         if (!(id instanceof String) || !(name instanceof String)) throw new JSONException("Identity is not a string");
+        int press = version >= 3 ? integer(object, "pressDurationMs") : ClickerProfile.MIN_PRESS_MS;
         int interval = integer(object, "intervalMs"), count = integer(object, "count"), radius = integer(object, "radiusPx");
-        if (version == 1) return new ClickerProfile((String) id, (String) name, interval, count, radius,
-                decimal(object, "x"), decimal(object, "y"), integer(object, "width"), integer(object, "height"), integer(object, "rotation"));
+        if (version == 1) {
+            float x = decimal(object, "x"), y = decimal(object, "y");
+            int width = integer(object, "width"), height = integer(object, "height"), rotation = integer(object, "rotation");
+            List<ClickerPoint> legacy = (x == -1f && y == -1f && width == 0 && height == 0 && rotation == -1)
+                    ? Collections.<ClickerPoint>emptyList()
+                    : Collections.singletonList(new ClickerPoint(x, y, width, height, rotation));
+            return new ClickerProfile((String) id, (String) name, press, interval, count, radius, legacy);
+        }
         JSONArray encoded = object.getJSONArray("points");
         if (encoded.length() > ClickerProfile.MAX_POINTS) throw new JSONException("Too many click points");
         List<ClickerPoint> points = new ArrayList<>();
         for (int i = 0; i < encoded.length(); i++) {
             JSONObject point = encoded.getJSONObject(i);
+            Integer pointPress = version >= 4 ? optionalInteger(point, "pressDurationMs") : null;
+            Integer pointInterval = version >= 4 ? optionalInteger(point, "intervalMs") : null;
+            Integer pointRadius = version >= 4 ? optionalInteger(point, "radiusPx") : null;
             points.add(new ClickerPoint(decimal(point, "x"), decimal(point, "y"), integer(point, "width"),
-                    integer(point, "height"), integer(point, "rotation")));
+                    integer(point, "height"), integer(point, "rotation"), pointPress, pointInterval, pointRadius));
         }
-        return new ClickerProfile((String) id, (String) name, interval, count, radius, points);
+        return new ClickerProfile((String) id, (String) name, press, interval, count, radius, points);
     }
 
     private static int integer(JSONObject object, String key) throws JSONException {
@@ -204,6 +247,11 @@ final class ClickerStore {
         if (Double.isNaN(number) || Double.isInfinite(number) || number != Math.rint(number)
                 || number < Integer.MIN_VALUE || number > Integer.MAX_VALUE) throw new JSONException("Not an integer: " + key);
         return (int) number;
+    }
+
+    private static Integer optionalInteger(JSONObject object, String key) throws JSONException {
+        if (!object.has(key) || object.isNull(key)) return null;
+        return integer(object, key);
     }
 
     private static float decimal(JSONObject object, String key) throws JSONException {

@@ -254,7 +254,6 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
                 notice = getString(R.string.kongye_clicker_paused);
                 updateOverlayState();
             }
-            @Override public void configure() { openConfiguration(); }
             @Override public void hide() {
                 try { ClickerController.hideControls(ClickerAccessibilityService.this); }
                 catch (RuntimeException failed) { toast(R.string.kongye_clicker_store_error); }
@@ -280,7 +279,7 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
         scheduler = new ClickerScheduler(new ClickerScheduler.Timer() {
             @Override public void postDelayed(Runnable task, long delayMs) { ticks.postDelayed(task, delayMs); }
             @Override public void remove(Runnable task) { ticks.removeCallbacks(task); }
-        }, this::dispatchOne, this::updateOverlayState);
+        }, this::dispatchOne, this::updateOverlayState, 5_000L);
         connected = true;
         ClickerDiagnostics.record(this, "accessibility connected; savedGrant=" + ClickerController.isServiceEnabled(this));
         // Mark before registration: cleanup also handles an uncertain/partly successful call.
@@ -462,6 +461,12 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
                 // window against the requested package and (for virtual users) OS/virtual data.
                 binding = identity.verifyForeground(frame.packageName);
                 if (binding != null) observed = new Candidate(frame, SystemClock.uptimeMillis());
+            } else if (identity.isNonActivityEvent(observed.packageName, observed.activityClass)) {
+                // A same-target widget/non-Activity event is not a foreign window. Ignore its
+                // class only after a fresh foreground window and full virtual identity check;
+                // foreign apps/dialogs still fail above and any failed check suspends below.
+                binding = identity.verifyForeground(frame.packageName);
+                if (binding != null) observed = new Candidate(frame, SystemClock.uptimeMillis());
             } else {
                 binding = currentBinding(frame, observed);
             }
@@ -586,7 +591,7 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
             return;
         }
         if (keyboardVisible) { notice = getString(R.string.kongye_clicker_keyboard_paused); updateOverlayState(); return; }
-        if (!canPlace(frame, profile) || (overlay.isExpanded() && !overlay.markerAligned(profile))) {
+        if (!canPlace(frame, profile) || !overlay.markerAligned(profile)) {
             notice = getString(R.string.kongye_clicker_position_invalid);
             updateOverlayState();
             return;
@@ -607,17 +612,19 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
             return false;
         }
         if (keyboardVisible) { notice = getString(R.string.kongye_clicker_keyboard_paused); scheduler.pause(ClickerScheduler.Reason.UNSAFE); return false; }
-        if (!overlay.visible() || (overlay.isExpanded() && !overlay.markerAligned(profile)) || !canPlace(frame, profile)) {
+        if (!overlay.visible() || !overlay.markerAligned(profile) || !canPlace(frame, profile)) {
             notice = getString(R.string.kongye_clicker_position_invalid);
             scheduler.pause(ClickerScheduler.Reason.UNSAFE);
             return false;
         }
         ClickerPoint member = profile.pointForCompleted(scheduler.completedCount());
-        float[] point = ClickerGeometry.sample(member.x, member.y, profile.offsetRadiusPx, random);
+        final int pressDurationMs = profile.effectivePressDurationMs(member);
+        final int nextIntervalMs = profile.effectiveIntervalMs(member);
+        float[] point = ClickerGeometry.sample(member.x, member.y, profile.effectiveOffsetRadiusPx(member), random);
         Path path = new Path();
         path.moveTo(point[0], point[1]);
         GestureDescription.Builder builder = new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(path, 0L, 1L));
+                .addStroke(new GestureDescription.StrokeDescription(path, 0L, pressDurationMs));
         if (Build.VERSION.SDK_INT >= 30) builder.setDisplayId(Display.DEFAULT_DISPLAY);
         GestureDescription gesture = builder.build();
         // Check once more immediately before submitting: never use a cached active package.
@@ -635,7 +642,7 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
         }
         lastFrame = finalFrame;
         return dispatchGesture(gesture, new GestureResultCallback() {
-            @Override public void onCompleted(GestureDescription description) { result.completed(); }
+            @Override public void onCompleted(GestureDescription description) { result.completed(nextIntervalMs); }
             @Override public void onCancelled(GestureDescription description) { result.cancelled(); }
         }, results);
     }
@@ -751,7 +758,9 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
 
     private boolean canPlace(Frame frame, ClickerProfile profile) {
         if (frame == null || profile == null || !profile.fitsDisplay(frame.width, frame.height, frame.rotation)) return false;
-        for (ClickerPoint point : profile.points) if (!pointPlaceable(frame, point, profile.offsetRadiusPx)) return false;
+        for (ClickerPoint point : profile.points) {
+            if (!pointPlaceable(frame, point, profile.effectiveOffsetRadiusPx(point))) return false;
+        }
         return true;
     }
 
@@ -772,7 +781,7 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
         }
         if (profile == null || index < 0 || index >= profile.points.size()) return;
         ClickerProfile moved = profile.withPointPosition(index, x, y, frame.width, frame.height, frame.rotation);
-        if (!pointPlaceable(frame, moved.points.get(index), moved.offsetRadiusPx)) {
+        if (!pointPlaceable(frame, moved.points.get(index), moved.effectiveOffsetRadiusPx(moved.points.get(index)))) {
             notice = getString(R.string.kongye_clicker_position_invalid);
             reconcile(false); // Restore the last saved point, not the invalid drag position.
             return;
@@ -917,12 +926,13 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
         }
         if (store == null || scheduler == null || overlay == null) return;
         boolean placement = session != null && session.authorized() && !acquisition.waiting() && !keyboardVisible && canPlace(lastFrame, profile)
-                && (!overlay.isExpanded() || overlay.markerAligned(profile));
+                && overlay.markerAligned(profile);
         String text = stateText();
         if (!scheduler.isRunning() && !scheduler.hasInFlight() && overlay.visible() && overlay.isExpanded() && !placement
                 && notice == null) text = getString(R.string.kongye_clicker_position_invalid);
         overlay.state(text, scheduler.isRunning(), scheduler.hasInFlight(), placement,
-                scheduler.completedCount() > 0 && scheduler.reason() != ClickerScheduler.Reason.COMPLETE);
+                scheduler.completedCount() > 0 && scheduler.reason() != ClickerScheduler.Reason.COMPLETE,
+                scheduler.completedCount());
         publishedStatus = text;
     }
 
@@ -1093,14 +1103,6 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
 
     private static boolean sameParameters(ClickerProfile a, ClickerProfile b) {
         return a.identified("", "").equals(b.identified("", ""));
-    }
-
-    private void openConfiguration() {
-        hostUiResumed();
-        try {
-            Intent intent = ClickerController.settingsIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(intent);
-        } catch (RuntimeException unavailable) { toast(R.string.kongye_clicker_settings_missing); }
     }
 
     private void toast(int message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }

@@ -39,6 +39,8 @@ public final class KIconView extends View {
         BELL,
         SHIELD,
         PLAY,
+        PLAY_FILLED,
+        PAUSE,
         INFO,
         SPARK,
         SUN,
@@ -385,6 +387,26 @@ public final class KIconView extends View {
                 path.lineTo(8.5f, 17.8f);
                 path.close();
                 canvas.drawPath(path, paint);
+                break;
+            }
+            case PLAY_FILLED: {
+                paint.setStyle(Paint.Style.FILL);
+                path.moveTo(8.2f, 5.6f);
+                path.quadTo(8.2f, 5.0f, 8.9f, 5.4f);
+                path.lineTo(19.0f, 11.4f);
+                path.quadTo(19.7f, 12.0f, 19.0f, 12.6f);
+                path.lineTo(8.9f, 18.6f);
+                path.quadTo(8.2f, 19.0f, 8.2f, 18.4f);
+                path.close();
+                canvas.drawPath(path, paint);
+                break;
+            }
+            case PAUSE: {
+                paint.setStyle(Paint.Style.FILL);
+                oval.set(6.2f, 5.4f, 10.6f, 18.6f);
+                canvas.drawRoundRect(oval, 1.5f, 1.5f, paint);
+                oval.set(13.4f, 5.4f, 17.8f, 18.6f);
+                canvas.drawRoundRect(oval, 1.5f, 1.5f, paint);
                 break;
             }
             case INFO: {

@@ -102,7 +102,6 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
             overlay = new ClickerOverlay(this, store, new ClickerOverlay.Listener() {
                 @Override public void start() { startFromControl(); }
                 @Override public void pause() { if (scheduler != null) scheduler.pause(ClickerScheduler.Reason.USER); notice = getString(R.string.kongye_clicker_paused); publish(); }
-                @Override public void configure() { hostUiResumed(); startActivity(ClickerController.settingsIntent(ClickerShizukuService.this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
                 @Override public void hide() { ClickerController.hideControls(ClickerShizukuService.this); }
                 @Override public void close() { ClickerController.closeControls(ClickerShizukuService.this); }
                 @Override public void pointMoved(int index, float x, float y) { acceptPoint(index, x, y); }
@@ -117,7 +116,7 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
             scheduler = new ClickerScheduler(new ClickerScheduler.Timer() {
                 @Override public void postDelayed(Runnable task, long delayMs) { ticks.postDelayed(task, delayMs); }
                 @Override public void remove(Runnable task) { ticks.removeCallbacks(task); }
-            }, this::dispatchOne, this::publish, 6_000L);
+            }, this::dispatchOne, this::publish, 10_000L);
             if (!ClickerShizukuBridge.bind(this, bridgeListener)) {
                 ClickerDiagnostics.record(this, "shizuku bind-request-refused");
                 notice = getString(R.string.kongye_clicker_shizuku_stopped); publish(); stopSelf();
@@ -282,7 +281,9 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
                 || !point.fitsDisplay(frame.width, frame.height, frame.rotation)) return false;
         ClickerGeometry.Bounds controls = overlay.controlBounds();
         if (controls == null || !frame.safe.covers(controls)) return false;
-        for (ClickerPoint member : point.points) if (!pointPlaceable(frame, member, point.offsetRadiusPx)) return false;
+        for (ClickerPoint member : point.points) {
+            if (!pointPlaceable(frame, member, point.effectiveOffsetRadiusPx(member))) return false;
+        }
         return true;
     }
     private boolean pointPlaceable(ClickerAccessibilityService.Frame frame, ClickerPoint point, int radius) {
@@ -311,7 +312,9 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
         final ClickerProfile point = profile;
         final String boundToken = lastSnapshot == null ? "" : lastSnapshot.token;
         final ClickerPoint member = point.pointForCompleted(scheduler.completedCount());
-        final float[] sampled = ClickerGeometry.sample(member.x, member.y, point.offsetRadiusPx, random);
+        final int pressDurationMs = point.effectivePressDurationMs(member);
+        final int nextIntervalMs = point.effectiveIntervalMs(member);
+        final float[] sampled = ClickerGeometry.sample(member.x, member.y, point.effectiveOffsetRadiusPx(member), random);
         final int x = Math.round(sampled[0]), y = Math.round(sampled[1]);
         final ClickerGeometry.Bounds controls = overlay.controlBounds();
         inputPending = true;
@@ -325,7 +328,7 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
                             && fresh.snapshot.contains(x, y) && !fresh.snapshot.obstructed(x, y)
                             && controls != null && fresh.frame.safe.covers(controls)
                             && ClickerGeometry.allows(x, y, 0, fresh.frame.safe, java.util.Collections.singletonList(controls))) {
-                        completed = ClickerShizukuBridge.tap(fresh.snapshot, x, y, overlay.ownerPrefix());
+                        completed = ClickerShizukuBridge.tap(fresh.snapshot, x, y, pressDurationMs, overlay.ownerPrefix());
                         // The service's last metadata check can see a keyboard that appeared
                         // after ours. Re-read metadata only; a failed tap is never retried.
                         if (!completed && current(token)) fresh = readChecked(target);
@@ -337,7 +340,7 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
                 final Checked observed = fresh;
                 ui.post(() -> {
                     inputPending = false;
-                    if (success) result.completed(); else result.cancelled();
+                    if (success) result.completed(nextIntervalMs); else result.cancelled();
                     if (current(token) && !success) {
                         if (observed != null && observed.snapshot.keyboardVisible && observed.snapshot.token.equals(boundToken)) acceptChecked(observed);
                         else park(unverifiedMessage());
@@ -354,7 +357,7 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
             notice = getString(R.string.kongye_clicker_keyboard_paused); overlay.show(lastFrame, profile, stateText()); publish(); return;
         }
         ClickerProfile moved = profile.withPointPosition(index, x, y, lastFrame.width, lastFrame.height, lastFrame.rotation);
-        if (!pointPlaceable(lastFrame, moved.points.get(index), moved.offsetRadiusPx)) {
+        if (!pointPlaceable(lastFrame, moved.points.get(index), moved.effectiveOffsetRadiusPx(moved.points.get(index)))) {
             notice = getString(R.string.kongye_clicker_position_invalid); overlay.show(lastFrame, profile, stateText()); publish(); return;
         }
         applyEditedProfile(moved);
@@ -458,8 +461,9 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
         String text = stateText(); publishedStatus = text;
         if (overlay != null && scheduler != null) overlay.state(text, scheduler.isRunning(), scheduler.hasInFlight(),
                 session != null && session.authorized() && !acquisition.waiting() && !inputPending
-                        && (!overlay.isExpanded() || overlay.markerAligned(profile)) && placeable(lastFrame, profile),
-                scheduler.completedCount() > 0 && scheduler.reason() != ClickerScheduler.Reason.COMPLETE);
+                        && overlay.markerAligned(profile) && placeable(lastFrame, profile),
+                scheduler.completedCount() > 0 && scheduler.reason() != ClickerScheduler.Reason.COMPLETE,
+                scheduler.completedCount());
     }
     @Override public void onDestroy() {
         destroyed = true; connected = false; ClickerController.detach(this);

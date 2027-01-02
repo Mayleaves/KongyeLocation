@@ -5,13 +5,24 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Rect;
+import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+import android.widget.TextView;
+
+import com.lody.virtual.client.core.InstallStrategy;
+import com.lody.virtual.client.core.VirtualCore;
+import com.lody.virtual.os.VUserInfo;
+import com.lody.virtual.os.VUserManager;
+import com.lody.virtual.remote.InstallResult;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.util.List;
 
@@ -22,9 +33,27 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
     private static final String TARGET = "com.kongye.sandboxprobe";
     @Override public void onReceive(Context context, Intent intent) {
         if (!BuildConfig.DEBUG || !context.getPackageName().endsWith(".lab")) { setResultCode(1); return; }
+        final String requestedOp = intent.getStringExtra("op");
+        if ("prepare-guest".equals(requestedOp)) {
+            final PendingResult pending = goAsync();
+            final Context host = context.getApplicationContext();
+            new Thread(() -> {
+                JSONObject guest = new JSONObject();
+                try {
+                    prepareGuest(host, guest);
+                    pending.setResultCode(0);
+                    pending.setResultData(guest.toString());
+                } catch (Throwable failure) {
+                    pending.setResultCode(1);
+                    try { guest.put("error", failure.toString()); } catch (Exception ignored) { }
+                    pending.setResultData(guest.toString());
+                } finally { pending.finish(); }
+            }, "clicker-guest-fixture").start();
+            return;
+        }
         JSONObject result = new JSONObject();
         try {
-            String op = intent.getStringExtra("op");
+            String op = requestedOp;
             if ("use-accessibility".equals(op)) ClickerController.setBackend(context, ClickerBackend.ACCESSIBILITY);
             else if ("use-shizuku".equals(op)) ClickerController.setBackend(context, ClickerBackend.SHIZUKU);
             else if ("enable".equals(op)) ClickerController.setEnabled(context, true);
@@ -43,9 +72,21 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
                 float density = metrics.density;
                 int status = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
                 int top = status == 0 ? Math.round(24 * density) : context.getResources().getDimensionPixelSize(status);
-                ClickerProfile profile = ClickerController.getCurrentProfile(context).withParameters(100, 3, 0)
+                ClickerProfile profile = ClickerProfile.defaults().withParameters(1, 100, 3, 0)
                         .withPosition(64 * density, top + 164 * density, metrics.widthPixels, metrics.heightPixels,
                                 manager.getDefaultDisplay().getRotation());
+                ClickerController.setCurrentProfile(context, profile);
+            } else if ("prepare-two".equals(op)) {
+                WindowManager manager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+                android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
+                manager.getDefaultDisplay().getRealMetrics(metrics);
+                float density = metrics.density;
+                int status = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
+                int top = status == 0 ? Math.round(24 * density) : context.getResources().getDimensionPixelSize(status);
+                int rotation = manager.getDefaultDisplay().getRotation();
+                ClickerProfile profile = ClickerProfile.defaults().withParameters(1, 100, 4, 0)
+                        .withPosition(64 * density, top + 164 * density, metrics.widthPixels, metrics.heightPixels, rotation)
+                        .withAddedPoint(224 * density, top + 164 * density, metrics.widthPixels, metrics.heightPixels, rotation);
                 ClickerController.setCurrentProfile(context, profile);
             } else if (!"state".equals(op)) throw new IllegalArgumentException("Unknown fixed probe operation");
             result.put("pid", android.os.Process.myPid());
@@ -66,6 +107,13 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
                 field = runtimeClass.getDeclaredField("overlay"); field.setAccessible(true);
                 ClickerOverlay overlay = (ClickerOverlay) field.get(service);
                 result.put("visible", overlay.visible()).put("expanded", overlay.isExpanded());
+                field = ClickerOverlay.class.getDeclaredField("settingsOpen"); field.setAccessible(true);
+                result.put("settingsOpen", field.getBoolean(overlay));
+                field = ClickerOverlay.class.getDeclaredField("selectedPoint"); field.setAccessible(true);
+                result.put("selectedPoint", field.getInt(overlay));
+                field = ClickerOverlay.class.getDeclaredField("markerWindowTransitions"); field.setAccessible(true);
+                result.put("markerWindowTransitions", field.getInt(overlay));
+
                 field = ClickerOverlay.class.getDeclaredField("start"); field.setAccessible(true);
                 android.view.View start = (android.view.View) field.get(overlay);
                 result.put("startEnabled", start != null && start.isEnabled());
@@ -85,6 +133,98 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
                 field = ClickerOverlay.class.getDeclaredField("transitioning"); field.setAccessible(true);
                 result.put("transitioning", field.get(overlay));
                 result.put("pointCount", ClickerController.getCurrentProfile(context).points.size());
+                ClickerProfile currentProfile = ClickerController.getCurrentProfile(context);
+                JSONArray pointsJson = new JSONArray();
+                for (ClickerPoint point : currentProfile.points) {
+                    pointsJson.put(new JSONObject().put("x", point.x).put("y", point.y)
+                            .put("pressDurationMs", currentProfile.effectivePressDurationMs(point))
+                            .put("intervalMs", currentProfile.effectiveIntervalMs(point))
+                            .put("offsetRadiusPx", currentProfile.effectiveOffsetRadiusPx(point))
+                            .put("ownParameters", point.hasOwnParameters())
+                            .put("ownPressDurationMs", point.pressDurationMs == null ? JSONObject.NULL : point.pressDurationMs)
+                            .put("ownIntervalMs", point.intervalMs == null ? JSONObject.NULL : point.intervalMs)
+                            .put("ownOffsetRadiusPx", point.offsetRadiusPx == null ? JSONObject.NULL : point.offsetRadiusPx));
+                }
+                result.put("points", pointsJson);
+                result.put("pressDurationMs", currentProfile.pressDurationMs);
+                result.put("intervalMs", currentProfile.intervalMs);
+                result.put("offsetRadiusPx", currentProfile.offsetRadiusPx);
+                result.put("clickCount", currentProfile.clickCount);
+                result.put("profileName", currentProfile.name);
+                result.put("profileId", currentProfile.id);
+                JSONArray profilesJson = new JSONArray();
+                for (ClickerProfile savedProfile : ClickerController.getProfiles(context)) {
+                    JSONArray savedPoints = new JSONArray();
+                    for (ClickerPoint point : savedProfile.points) {
+                        savedPoints.put(new JSONObject().put("x", point.x).put("y", point.y)
+                                .put("pressDurationMs", savedProfile.effectivePressDurationMs(point))
+                                .put("intervalMs", savedProfile.effectiveIntervalMs(point))
+                                .put("offsetRadiusPx", savedProfile.effectiveOffsetRadiusPx(point))
+                                .put("ownParameters", point.hasOwnParameters()));
+                    }
+                    profilesJson.put(new JSONObject().put("id", savedProfile.id).put("name", savedProfile.name)
+                            .put("pressDurationMs", savedProfile.pressDurationMs).put("intervalMs", savedProfile.intervalMs)
+                            .put("clickCount", savedProfile.clickCount).put("offsetRadiusPx", savedProfile.offsetRadiusPx)
+                            .put("points", savedPoints));
+                }
+                result.put("profiles", profilesJson);
+                result.put("addBounds", ownButtonBounds(panel, context.getString(io.virtualapp.R.string.kongye_clicker_add_point)));
+                result.put("removeBounds", ownButtonBounds(panel, context.getString(io.virtualapp.R.string.kongye_clicker_remove_point)));
+                result.put("settingsBounds", ownButtonBounds(panel, context.getString(io.virtualapp.R.string.kongye_clicker_configure)));
+                field = ClickerOverlay.class.getDeclaredField("countView"); field.setAccessible(true);
+                TextView countView = (TextView) field.get(overlay);
+                result.put("countText", countView == null ? null : countView.getText().toString());
+                result.put("countBounds", viewBounds(countView));
+                field = ClickerOverlay.class.getDeclaredField("addPoint"); field.setAccessible(true);
+                View addPoint = (View) field.get(overlay);
+                result.put("addEnabled", addPoint != null && addPoint.isEnabled());
+                field = ClickerOverlay.class.getDeclaredField("removePoint"); field.setAccessible(true);
+                View removePoint = (View) field.get(overlay);
+                result.put("removeEnabled", removePoint != null && removePoint.isEnabled());
+                result.put("panelPose", pose(panel));
+                field = ClickerOverlay.class.getDeclaredField("bubble"); field.setAccessible(true);
+                View bubble = (View) field.get(overlay);
+                result.put("bubblePose", pose(bubble));
+                field = ClickerOverlay.class.getDeclaredField("markers"); field.setAccessible(true);
+                List<?> markerList = (List<?>) field.get(overlay);
+                JSONArray markersJson = new JSONArray();
+                JSONArray markerStatesJson = new JSONArray();
+                boolean anyMarkerAnimating = false;
+                for (Object marker : markerList) {
+                    Field rootField = marker.getClass().getDeclaredField("root"); rootField.setAccessible(true);
+                    View markerRoot = (View) rootField.get(marker);
+                    markersJson.put(viewBounds(markerRoot));
+                    Field glyphField = marker.getClass().getDeclaredField("glyph"); glyphField.setAccessible(true);
+                    Object glyph = glyphField.get(marker);
+                    Field selectionField = glyph.getClass().getDeclaredField("selection"); selectionField.setAccessible(true);
+                    Field appearField = glyph.getClass().getDeclaredField("appear"); appearField.setAccessible(true);
+                    Field exitField = glyph.getClass().getDeclaredField("exitProgress"); exitField.setAccessible(true);
+                    Field numberField = glyph.getClass().getDeclaredField("number"); numberField.setAccessible(true);
+                    java.lang.reflect.Method animating = glyph.getClass().getDeclaredMethod("isAnimating"); animating.setAccessible(true);
+                    boolean markerAnimating = (Boolean) animating.invoke(glyph);
+                    anyMarkerAnimating |= markerAnimating;
+                    markerStatesJson.put(new JSONObject().put("bounds", viewBounds(markerRoot))
+                            .put("selection", selectionField.getFloat(glyph)).put("appear", appearField.getFloat(glyph))
+                            .put("exit", exitField.getFloat(glyph)).put("number", numberField.getInt(glyph))
+                            .put("animating", markerAnimating));
+                }
+                result.put("markers", markersJson);
+                result.put("markerStates", markerStatesJson);
+                result.put("markerAnimating", anyMarkerAnimating);
+                field = ClickerOverlay.class.getDeclaredField("settings"); field.setAccessible(true);
+                View settingsView = (View) field.get(overlay);
+                result.put("settingsWindowBounds", viewBounds(settingsView));
+                JSONArray settingsViews = new JSONArray();
+                collectOwnViews(settingsView, settingsViews);
+                result.put("settingsViews", settingsViews);
+                try {
+                    field = runtimeClass.getDeclaredField("scheduler"); field.setAccessible(true);
+                    ClickerScheduler scheduler = (ClickerScheduler) field.get(service);
+                    if (scheduler != null) {
+                        result.put("running", scheduler.isRunning()).put("inFlight", scheduler.hasInFlight())
+                                .put("completed", scheduler.completedCount());
+                    }
+                } catch (NoSuchFieldException ignored) { }
                 field = runtimeClass.getDeclaredField("lastFrame"); field.setAccessible(true);
                 ClickerAccessibilityService.Frame frame = (ClickerAccessibilityService.Frame) field.get(service);
                 if (frame != null) result.put("safe", new JSONArray(new double[]{frame.safe.left, frame.safe.top, frame.safe.right, frame.safe.bottom}));
@@ -114,6 +254,69 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
             setResultCode(0); setResultData(result.toString());
         } catch (Exception failure) {
             setResultCode(1); setResultData(failure.toString());
+        }
+    }
+
+    private static JSONObject pose(View view) throws org.json.JSONException {
+        if (view == null || !view.isAttachedToWindow()) return null;
+        return new JSONObject().put("alpha", view.getAlpha()).put("scale", view.getScaleX())
+                .put("translationY", view.getTranslationY()).put("width", view.getWidth()).put("height", view.getHeight());
+    }
+
+    private static void prepareGuest(Context context, JSONObject result) throws Exception {
+        if (!VirtualCore.get().isStartup()) throw new IllegalStateException("VirtualCore not started");
+        if (!context.getPackageName().endsWith(".lab")) throw new IllegalStateException("Not lab build");
+        String dedicated = "连点器测试";
+        List<VUserInfo> users = VUserManager.get().getUsers();
+        if (users != null) {
+            for (VUserInfo user : users) {
+                if (user.id <= 0 || !dedicated.equals(user.name)) continue;
+                if (VirtualCore.get().isAppInstalledAsUser(user.id, TARGET)
+                        && !VirtualCore.get().uninstallPackageAsUser(TARGET, user.id)) {
+                    throw new IllegalStateException("Could not remove old dedicated guest fixture");
+                }
+                if (!VUserManager.get().removeUser(user.id)) {
+                    throw new IllegalStateException("Could not remove old dedicated guest user");
+                }
+            }
+        }
+        VUserInfo created = VUserManager.get().createUser(dedicated, 0);
+        if (created == null || created.id <= 0) throw new IllegalStateException("Could not create dedicated guest user");
+        File apk = new File(context.getCacheDir(), "clicker-guest-probe.apk");
+        try (InputStream input = context.getAssets().open("probe.apk");
+             FileOutputStream output = new FileOutputStream(apk)) {
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+        }
+        try {
+            InstallResult installed = VirtualCore.get().installPackage(apk.getAbsolutePath(),
+                    InstallStrategy.UPDATE_IF_EXIST | InstallStrategy.SKIP_DEX_OPT);
+            if (installed == null || !installed.isSuccess) {
+                throw new IllegalStateException("Probe install failed: " + (installed == null ? "null" : installed.error));
+            }
+        } finally {
+            if (!apk.delete()) apk.deleteOnExit();
+        }
+        if (!VirtualCore.get().installPackageAsUser(created.id, TARGET)) {
+            throw new IllegalStateException("Could not install fixed probe into dedicated guest user");
+        }
+        result.put("guestUserId", created.id).put("guestUser", created.name);
+    }
+
+    private static void collectOwnViews(View view, JSONArray out) throws org.json.JSONException {
+        if (view == null || !view.isShown()) return;
+        CharSequence description = view.getContentDescription();
+        if (description != null && description.length() > 0) {
+            JSONObject item = new JSONObject().put("desc", description.toString())
+                    .put("bounds", viewBounds(view)).put("enabled", view.isEnabled())
+                    .put("selected", view.isSelected());
+            if (view instanceof TextView) item.put("text", ((TextView) view).getText().toString());
+            out.put(item);
+        }
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) collectOwnViews(group.getChildAt(i), out);
         }
     }
 

@@ -16,6 +16,7 @@ public final class ClickerPolicyCheck {
         docking();
         sessions();
         completionDriven();
+        perPointCompletionDelays();
         finiteAndResume();
         cancellationAndTimeout();
         staleCallbacks();
@@ -25,13 +26,21 @@ public final class ClickerPolicyCheck {
 
     private static void profiles() {
         ClickerProfile defaults = ClickerProfile.defaults();
+        equal(1, defaults.pressDurationMs);
         equal(100, defaults.intervalMs);
         equal(0, defaults.clickCount);
         equal(0, defaults.offsetRadiusPx);
         check(!defaults.hasPosition(), "A fresh draft already contains a point");
         ClickerProfile minimum = defaults.withParameters(1, 0, 0);
         equal(1, minimum.intervalMs);
+        equal(1, minimum.pressDurationMs);
         check(minimum.equals(defaults.withParameters(1, 0, 0)), "Configuration equality failed");
+        ClickerProfile longPress = minimum.withParameters(2_000, 1, 0, 0);
+        equal(2_000, longPress.pressDurationMs);
+        check(longPress.withParameters(1, 0, 0).pressDurationMs == 2_000, "Legacy parameter edit reset press duration");
+        check(!longPress.equals(minimum), "Press duration was omitted from profile equality");
+        rejected(() -> defaults.withParameters(0, 1, 0, 0));
+        rejected(() -> defaults.withParameters(2_001, 1, 0, 0));
         rejected(() -> defaults.withParameters(0, 0, 0));
         rejected(() -> defaults.withParameters(-1, 0, 0));
         rejected(() -> defaults.withParameters(86_400_001, 0, 0));
@@ -154,6 +163,59 @@ public final class ClickerPolicyCheck {
         f.dispatcher.complete();
         f.timer.advance(10000);
         equal(22, f.dispatcher.sent);
+    }
+
+    private static void perPointCompletionDelays() {
+        Fixture f = new Fixture();
+        check(f.scheduler.start(100, 4, true), "Per-point schedule did not start");
+        f.timer.advance(ClickerScheduler.START_SETTLE_MS);
+        equal(1, f.dispatcher.sent);
+        f.dispatcher.completeWith(120); // completed point A waits its own 120ms interval
+        f.timer.advance(119);
+        equal(1, f.dispatcher.sent);
+        f.timer.advance(1);
+        equal(2, f.dispatcher.sent);
+        f.dispatcher.completeWith(300); // completed point B waits its own 300ms interval
+        f.timer.advance(299);
+        equal(2, f.dispatcher.sent);
+        f.timer.advance(1);
+        equal(3, f.dispatcher.sent);
+        f.dispatcher.completeWith(120);
+        f.timer.advance(120);
+        equal(4, f.dispatcher.sent);
+        check(f.scheduler.hasInFlight(), "The fourth gesture lost its lock");
+        f.dispatcher.completeWith(300);
+        equal(4L, f.scheduler.completedCount());
+        equal(ClickerScheduler.Reason.COMPLETE, f.scheduler.reason());
+        equal(0, f.timer.tasks.size());
+
+        Fixture legacy = new Fixture();
+        legacy.scheduler.start(7, 0, true);
+        legacy.timer.advance(ClickerScheduler.START_SETTLE_MS);
+        legacy.dispatcher.complete(); // old callback keeps fixed start interval
+        legacy.timer.advance(6);
+        equal(1, legacy.dispatcher.sent);
+        legacy.timer.advance(1);
+        equal(2, legacy.dispatcher.sent);
+
+        Fixture invalid = new Fixture();
+        invalid.scheduler.start(100, 0, true);
+        invalid.timer.advance(ClickerScheduler.START_SETTLE_MS);
+        invalid.dispatcher.completeWith(0);
+        equal(ClickerScheduler.Reason.REJECTED, invalid.scheduler.reason());
+        equal(0, invalid.timer.tasks.size());
+        invalid.timer.advance(10000);
+        equal(1, invalid.dispatcher.sent);
+
+        Fixture paused = new Fixture();
+        paused.scheduler.start(100, 0, true);
+        paused.timer.advance(ClickerScheduler.START_SETTLE_MS);
+        paused.dispatcher.completeWith(500);
+        paused.scheduler.pause(ClickerScheduler.Reason.USER);
+        paused.timer.advance(1000);
+        equal(1, paused.dispatcher.sent);
+        check(paused.scheduler.start(100, 0, false), "Explicit resume did not accept after pause released the completed gesture");
+        paused.scheduler.pause(ClickerScheduler.Reason.USER);
     }
 
     private static void finiteAndResume() {
@@ -282,6 +344,13 @@ public final class ClickerPolicyCheck {
             check(result != null, "No current gesture");
             current = null;
             result.completed();
+        }
+
+        void completeWith(long nextIntervalMs) {
+            ClickerScheduler.Result result = current;
+            check(result != null, "No current gesture");
+            current = null;
+            result.completed(nextIntervalMs);
         }
 
         void cancel() {

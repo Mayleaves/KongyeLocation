@@ -1,8 +1,114 @@
 # 界面细节与可选工具回归
 
-## 本轮：多点、透明标记、面板过渡与 Shizuku 客户端／分身修正
+## 本轮：选中点独立按压／间隔／偏移
 
-本轮按实现和本地 Git 整理请求修改源码，未执行新的构建、模型检查、安装或设备操作；不能引用下方 `9d10f7e` 的运行结果证明本轮代码已通过。
+### 最终实际执行结果
+
+- 模型与迁移：方案文档升为版本 `4`；每个 `ClickerPoint` 可带独立 `pressDurationMs`、`intervalMs`、`offsetRadiusPx`，未配置时为 `null` 并继承方案全局默认；`clickCount` 仍是方案全局有限总次数。v1／v2 旧文档补充默认按压 `1ms`，保留原有间隔、次数和偏移；v3 文档保留全局按压／间隔／偏移且点继承，不虚构点独立参数；v4 保存点独立参数并可与 `null` 继承项混合往返。拖动点或删除其他点保留剩余点的独立参数；非法点参数读取失败且不覆盖原文档。
+- 最终源码 Debug／Release 纯 Java 回归通过：连点策略 `659`、启动状态 `81`、交互 `33`、多点 `40`、窗口解析 `341` 条断言；日志 `build/qa/clicker-point-settings-final-checks-lab-build.log`。设备持久化／迁移检查 `PASS ClickerStorageCheck: 120 assertions passed`、`INSTRUMENTATION_CODE: -1`，日志 `build/qa/clicker-point-settings-storage-test-2.log`。首次存储检查失败日志 `build/qa/clicker-point-settings-storage-test.log` 保留，原因是测试夹具误用三参数 `withParameters` 把 `1` 当成间隔，修正夹具参数顺序后通过；早先多点脚本的三次失败日志也保留（变量 `point` 遮蔽函数、加载切换期间读取不存在字段、新方案行超出列表可视区），分别修正后通过。
+- 最终 Lab 包（`build/qa/KongyeLocation-clicker-point-settings-lab-final.apk`）在 Android 9 模拟器 `emulator-5580` 两后端实际交互通过：
+  - 多点无障碍 `PASS ClickerMultiPoint accessibility: 218 assertions`，日志 `build/qa/clicker-point-settings-multipoint-accessibility-test-final.log`，证据 `build/qa/clicker-point-settings-multipoint-accessibility-evidence-final/`。
+  - 多点 Shizuku `PASS ClickerMultiPoint shizuku: 220 assertions`，日志 `build/qa/clicker-point-settings-multipoint-shizuku-test-final.log`，证据 `build/qa/clicker-point-settings-multipoint-shizuku-evidence-final/`。
+  - 悬浮／关闭恢复／键盘无障碍 `130` 条、Shizuku `132` 条，日志 `build/qa/clicker-point-settings-overlay-accessibility-test-final.log`、`build/qa/clicker-point-settings-overlay-shizuku-test-final.log`，证据 `build/qa/clicker-point-settings-overlay-accessibility-evidence-final/`、`build/qa/clicker-point-settings-overlay-shizuku-evidence-final/`。
+- **A/B 不同参数真实点击时刻**：实际通过悬浮设置配置点 A 为按压 `250ms`／间隔 `120ms`／偏移 `0px`，点 B 为按压 `100ms`／间隔 `300ms`／偏移 `6px`，全局有限次数 `4`、全局默认仍为 `1ms/100ms/0px`。四次真实点击顺序均 `A→B→A→B`，有限次数后停止不续点；`run-complete-state.json` 记录的相邻点击时间差：
+  - 无障碍：`[242, 554, 224] ms`（`A→B` 约 `120+100=220ms`，`B→A` 约 `300+250=550ms`）。
+  - Shizuku：`[420, 707, 365] ms`（含每次固定 shell 输入进程与窗口快照开销，但 `A→B` 明显短于 `B→A`，满足各自按压+完成后间隔）。
+- 悬浮设置实测：选中 A 打开时显示全局继承 `1/100/0`，编辑为 `250/120/0` 另存后 B 仍显示 `1/100/0` 且 `ownParameters=false`；关闭后选中 B 打开仍为 `1/100/0`，编辑为 `100/300/6` 保存／更新后 A 保持 `250/120/0`、B 为 `100/300/6`、全局默认与次数不变；修改 B 未保存后从列表加载恢复两点独立参数；再次另存复制方案仍保留 A/B 独立参数。随后真实点击、拖动 A 与删除 B 均保留剩余点独立参数。证据截图已逐张查看（`floating-settings-point-a-open.png`、`floating-settings-point-b-open.png`、`floating-settings-point-b-updated.png`、`floating-settings-loaded.png`、`run-complete-compact.png`、`point-parameters-preserved.png` 等）。
+- 调度与输入实现：`ClickerScheduler.Result` 增加兼容默认方法 `completed(long nextIntervalMs)`，旧 `completed()` 调用继续使用启动间隔；无障碍手势与 Shizuku 都按 `pointForCompleted(completed)` 取当前点有效按压／偏移，完成回调传入当前完成点有效间隔，下一手势才按完成计数取下一个点；暂停仍保留未完成手势锁，失败／取消不重试不补点，无重叠。Shizuku 仍只使用固定 typed argv，调用当前点按压时长，原 UID／焦点 owner UID／组件／token／窗口／任务／进程／用户核验未放宽。
+- **真实虚拟分身仍未通过**：最终 Lab 包再次尝试两种后端真实固定 guest，均在 x86_64 `libva++.so new_faccessat+100` 出现 `SIGSEGV / SEGV_ACCERR`，目标未打开；证据 `build/qa/clicker-point-settings-guest-evidence/`（`a11y-logcat.txt`、`shizuku-logcat-2.txt`、截图）。没有盲改引擎、没有放宽目标核验，不宣称真实分身通过。
+- 新普通 Debug APK（不带 `labBuild`）：`build/qa/KongyeLocation-clicker-compact-point-settings-debug.apk`，SHA-256 `34f0bb37d3188a369ce3523616bb9945fbef3a6cdc5bc1cf27d692507cef1165`，同目录 `.sha256`；包名 `com.kongye.sandbox.debug`、版本 `1.0.29`／`74`、含 `arm64-v8a` 与 `x86_64`、build-tools `37.0.0` `apksigner` V2 校验通过，校验记录 `build/qa/clicker-point-settings-final-debug-verify.txt`；已实际安装确认版本，不覆盖旧 Lab／正式版或正式数据。
+- 本轮仅操作独立模拟器 `emulator-5580`，全部设备命令指定 `-s emulator-5580`，测试结束后已关闭模拟器。系统会话重启后保存的无障碍授权自动连接，Shizuku 用管理器 APK 官方 starter 重启，未写入 Secure、appops 或重新授权。
+
+### 本轮检查命令
+
+```sh
+bash ./gradlew :app:checkDebugClickerPolicy :app:checkReleaseClickerPolicy \
+  :app:checkDebugClickerLifecycle :app:checkReleaseClickerLifecycle \
+  :app:checkDebugClickerInteraction :app:checkReleaseClickerInteraction \
+  :app:checkDebugClickerPoints :app:checkReleaseClickerPoints \
+  :app:checkDebugClickerShellWindows :app:checkReleaseClickerShellWindows \
+  :app:compileDebugJavaWithJavac :app:compileReleaseJavaWithJavac \
+  :app:assembleDebug -Pkongye.labBuild=true --console=plain
+python3 -I qa/ui-tools/check_clicker_multipoint.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --backend accessibility \
+  --output build/qa/clicker-point-settings-multipoint-accessibility-evidence-final
+python3 -I qa/ui-tools/check_clicker_multipoint.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --backend shizuku \
+  --output build/qa/clicker-point-settings-multipoint-shizuku-evidence-final
+python3 -I qa/ui-tools/check_clicker_overlay.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --backend accessibility --keyboard \
+  --output build/qa/clicker-point-settings-overlay-accessibility-evidence-final
+python3 -I qa/ui-tools/check_clicker_overlay.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --backend shizuku --keyboard \
+  --output build/qa/clicker-point-settings-overlay-shizuku-evidence-final
+```
+
+---
+
+## 上一轮：紧凑控制栏、常驻点位、悬浮设置与按压时长
+
+### 最终实际执行结果
+
+- 最终源码 Debug／Release 纯 Java 回归全部通过：连点策略 `618`、启动状态 `81`、交互 `33`、多点 `26`、窗口解析 `341` 条断言；Debug／Release Java 编译及 Lab 打包成功。日志 `build/qa/clicker-compact-final-checks-lab-build.log`。设备持久化与迁移检查 `PASS ClickerStorageCheck: 79 assertions passed`、`INSTRUMENTATION_CODE: -1`，日志 `build/qa/clicker-compact-storage-test-4.log`。
+- 最终 Lab 包在 Android 9（320×640、density 1、`emulator-5580`）上两后端实际交互全部通过：
+  - 多点／常驻点／动画／按压时长／悬浮设置：无障碍 `PASS ClickerMultiPoint accessibility: 186 assertions`，日志 `build/qa/clicker-compact-multipoint-accessibility-test-final-2.log`，证据 `build/qa/clicker-compact-multipoint-accessibility-evidence-final-2/`；Shizuku `PASS ClickerMultiPoint shizuku: 188 assertions`，日志 `build/qa/clicker-compact-multipoint-shizuku-test-final.log`，证据 `build/qa/clicker-compact-multipoint-shizuku-evidence-final/`。两后端均实际送达 `A→B→A→B` 四次点击，加载方案按压 `250ms`／间隔 `120ms`／偏移 `6px` 后点击间隔满足按压加间隔，有限次数后停止且不自动续点；宿主与目标 PID 保持不变。
+  - 悬浮入口／窄栏拖动／关闭恢复／长按底部关闭／左右靠边／键盘：无障碍 `PASS real ClickerOverlay accessibility: 130 assertions`，日志 `build/qa/clicker-compact-overlay-accessibility-test-final.log`，证据 `build/qa/clicker-compact-overlay-accessibility-evidence-final/`；Shizuku `PASS real ClickerOverlay shizuku: 132 assertions`，日志 `build/qa/clicker-compact-overlay-shizuku-test-final.log`，证据 `build/qa/clicker-compact-overlay-shizuku-evidence-final/`。两后端均验证收起后点位常驻、键盘显示时窄栏临时压缩并保留入口／点位、隐藏后恢复原位置且控制窗不重建、宿主／目标 PID 与授权保持。
+- 已实际逐张查看最终证据截图，以及展开录屏、点位创建／选中／删除录屏、开始／暂停图标切换录屏的抽帧和放大拼图：创建点从透明小圆放大淡入，删除点缩小淡出后再移除，剩余点序号渐变重排，选中环和内部遮罩从当前帧平滑变化；开始／暂停图标有过渡，窄栏可拖动且不自动收起，键盘显示／隐藏控制窗不闪烁。录屏解码帧数：无障碍展开 `249`、点位 `433`、开始暂停 `39`；Shizuku 展开 `75`、点位 `130`、开始暂停 `245`。
+- **真实虚拟分身仍未通过**：两种后端分别通过固定 `prepare-guest` + 固定探针与 `ShortcutLaunchActivity→LoadingActivity→VActivityManager` 真实派发，guest 均在 x86_64 `libva++.so new_faccessat+100` 发生 `SIGSEGV / SEGV_ACCERR`，目标未打开，没有验证分身点击。新证据 `build/qa/clicker-compact-guest-evidence/`（含 `logcat-after-8s.txt`、`shizuku-logcat-after-8s.txt`、截图与状态）；没有盲改引擎、没有放宽目标核验，也不把原生计数页通过当作真实分身通过。
+- 最终普通 Debug APK（不带 `labBuild`）：`build/qa/KongyeLocation-clicker-compact-tested-debug.apk`，SHA-256 `1d2353638d6c35cb5f8cacab5863f2005237ff1b00101d33206ed87910f8f437`，同目录 `.sha256`。包名 `com.kongye.sandbox.debug`，版本 `1.0.29`／`74`，包含 `arm64-v8a` 与 `x86_64`，build-tools `37.0.0` `apksigner` V2 签名校验通过；校验记录 `build/qa/clicker-compact-final-debug-verify.txt`。已实际安装普通 Debug 并确认版本与独立包名，未覆盖正式包或清除任何正式版／分身数据；完整交互在最终源码构建的 Lab 变体 `build/qa/KongyeLocation-clicker-compact-lab-final.apk` 上执行。
+
+### 本轮实现与复现记录
+
+- **目标其他控件点击误隐藏复现与修复**：固定探针新增「其他控件」，点按时发出真实同包 `TYPE_WINDOW_STATE_CHANGED`（非 Activity 类）。在旧 `fcb1578` Lab 包上实际复现：点击该控件后 `visible=false`、`markers=[]`、状态变为目标窗口未能确认，探针 `control` 计数增加；证据 `build/qa/clicker-compact-baseline-repro/`（`new-probe-after-other.txt`、截图与日志）。修复后只在当前实际前台窗口与完整目标身份（虚拟分身含任务／占位／进程／用户）核验成功时忽略同目标非 Activity 控件事件；其他应用或系统对话框仍触发暂停。最终两后端脚本都点击该控件并验证面板与点位保持。
+- **点位常驻与过渡**：点位窗口与面板展开／收起解耦，收起后仍显示且可拖动；将点拖到原面板区域后再次展开仍保留该点并重新避让。点改为细圆环、低透明度深色遮罩、居中白色序号，不再有边角编号／加号；删除只让被删窗口淡出再移除，其余点窗口复用并渐变重排序号，选中变化使用 `ValueAnimator` 从当前值插值。
+- **窄竖向图标栏**：宽度 `56dp`，六个 `48dp` 宽按钮（开始／暂停合并、添加点、删除选中点、设置、收起、关闭），顶部有拖动把手和唯一数字点击计数；无长状态文案／文本按钮，保留 `contentDescription` 和长按提示。开始／暂停图标切换、按下缩放与高亮均带过渡。拖动窄栏只更新位置并在松手保存，不再调用 `collapse()`；长按拖到底部仍可关闭。键盘出现时同一面板窗口按安全区临时压缩按钮高度，隐藏后在同一窗口恢复，窗口数量不增加。
+- **半隐藏入口**：重新调整圆半径、内圈、箭头、图标和内外边距；仍保留完整 `48dp` 触摸窗和半隐藏靠边视觉，展开／收起继续使用 180ms／140ms 淡入缩放位移动画。
+- **悬浮设置与按压时长**：设置按钮打开非焦点悬浮窗口（不跳回宿主 `ClickerSettingsActivity`，目标保持焦点且 Shizuku 窗口快照仍可核验）；明确显示「按压时长（毫秒，1–2000）」「完成后间隔」「偏移半径」「有限次数」，内置数字键盘；支持加载方案、保存／更新当前方案、另存方案。方案文档版本升为 3，v1／v2 旧文档补充默认按压 `1ms`，保留已保存的间隔、次数与偏移，以及旧单点／多点迁移与有限总次数语义。无障碍手势使用 `pressDurationMs`；Shizuku 1ms 保持固定 `input tap`，更长按压使用固定参数静止 `input swipe x y x y duration`，命令超时 `max(1500ms, duration+1500ms)` 上限 `5000ms`，结果超时覆盖按压且仍有上限；保留 caller UID、focused owner UID、组件、token、窗口／虚拟任务／进程／用户核验，暂停保留未完成手势锁不重叠。
+- **本轮失败与修正记录**：首次多点脚本在第二次收起后立刻点击仍处于收起过渡的入口导致未展开，脚本改为等待 `transitioning=false` 后通过；首次悬浮脚本因沿用上一场景两点配置而按单点等待失败，脚本改为展开前先固定 `prepare` 后通过；键盘安全区高度 322dp 小于原 351dp 面板导致越界，改为同一窗口自适应压缩并恢复后通过；点位创建动画曾因窗口尚未 attach 被跳过，移除该门控后由抽帧确认真实缩放淡入；持久化检查曾因测试上下文为空及旧版本夹具残留按压字段失败，修正 `ClickerStore` 空上下文回退、旧版解码固定默认 `1ms` 和测试上下文后 `79` 条通过；检查期间无障碍系统绑定在一次 Instrumentation 后未自动重连，重启可丢弃模拟器后保存授权仍生效并自动连接，未写入 Secure 或重新授权；Shizuku 服务重启后仅用管理器 APK 官方 `lib/x86_64/libshizuku.so` 启动，Manager 授权保持。旧失败日志与目录均保留，未计作通过。
+
+### 本轮检查命令
+
+```sh
+bash ./gradlew :app:checkDebugClickerPolicy :app:checkReleaseClickerPolicy \
+  :app:checkDebugClickerLifecycle :app:checkReleaseClickerLifecycle \
+  :app:checkDebugClickerInteraction :app:checkReleaseClickerInteraction \
+  :app:checkDebugClickerPoints :app:checkReleaseClickerPoints \
+  :app:checkDebugClickerShellWindows :app:checkReleaseClickerShellWindows \
+  :app:compileDebugJavaWithJavac :app:compileReleaseJavaWithJavac \
+  :app:assembleDebug -Pkongye.labBuild=true --console=plain
+
+python3 -I qa/ui-tools/check_clicker_multipoint.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --backend accessibility \
+  --output build/qa/clicker-compact-multipoint-accessibility-evidence-final-2
+python3 -I qa/ui-tools/check_clicker_multipoint.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --backend shizuku \
+  --output build/qa/clicker-compact-multipoint-shizuku-evidence-final
+python3 -I qa/ui-tools/check_clicker_overlay.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --backend accessibility --keyboard \
+  --output build/qa/clicker-compact-overlay-accessibility-evidence-final
+python3 -I qa/ui-tools/check_clicker_overlay.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --backend shizuku --keyboard \
+  --output build/qa/clicker-compact-overlay-shizuku-evidence-final
+```
+
+脚本仅调用固定 Lab 包、DUMP 保护的固定接收器与固定原生计数探针，拒绝非模拟器；所有设备操作仅使用 `-s emulator-5580`，未操作其他设备或正式版。本轮启动的模拟器任务 ID 为 `b8o4wm1u2`。
+
+---
+
+## `fcb1578` 上一轮：多点、透明标记、面板过渡与 Shizuku 客户端／分身修正
+
+`fcb1578` 实现阶段仅检查源码；在后续实际测试请求中，已构建并运行独立 Lab 包，不能把下方历史结果与本次验证混用。
+
+### 当前实际执行结果
+
+- Debug／Release 分别通过多点 `25`、策略 `611`、启动状态 `81`、交互 `33`、窗口解析 `341` 条断言；初始构建与最终普通 Debug 构建成功。日志 `build/qa/clicker-multipoint-initial-lab-build.log`、`build/qa/clicker-multipoint-final-debug-build.log`。
+- Android 9 独立模拟器：多点无障碍与 Shizuku 各通过 `95` 条真实交互，固定按钮顺序均为 `A→B→A→B`、有限次数后停止；增加、选择、删除点位与一个点的删除禁用状态均通过。日志 `build/qa/clicker-multipoint-accessibility-test-v3.log`、`build/qa/clicker-multipoint-shizuku-test.log`。原悬浮／关闭恢复／键盘回归两种方式各通过 `94` 条：`build/qa/clicker-multipoint-overlay-accessibility-test.log`、`build/qa/clicker-multipoint-overlay-shizuku-test.log`。
+- 已查看透明标记、实际面板与键盘恢复截图，以及展开／收起录屏的抽帧拼图。录屏分别解码出 `373`／`371` 帧；这些数字是总解码帧数，不是动画断言数，真实中间过渡由截图和录屏观察确认。证据 `build/qa/clicker-multipoint-accessibility-evidence-v3/`、`build/qa/clicker-multipoint-shizuku-evidence/`。先前两轮无障碍驱动分别在测试点布局与最后打印变量处失败，日志保留，最终 v3 完整通过。
+- Shizuku Manager 实际显示 `Authorized 1 application`，管理列表含 `com.kongye.sandbox.lab` 且开关开启；截图 `build/qa/clicker-multipoint-shizuku-manager-evidence/manager-start.png`、`manager-after-tap.png`。更新 Lab 后 SDK／悬浮窗授权保留。真实分身试验中的 Lab force-stop 后，无障碍已通过可见系统 UI 重新开启，没有写入 Secure。
+- **真实虚拟分身未通过**：固定探针安装到专用 Lab 虚拟用户 `连点器测试`，通过 `ShortcutLaunchActivity→LoadingActivity→VActivityManager` 真实派发。两种后端的 guest 均在 x86_64 `libva++.so new_faccessat+100` 出现 `SIGSEGV / SEGV_ACCERR`，目标未成功打开，没有验证分身点击。证据 `build/qa/clicker-multipoint-guest-evidence/logcat-after-timeout.txt`、`logcat-shizuku-launch.txt`；没有盲改引擎，也没有把原生计数页通过计作真实分身通过。
+- 最终普通 Debug APK：`build/qa/KongyeLocation-clicker-multipoint-tested-debug.apk`，包名 `com.kongye.sandbox.debug`，版本 `1.0.29`／`74`，包含 `arm64-v8a` 与 `x86_64`，V2 签名和 SHA-256 校验通过；同目录有 `.sha256`。校验记录 `build/qa/clicker-multipoint-final-debug-verify.txt`。模拟器实际安装了该普通 Debug 并检查包名与数据隔离；完整交互在 Lab 变体上进行，不声称普通 Debug 已重新运行整套授权交互。正式包及用户手机未被操作。
+
+### 实现内容
 
 - 面板展开／收起使用 180ms／140ms 透明度、缩放与位移交接；系统关闭动画立即应用最终状态，销毁取消旧回调，过渡期间不能启动或重复切换。
 - 标记中心不填色、不绘制加号，仅显示细圆环与边角编号；保持 44dp 拖动触摸区域。运行／在途输入切换为不接收触摸，并等待自身标记窗口绘制就绪。
@@ -20,7 +126,7 @@ bash ./gradlew :app:checkDebugClickerPoints :app:checkReleaseClickerPoints \
   :app:compileDebugJavaWithJavac :app:compileReleaseJavaWithJavac --console=plain
 ```
 
-还需在独立 Lab 设备观察真实面板过渡、标记透明效果和 32 点状态，分别确认计数页与真实虚拟分身的 Shizuku 行为；本轮没有声明这些设备步骤通过，也没有操作用户手机。
+计数页上的真实面板过渡、透明标记、增加／删除点及键盘恢复已完成验证；32 点上限由模型检查覆盖，未进行 32 点整组设备运行。真实虚拟分身因本机既有 x86_64 引擎崩溃未通过，仍需在兼容的 ARM／具体厂商设备上验证；没有操作用户手机。
 
 ## `9d10f7e`：悬浮闪烁、目标键盘与 Shizuku 连接修复（历史）
 
@@ -157,7 +263,7 @@ adb -s emulator-5580 shell am instrument -w -r \
   com.kongye.sandbox.lab.test/io.virtualapp.clicker.ClickerStorageCheck
 ```
 
-必须同时看到 `PASS ClickerStorageCheck` 与 `INSTRUMENTATION_CODE: -1`。此独立持久化检查本轮尚未运行；不要与已完成的纯 Java 策略检查或下面的实际服务交互混淆。
+必须同时看到 `PASS ClickerStorageCheck` 与 `INSTRUMENTATION_CODE: -1`。本轮已通过 `120` 条断言，日志见顶部最终实际执行结果；持久化检查与纯 Java 策略检查、实际服务交互分别记录。
 
 设备交互检查重点：
 

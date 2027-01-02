@@ -22,6 +22,52 @@ public final class ClickerMultiPointCheck {
         check(moved.points.get(0).equals(profile.points.get(0)) && moved.points.get(1).x == 240, "Editing one point changed another point");
         check(profile.points.get(1).x == 260, "An immutable profile was modified");
         check(moved.withParameters(200, 0, 12).points.equals(moved.points), "Changing parameters discarded points");
+        check(moved.withParameters(300, 120, 0, 6).pressDurationMs == 300
+                && moved.withParameters(300, 120, 0, 6).offsetRadiusPx == 6, "Press/interval/radius edit lost values");
+        ClickerProfile perPoint = profile.withPointParameters(0, 250, 120, 0)
+                .withPointParameters(1, 100, 300, 6);
+        check(perPoint.effectivePressDurationMs(perPoint.points.get(0)) == 250
+                && perPoint.effectiveIntervalMs(perPoint.points.get(0)) == 120
+                && perPoint.effectiveOffsetRadiusPx(perPoint.points.get(0)) == 0, "Point A own parameters lost");
+        check(perPoint.effectivePressDurationMs(perPoint.points.get(1)) == 100
+                && perPoint.effectiveIntervalMs(perPoint.points.get(1)) == 300
+                && perPoint.effectiveOffsetRadiusPx(perPoint.points.get(1)) == 6, "Point B own parameters lost");
+        check(perPoint.pressDurationMs == 1 && perPoint.intervalMs == 100 && perPoint.offsetRadiusPx == 0,
+              "Editing a point changed profile global defaults");
+        check(perPoint.points.get(0).hasOwnParameters() && perPoint.points.get(1).hasOwnParameters(),
+              "Point own parameter flags were lost");
+        ClickerProfile draggedOwn = perPoint.withPointPosition(0, 44, 110, 320, 640, 0);
+        check(draggedOwn.effectivePressDurationMs(draggedOwn.points.get(0)) == 250
+                && draggedOwn.effectiveIntervalMs(draggedOwn.points.get(0)) == 120
+                && draggedOwn.effectiveOffsetRadiusPx(draggedOwn.points.get(0)) == 0
+                && draggedOwn.effectiveIntervalMs(draggedOwn.points.get(1)) == 300,
+              "Dragging a point lost independent parameters");
+        ClickerProfile removedOther = perPoint.withoutPoint(1);
+        check(removedOther.points.size() == 1
+                && removedOther.effectivePressDurationMs(removedOther.points.get(0)) == 250
+                && removedOther.effectiveIntervalMs(removedOther.points.get(0)) == 120,
+              "Deleting another point lost independent parameters");
+        ClickerProfile counted = perPoint.withClickCount(9);
+        check(counted.clickCount == 9 && counted.points.equals(perPoint.points)
+                && counted.pressDurationMs == 1 && counted.intervalMs == 100,
+              "Changing global finite count changed point defaults/overrides");
+        ClickerProfile inherited = profile.withParameters(200, 150, 6, 9).withPointParameters(0, 250, 120, 0);
+        check(inherited.effectivePressDurationMs(inherited.points.get(1)) == 200
+                && inherited.effectiveIntervalMs(inherited.points.get(1)) == 150
+                && inherited.effectiveOffsetRadiusPx(inherited.points.get(1)) == 9
+                && !inherited.points.get(1).hasOwnParameters(), "Unconfigured point ignored global defaults");
+        check(inherited.withAddedPoint(100, 300, 320, 640, 0).effectivePressDurationMs(
+                inherited.withAddedPoint(100, 300, 320, 640, 0).points.get(2)) == 200,
+              "New point did not inherit global defaults");
+        check(!perPoint.equals(profile), "Point parameters were omitted from profile equality");
+        try { perPoint.withPointParameters(0, 0, 120, 0); throw new AssertionError("Invalid point press accepted"); }
+        catch (IllegalArgumentException expected) { assertions++; }
+        try { perPoint.withPointParameters(0, 2001, 120, 0); throw new AssertionError("Oversize point press accepted"); }
+        catch (IllegalArgumentException expected) { assertions++; }
+        try { perPoint.withPointParameters(0, 100, 0, 0); throw new AssertionError("Invalid point interval accepted"); }
+        catch (IllegalArgumentException expected) { assertions++; }
+        try { perPoint.withPointParameters(0, 100, 100, 10001); throw new AssertionError("Oversize point radius accepted"); }
+        catch (IllegalArgumentException expected) { assertions++; }
         check(moved.identified("plan-1", "多点").points.equals(moved.points), "Saving a named plan discarded points");
         check(moved.withoutPoint(1).points.size() == 1 && moved.withoutPoint(1).x == 40, "Deleting a selected point changed the remaining point");
         try { moved.points.clear(); throw new AssertionError("Mutable point list"); }

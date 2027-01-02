@@ -206,6 +206,15 @@ final class ClickerTargetIdentity {
         return packageName.equals(observed) || (userId >= 0 && hostPackage.equals(observed));
     }
 
+    /** True only for a same-target TYPE_WINDOW_STATE_CHANGED class that is not a known Activity/stub. */
+    boolean isNonActivityEvent(String observedPackage, String eventClass) {
+        if (eventClass == null || eventClass.isEmpty() || !acceptsPackage(observedPackage)) return false;
+        if (activities.containsKey(normalize(packageName, eventClass))) return false;
+        if (opaqueStubs.contains(normalize(hostPackage, eventClass))
+                || opaqueStubs.contains(normalize(packageName, eventClass))) return false;
+        return true;
+    }
+
     private static String normalize(String packageName, String className) {
         if (className == null) return "";
         if (className.startsWith(".")) return packageName + className;
