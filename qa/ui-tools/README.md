@@ -1,6 +1,60 @@
 # 界面细节与可选工具回归
 
-## 本轮：圆角胶囊、无计数图标栏与最短默认
+## v1.0.31：输入提速、悬浮配色与执行方式切换
+
+### 实现与验证边界
+
+- 慢点击的主要额外开销来自逐次启动输入／窗口命令，以及重复读取完整窗口。Shizuku 现由宿主每次重新核对虚拟任务、进程和用户，再由用户服务取得一次新的完整窗口证明，检查全部点位、控制栏和遮挡后发送一个 DOWN／UP；支持时窗口元数据通过有界 Binder 管道取得，不再为每次点击启动 `dumpsys` 或 `input` 进程。
+- 直接输入等待系统处理完成，独立单线程看门计时保留原操作上限；失败不重试、不补点、不在可能已发送 DOWN 后切换传输。Android 14+ 支持三参数输入时按 UID 投递；更旧系统只称窗口核验输入，不能把方法存在当作原子 UID 保护。Android 10 及以下在 UP 后等待 `16ms`，避免下一次 DOWN 取消目标尚待执行的点击回调，配置的按压时间不变。
+- 无障碍仍只发送一个手势：先构建内存中的路径，再立即取得一次完整的新窗口／任务／用户证明，去掉之前等价的第一份证明；没有批量发送后续手势或跳过每次输入检查。
+- 悬浮外观独立保存为跟随应用／浅色／深色与四种强调色；不修改方案文档、点位、参数或权限。设置中的预览、显式保存、取消，以及目标上真实胶囊／图标栏／点环均验证。执行方式选择面板移除后，持久页面容器用 `240ms` 淡入淡出与 `6dp` 位移交接，保留滚动位置，过渡期间不能重复操作；暂停、销毁或关闭系统动画会清理旧回调。
+- 参数卡明确区分全局默认和各点实际参数；统一修改全部点需要主动勾选，默认保留独立参数。纯 Java 检查覆盖清除覆盖项时坐标、顺序、显示尺寸与原方案不变。
+
+### 最终实际结果
+
+所有设备命令仅指向可丢弃的 `emulator-5580`，使用项目独立 AVD、`.lab` 包与无账号／无网络的固定原生计数页。Android 9 与 Android 15 均为 `320×640`、density `1`；不操作用户手机，不清空正式版或 Lab 的全部数据。保存的授权保持，Shizuku 重启仅使用管理器官方 native starter，没有写 Secure、appops 或代替用户授予权限。
+
+| 系统与执行方式 | 速度、有限／无限与暂停 | 多点／独立参数 | 悬浮、关闭恢复与键盘 |
+| --- | ---: | ---: | ---: |
+| Android 9 无障碍 | 130 | 217 | 130 |
+| Android 9 Shizuku | 133 | 218 | 131 |
+| Android 15 Shizuku | 133 | 218 | 131 |
+
+- 表内数字是完整通过的实际交互断言数。速度各比较两轮 `100ms` 与两轮 `1ms`，每轮必须准确送达 `40` 次真实点击并有限结束；另测三次 `200ms` 人工长度暂停和 `1ms/1ms/0` 无限模式，超过 `50` 次真实点击后仍运行、手动暂停后不续点。四轮真实计数要求未降低，没有失败重试。
+- 最终频率只按计数页的真实时间计算 `39×1000/(末次时间−首次时间)`：Android 9 无障碍 `100ms` 为 `8.89／9.11` 次每秒、`1ms` 为 `60.09／55.71`；Android 9 Shizuku `100ms` 为 `6.93／7.06`、`1ms` 为 `25.39／25.18`；Android 15 最终处理完成模式 `100ms` 为 `7.69／7.87`、`1ms` 为 `36.79／42.81`。这些不是保证频率，也不能据此宣称所有真机或分身达到同样速度。
+- 同一 Android 15 AVD 的旧实现四轮计数阶段准确送达 `40` 次，`1ms` 为 `13.79／13.97` 次每秒；随后旧运行器重连失败，整套旧检查没有记作通过。优化中间阶段的约 `16`、`29`、`49–52` 次每秒不是最终处理完成模式的频率，不能用来替代最终实测。
+- 最终 Android 15 设置检查通过 `18` 条断言，实际保存深色／湖蓝、取消薄荷绿草稿、观察两个方向真正的 `0<progress<1` 页面交接，并查看真实目标悬浮配色。最终预览、图标栏与交接中间截图已查看，证据在 `build/qa/clicker-speed-v31-api35-shizuku-settings-final-evidence/`。
+- 独立持久化检查通过 `128` 条断言且 `INSTRUMENTATION_CODE: -1`，使用唯一 Lab 测试偏好文件，验证外观持久化与方案不变、旧文档迁移及损坏数据不覆盖。日志 `build/qa/clicker-speed-v31-api28-storage-final.log`。它在旧系统实际输入测试结束后单独运行；后续现代系统检查使用新启动的独立 AVD，不把 Instrumentation 对服务连接的影响当作授权丢失。
+- 纯 Java Debug／Release 各通过策略 `718`、启动状态 `81`、交互 `33`、多点 `46`、外观 `284`、窗口解析 `341` 条断言。Lab 编译与测试 APK 构建日志为 `build/qa/clicker-speed-v31-final-lab-checks.log`；最终旧系统补充输入处理等待后重新构建，日志 `build/qa/clicker-speed-v31-legacy-settle-build.log`。
+- 最终普通 Debug 构建与现有 Debug／Release 检查通过，包含命名 `60`、启动与更新 `47`、上述六组连点检查、原生库提取和共享文件检查，日志 `build/qa/clicker-speed-v31-final-debug-build-retry.log`。首次命令使用了不存在的 `:app:testReleaseUnitTest`，在任务选择阶段失败，未执行测试；修正为现有 Release 检查任务后成功，原失败日志 `build/qa/clicker-speed-v31-final-debug-build.log` 保留。
+- 最终普通 Debug APK 为 `build/qa/KongyeLocation-1.0.31-debug.apk`，SHA-256 `59d16d01998fff3c3168ba42da9ec9d2b74033a267fe757b96ca2355cf369ade`；独立包名 `com.kongye.sandbox.debug`、版本 `1.0.31／76`、`arm64-v8a` 与 `x86_64`、V2 签名和校验文件均验证，记录 `build/qa/clicker-speed-v31-final-debug-verify.txt`。完整交互在同源码最终 Lab 包执行，未宣称普通 Debug 或正式版已在用户手机运行。两套独立模拟器均已关闭。
+- 旧系统失败试验日志保留：`build/qa/clicker-speed-v31-api28-shizuku-speed.log` 收到 `39/40` 次；单独改处理完成确认的 `build/qa/clicker-speed-v31-api28-shizuku-handled.log` 收到 `37/40` 次。增加旧系统 UP 后处理等待后，最终四轮都准确收到 `40` 次；失败不算通过，也没有用调度计数代替目标实际计数。超时看门逻辑经过源码检查，但没有故意冻结目标的设备试验。
+- 本轮不修改虚拟化引擎或后台保活。既有 x86_64 `libva++.so new_faccessat+100` 分身启动崩溃限制仍保留，原生计数页通过不等于真实虚拟分身、ARM 手机或所有 ROM 兼容性通过。
+
+最终实际日志：
+
+- Android 9 无障碍：`build/qa/clicker-speed-v31-api28-accessibility-{speed,multipoint,overlay}.log`。
+- Android 9 Shizuku：`build/qa/clicker-speed-v31-api28-shizuku-final.log`、`build/qa/clicker-speed-v31-api28-shizuku-{multipoint,overlay}-final.log`。
+- Android 15 Shizuku：`build/qa/clicker-speed-v31-api35-shizuku-{speed,multipoint,overlay,settings}-final.log`；证据目录使用相同前缀并加 `-evidence/`。
+
+### 可重复执行
+
+```sh
+python3 -I qa/ui-tools/check_clicker_speed.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --backend shizuku --require-direct --output build/qa/v31-shizuku-speed-evidence
+python3 -I qa/ui-tools/check_clicker_multipoint.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --backend shizuku --output build/qa/v31-shizuku-points-evidence
+python3 -I qa/ui-tools/check_clicker_overlay.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --backend shizuku --keyboard --output build/qa/v31-shizuku-overlay-evidence
+python3 -I qa/ui-tools/check_clicker_settings.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --output build/qa/v31-settings-evidence
+```
+
+脚本要求已有的可见系统／Manager 授权，不安装或授予权限；`--require-direct` 防止把原有命令回退路径的结果当作直接输入提速结果。设置驱动只观察宿主自己的界面，QA 桥的文本补充只用于宿主设置，不读取目标页面文字。
+
+---
+
+## v1.0.30 前：圆角胶囊、无计数图标栏与最短默认（历史）
 
 - 靠边入口改为完整 `18×36dp` 圆角胶囊，不绘制箭头或内圈，不裁切半个图标；完整 `48dp` 触摸窗保留，左右停靠外边距 `3dp`、上下 `6dp`。图标栏去掉计数行并同步缩短高度；键盘适配仍使用原窗口。
 - 新配置默认按压 `1ms`、完成后间隔 `1ms`。旧当前配置、命名方案和点独立参数不强制提速，仍可按毫秒设置；`1000ms` 等于 `1s`。串行完成后调度、初次开始的窗口就绪等待、身份核验和不重试规则保留。
@@ -295,14 +349,14 @@ adb -s emulator-5580 shell am instrument -w -r \
   com.kongye.sandbox.lab.test/io.virtualapp.clicker.ClickerStorageCheck
 ```
 
-必须同时看到 `PASS ClickerStorageCheck` 与 `INSTRUMENTATION_CODE: -1`。本轮已通过 `120` 条断言，日志见顶部最终实际执行结果；持久化检查与纯 Java 策略检查、实际服务交互分别记录。
+必须同时看到 `PASS ClickerStorageCheck` 与 `INSTRUMENTATION_CODE: -1`。v1.0.31 已通过 `128` 条断言，日志见顶部最终实际执行结果；持久化检查与纯 Java 策略检查、实际服务交互分别记录。
 
 设备交互检查重点：
 
 - 新安装默认关闭；仅打开设置不授权无障碍、不开始点击。
 - 启用但未授权时，首屏提供系统入口和准确的正式／调试／测试服务名称；已授权待连接不等于未授权。系统允许时直达详情，受保护时回到公开列表；不反复申请，不用 Shizuku 绕过。撤销授权立即不可运行。
 - 从宿主打开目标应用后显示控制，不自动开始；其他应用与宿主主页／设置不允许点击。
-- 默认半隐藏箭头靠边，整个 48dp 入口可点按／拖动；点击展开、手动收起，不再闲置自动收起。长按拖动时底部关闭目标出现，松手关闭本次会话。
+- 默认完整圆角胶囊靠边，整个 48dp 入口可点按／拖动；点击展开、手动收起，不再闲置自动收起。长按拖动时底部关闭目标出现，松手关闭本次会话。
 - 关闭按钮和拖动关闭后，再从宿主打开目标可恢复悬浮球，不要求回设置、卸载或重启；恢复后仍需手动开始。
 - 最小整数间隔、有限次数、无限模式和偏移半径都可配置；实际点击必须串行等待系统回调，不承诺配置值等于实际频率。
 - 保存多个方案，重开软件后参数仍在但运行状态不恢复；可以选择、重命名、删除方案。

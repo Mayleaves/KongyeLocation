@@ -21,6 +21,7 @@ public final class ClickerPolicyCheck {
         cancellationAndTimeout();
         staleCallbacks();
         failuresDoNotRetry();
+        directTapSequence();
         System.out.println("ClickerPolicyCheck: " + assertions + " assertions passed");
     }
 
@@ -330,6 +331,76 @@ public final class ClickerPolicyCheck {
         uncertain.scheduler.release();
         equal(0, uncertain.timer.tasks.size());
         check(!uncertain.scheduler.hasInFlight(), "Service release retained local queued state");
+    }
+
+    private static void directTapSequence() {
+        long[] now = {100L};
+        ClickerTapSequence.Clock clock = new ClickerTapSequence.Clock() {
+            @Override public long now() { return now[0]; }
+            @Override public void waitMs(int milliseconds) { now[0] += milliseconds; }
+        };
+        List<String> events = new ArrayList<>();
+        ClickerTapSequence.Injector accepted = (action, down, event, x, y, uid) -> {
+            equal(64, x); equal(188, y); equal(10042, uid);
+            events.add(action + ":" + down + ":" + event);
+            return true;
+        };
+        check(ClickerTapSequence.tap(clock, accepted, 64, 188, 25, 10042), "Direct tap did not complete");
+        equal(Arrays.asList("0:100:100", "1:100:125"), events);
+        events.clear();
+        check(!ClickerTapSequence.tap(clock, (action, down, event, x, y, uid) -> {
+            events.add(Integer.toString(action));
+            return action == ClickerTapSequence.UP;
+        }, 64, 188, 1, 10042), "Rejected DOWN was counted as complete");
+        equal(Arrays.asList("0", "1"), events);
+        equal(125L, now[0]);
+        events.clear();
+        check(!ClickerTapSequence.tap(clock, (action, down, event, x, y, uid) -> {
+            events.add(Integer.toString(action));
+            return action == ClickerTapSequence.DOWN;
+        }, 64, 188, 1, 10042), "Rejected UP was counted as complete");
+        equal(Arrays.asList("0", "1"), events);
+        equal(126L, now[0]);
+        events.clear();
+        try {
+            ClickerTapSequence.tap(clock, (action, down, event, x, y, uid) -> {
+                events.add(Integer.toString(action));
+                if (action == ClickerTapSequence.DOWN) throw new IllegalStateException("Uncertain DOWN");
+                return true;
+            }, 64, 188, 1, 10042);
+            throw new AssertionError("Throwing DOWN was hidden");
+        } catch (IllegalStateException expected) { assertions++; }
+        equal(Arrays.asList("0", "1"), events);
+        events.clear();
+        ClickerTapSequence.Injector invalid = (action, down, event, x, y, uid) -> {
+            events.add(Integer.toString(action)); return true;
+        };
+        check(!ClickerTapSequence.tap(clock, invalid, -1, 188, 1, 10042), "Negative x accepted");
+        check(!ClickerTapSequence.tap(clock, invalid, 64, -1, 1, 10042), "Negative y accepted");
+        check(!ClickerTapSequence.tap(clock, invalid, 64, 188, 0, 10042), "Zero press accepted");
+        check(!ClickerTapSequence.tap(clock, invalid, 64, 188, 2001, 10042), "Unbounded press accepted");
+        check(!ClickerTapSequence.tap(clock, invalid, 64, 188, 1, 2000), "Shell UID accepted as target");
+        check(events.isEmpty(), "Invalid tap submitted an event");
+
+        float[] points = {64, 188, 224, 188};
+        int[] radii = {0, 6};
+        float[] bounds = {0, 24, 320, 592, 260, 260, 316, 580};
+        ClickerGeometry.Bounds window = new ClickerGeometry.Bounds(0, 24, 320, 592);
+        check(ClickerInputPlacement.allows(points, radii, bounds, window, Collections.emptyList(), 64, 188),
+                "Fresh full-plan placement rejected safe points");
+        check(!ClickerInputPlacement.allows(points, radii, bounds, window,
+                Collections.singletonList(new ClickerGeometry.Bounds(200, 150, 250, 230)), 64, 188),
+                "A safe current tap ignored another blocked point");
+        check(!ClickerInputPlacement.allows(points, radii, bounds, window, Collections.emptyList(), 280, 300),
+                "Current tap was allowed inside own controls");
+        check(!ClickerInputPlacement.allows(new float[]{Float.NaN, 188}, new int[]{0}, bounds, window,
+                Collections.emptyList(), 64, 188), "Non-finite point accepted by user-service placement");
+        check(!ClickerInputPlacement.allows(points, new int[]{0}, bounds, window,
+                Collections.emptyList(), 64, 188), "Mismatched point arrays accepted");
+        check(!ClickerInputPlacement.allows(points, new int[]{0, -1}, bounds, window,
+                Collections.emptyList(), 64, 188), "Negative point radius accepted");
+        check(!ClickerInputPlacement.allows(points, radii, bounds, new ClickerGeometry.Bounds(0, 24, 200, 592),
+                Collections.emptyList(), 64, 188), "Fresh smaller window reused old full-plan geometry");
     }
 
     private static final class Fixture {

@@ -19,7 +19,7 @@ HOST = "com.kongye.sandbox.lab"
 PROBE = "com.kongye.sandboxprobe"
 RECEIVER = f"{HOST}/io.virtualapp.clicker.ClickerQaReceiver"
 OPS = {"use-accessibility", "use-shizuku", "enable", "disable", "close", "launch",
-       "acquire", "state", "prepare-speed", "prepare-speed-baseline"}
+       "acquire", "state", "prepare-speed", "prepare-speed-baseline", "prepare-speed-unlimited"}
 
 
 def main():
@@ -27,6 +27,7 @@ def main():
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--serial", default="emulator-5580")
     parser.add_argument("--backend", choices=("accessibility", "shizuku"), required=True)
+    parser.add_argument("--require-direct", action="store_true", help="Require a verified direct Shizuku input transport")
     parser.add_argument("--output", default="build/qa/clicker-capsule-speed-evidence")
     args = parser.parse_args()
     if not re.fullmatch(r"emulator-[0-9]+", args.serial):
@@ -68,11 +69,11 @@ def main():
             time.sleep(0.3)
         raise AssertionError(f"{message}; last={last}")
 
-    def counter():
+    def counter(max_bytes=4096):
         with tempfile.TemporaryDirectory(prefix="clicker-speed-") as tmp:
             local = pathlib.Path(tmp) / "state.json"
             adb("pull", f"/sdcard/Android/data/{PROBE}/files/clicker_counter/state.json", local)
-            if local.stat().st_size > 4096:
+            if local.stat().st_size > max_bytes:
                 raise AssertionError("Oversized fixed counter response")
             return json.loads(local.read_text())
 
@@ -143,6 +144,9 @@ def main():
                 check(command("acquire").get("token", 0) > 0, "Explicit fixed launch was rejected")
                 state = wait(folded, "Prepared capsule and marker did not settle")
                 check(state["pid"] == host_pid, "The host process restarted")
+                if args.require_direct:
+                    check(args.backend == "shizuku" and state.get("inputCapabilities") in (1, 2),
+                          "Direct system input was not selected; cannot claim its speed")
                 check(state.get("pressDurationMs") == 1 and state.get("intervalMs") == interval
                       and state.get("clickCount") == 40 and state.get("pointCount") == 1,
                       "The default/100ms comparison did not use the intended fixed settings")
@@ -251,6 +255,40 @@ def main():
                                               "counter": stopped, "holdMs": 200, "state": paused})
             if trial == 1:
                 shot("human-pause.png")
+        # The user's unlimited case must remain active beyond any finite fixture count.
+        command("close")
+        command("prepare-speed-unlimited")
+        command("launch")
+        check(command("acquire").get("token", 0) > 0, "Unlimited test launch was rejected")
+        state = wait(folded, "Unlimited test capsule did not settle")
+        tap(state["bounds"])
+        state = wait(lambda s: s.get("expanded") and not s.get("transitioning") and s.get("startEnabled"),
+                     "Unlimited test controls did not settle")
+        check(state.get("clickCount") == 0 and state.get("pressDurationMs") == 1 and state.get("intervalMs") == 1,
+              "Unlimited test did not use 1ms/1ms with count zero")
+        tap(state["startBounds"])
+        end = time.monotonic() + 60
+        observed = None
+        while time.monotonic() < end:
+            try:
+                observed = counter(16384)
+            except (json.JSONDecodeError, FileNotFoundError):
+                time.sleep(0.2)
+                continue
+            if observed["count"] >= 50:
+                break
+            time.sleep(0.2)
+        check(observed is not None and observed["count"] >= 50 and observed["b"] == 0,
+              "Unlimited run did not pass 50 real taps")
+        state = command("state")
+        check(state.get("running"), "Unlimited run stopped at a finite limit")
+        tap(state["startBounds"])
+        paused = wait(lambda s: not s.get("running") and not s.get("inFlight"), "Unlimited Pause did not settle")
+        stopped = counter(16384)["count"]
+        time.sleep(0.8)
+        check(counter(16384)["count"] == stopped and not command("state").get("running"),
+              "Unlimited run resumed after Pause")
+        save("unlimited.json", {"countAtPause": stopped, "state": paused})
         fast = statistics.mean(s["meanGapMs"] for s in samples if s["intervalMs"] == 1)
         baseline = statistics.mean(s["meanGapMs"] for s in samples if s["intervalMs"] == 100)
         check(fast < baseline, f"Shortest setting was not faster in the measured comparison: {fast} vs {baseline}")

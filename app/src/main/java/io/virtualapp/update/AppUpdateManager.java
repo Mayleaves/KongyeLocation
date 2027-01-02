@@ -543,6 +543,15 @@ public final class AppUpdateManager {
     public static List<ReleaseInfo> getBuiltInHistory() {
         List<ReleaseInfo> list = new ArrayList<>();
         list.add(new ReleaseInfo(
+                "v1.0.31", "1.0.31", "空叶定位 1.0.31",
+                "• 减少 Shizuku 点击的额外等待，保留目标识别、遮挡检查和输入异常停止保护。\n"
+                        + "• 连点器设置可预览并保存跟随应用、浅色或深色悬浮样式，以及四种强调色。\n"
+                        + "• 无障碍与 Shizuku 切换增加页面交接动画，不再突然跳变。\n"
+                        + "• 明确显示全局默认与各点实际参数；可主动选择将参数应用到全部点。\n"
+                        + "• 保持快速暂停，不补点或自动重新开始；1ms 不代表固定点击频率。\n"
+                        + "• 改善发布草稿等待；正式版直接覆盖升级即可，不要卸载以免丢失数据。",
+                "2027-01-03", REPO_URL + "/releases/tag/v1.0.31", "", "", 0L, false));
+        list.add(new ReleaseInfo(
                 "v1.0.30", "1.0.30", "空叶定位 1.0.30",
                 "• 新增可选多点连点器，在悬浮窗口分别配置点位参数、加载和保存方案；需手动开始。\n"
                         + "• 可选 Shizuku 执行方式，需要在管理器启动、授权，并允许本应用悬浮窗。\n"

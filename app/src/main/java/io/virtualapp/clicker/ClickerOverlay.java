@@ -62,6 +62,7 @@ final class ClickerOverlay {
     private final int windowType;
     private final ClickerStore store;
     private final Listener listener;
+    private ClickerAppearance.Palette appearancePalette = ClickerAppearance.defaults().palette(UiKit.isDark());
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final String ownerToken = UUID.randomUUID().toString();
     private final ArrayDeque<Integer> retiredWindowIds = new ArrayDeque<>();
@@ -148,6 +149,7 @@ final class ClickerOverlay {
         try {
             if (panel == null && bubble == null) {
                 UiKit.syncTheme(context);
+                appearancePalette = store.appearance().palette(UiKit.isDark());
                 int[] saved = store.panel(frame.width, frame.height, frame.rotation);
                 rightEdge = saved == null || ClickerDock.rightSide(saved[0], dp(48), frame.safe);
                 savedPanelX = saved == null ? null : saved[0];
@@ -206,8 +208,12 @@ final class ClickerOverlay {
         if (settingsButton != null) settingsButton.setControlEnabled(expanded && !transitioning && !settingsOpen && !dragging && !pointDragging && !inFlight);
         if (foldButton != null) foldButton.setControlEnabled(expanded && !transitioning && !settingsOpen && !dragging);
         if (closeButton != null) closeButton.setControlEnabled(!transitioning && !dragging);
-        for (MarkerState marker : markers) marker.glyph.setSelected(marker.index == selectedPoint, true);
-        if (bubbleGlyph != null) { bubbleGlyph.busy = running; bubbleGlyph.invalidate(); }
+        for (MarkerState marker : markers) {
+            marker.glyph.accentColor = appearancePalette.marker;
+            marker.glyph.setSelected(marker.index == selectedPoint, true);
+            marker.glyph.invalidate();
+        }
+        if (bubbleGlyph != null) { bubbleGlyph.busy = running; bubbleGlyph.accentColor = appearancePalette.accent; bubbleGlyph.invalidate(); }
         if (settingsOpen) updateSettingsTitle();
     }
 
@@ -475,14 +481,14 @@ final class ClickerOverlay {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(4), dp(4), dp(4), dp(4));
         content.setGravity(Gravity.CENTER_HORIZONTAL);
-        content.setBackground(UiKit.squircle(UiKit.sheetSurface(!UiKit.isDark(), false), dp(26)));
+        content.setBackground(UiKit.squircle(appearancePalette.surface, dp(26)));
         UiKit.applySoftShadow(content, dp(26), dp(5));
         content.setContentDescription(stateText);
 
         FrameLayout handle = new FrameLayout(context);
         handle.setContentDescription(context.getString(R.string.kongye_clicker_drag_description));
         View grip = new View(context);
-        grip.setBackground(UiKit.squircle(UiKit.TEXT_3, dp(2)));
+        grip.setBackground(UiKit.squircle(appearancePalette.grip, dp(2)));
         grip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         handle.addView(grip, new FrameLayout.LayoutParams(dp(18), dp(3), Gravity.CENTER));
         bindDrag(handle, false);
@@ -889,7 +895,7 @@ final class ClickerOverlay {
     }
 
     private void buildSettingsWindow(OwnedFrame root) {
-        root.setBackground(UiKit.squircle(UiKit.sheetSurface(!UiKit.isDark(), false), dp(22)));
+        root.setBackground(UiKit.squircle(appearancePalette.surface, dp(22)));
         root.setClipToOutline(true);
         UiKit.applySoftShadow(root, dp(22), dp(8));
         ScrollView scroll = new ScrollView(context);
@@ -907,7 +913,7 @@ final class ClickerOverlay {
         settingsTitle = new TextView(context);
         settingsTitle.setTextSize(15f);
         settingsTitle.setTypeface(null, Typeface.BOLD);
-        settingsTitle.setTextColor(UiKit.INK);
+        settingsTitle.setTextColor(appearancePalette.ink);
         settingsTitle.setSingleLine(true);
         header.addView(settingsTitle, new LinearLayout.LayoutParams(0, dp(40), 1));
         ControlButton close = new ControlButton(KIconView.Type.CLOSE, R.string.kongye_clicker_settings_close, false, 40, this::closeSettings);
@@ -915,13 +921,13 @@ final class ClickerOverlay {
         content.addView(header, new LinearLayout.LayoutParams(-1, dp(40)));
 
         settingsProfileInfo = new TextView(context);
-        settingsProfileInfo.setTextColor(UiKit.TEXT_2);
+        settingsProfileInfo.setTextColor(appearancePalette.secondary);
         settingsProfileInfo.setTextSize(11.5f);
         settingsProfileInfo.setSingleLine(true);
         content.addView(settingsProfileInfo, new LinearLayout.LayoutParams(-1, dp(20)));
 
         settingsError = new TextView(context);
-        settingsError.setTextColor(UiKit.warningText());
+        settingsError.setTextColor(appearancePalette.warning);
         settingsError.setTextSize(11.5f);
         settingsError.setVisibility(View.GONE);
         settingsError.setPadding(0, dp(2), 0, dp(2));
@@ -939,12 +945,12 @@ final class ClickerOverlay {
             row.setGravity(Gravity.CENTER_VERTICAL);
             TextView label = new TextView(context);
             label.setText(context.getString(labels[i]));
-            label.setTextColor(UiKit.TEXT_2);
+            label.setTextColor(appearancePalette.secondary);
             label.setTextSize(11.5f);
             row.addView(label, new LinearLayout.LayoutParams(0, dp(36), 1));
             TextView value = new TextView(context);
             value.setTextSize(14f);
-            value.setTextColor(UiKit.INK);
+            value.setTextColor(appearancePalette.ink);
             value.setGravity(Gravity.CENTER);
             value.setSingleLine(true);
             value.setContentDescription(context.getString(labels[i]));
@@ -973,9 +979,9 @@ final class ClickerOverlay {
                 button.setText(key);
                 button.setTextSize(14f);
                 button.setTypeface(null, Typeface.BOLD);
-                button.setTextColor(UiKit.INK);
+                button.setTextColor(appearancePalette.ink);
                 button.setGravity(Gravity.CENTER);
-                button.setBackground(UiKit.squircle(UiKit.CHIP, dp(10)));
+                button.setBackground(UiKit.squircle(appearancePalette.chip, dp(10)));
                 button.setContentDescription(key.equals("清空") ? context.getString(R.string.kongye_clicker_key_clear)
                         : key.equals("退格") ? context.getString(R.string.kongye_clicker_key_backspace)
                         : context.getString(R.string.kongye_clicker_key_digit, Integer.parseInt(key)));
@@ -1024,11 +1030,11 @@ final class ClickerOverlay {
     }
 
     private TextView settingsActionButton(int titleRes, boolean primary, Runnable action) {
-        TextView button = text(context.getString(titleRes), primary ? 0xFFFAF4EC : UiKit.INK);
+        TextView button = text(context.getString(titleRes), primary ? 0xFFFAF4EC : appearancePalette.ink);
         button.setTypeface(null, Typeface.BOLD);
         button.setTextSize(13.5f);
         button.setContentDescription(context.getString(titleRes));
-        button.setBackground(UiKit.squircle(primary ? UiKit.ROSE : UiKit.CHIP, dp(12)));
+        button.setBackground(UiKit.squircle(primary ? appearancePalette.accent : appearancePalette.chip, dp(12)));
         UiKit.bindPressScale(button, 0.97f, action, null);
         return button;
     }
@@ -1054,14 +1060,14 @@ final class ClickerOverlay {
     }
 
     private void updateSettingsFieldStyles() {
-        int stroke = UiKit.LINE;
+        int stroke = appearancePalette.line;
         for (int i = 0; i < SETTINGS_FIELDS; i++) {
             TextView view = settingsValueViews[i];
             if (view == null) continue;
             boolean active = i == settingsActiveField;
             view.setSelected(active);
-            view.setBackground(UiKit.squircleBorder(active ? UiKit.ROSE_SOFT : UiKit.CHIP,
-                    active ? UiKit.ROSE : UiKit.LINE, dp(active ? 1.5f : 1f), dp(10)));
+            view.setBackground(UiKit.squircleBorder(active ? appearancePalette.softAccent : appearancePalette.chip,
+                    active ? appearancePalette.accent : appearancePalette.line, dp(active ? 1.5f : 1f), dp(10)));
         }
     }
 
@@ -1182,7 +1188,7 @@ final class ClickerOverlay {
         try {
             List<ClickerProfile> profiles = ClickerController.getProfiles(context);
             if (profiles.isEmpty()) {
-                TextView empty = text(context.getString(R.string.kongye_clicker_no_profiles), UiKit.TEXT_2);
+                TextView empty = text(context.getString(R.string.kongye_clicker_no_profiles), appearancePalette.secondary);
                 empty.setTextSize(12f); empty.setPadding(dp(4), dp(12), dp(4), dp(4));
                 settingsProfileList.addView(empty, new LinearLayout.LayoutParams(-1, -2));
                 return;
@@ -1191,13 +1197,13 @@ final class ClickerOverlay {
                 LinearLayout row = new LinearLayout(context);
                 row.setOrientation(LinearLayout.VERTICAL);
                 row.setPadding(dp(10), dp(8), dp(10), dp(8));
-                row.setBackground(UiKit.squircle(UiKit.CHIP, dp(12)));
-                TextView name = text(saved.name, UiKit.INK); name.setTextSize(14f); name.setGravity(Gravity.START); name.setTypeface(null, Typeface.BOLD);
+                row.setBackground(UiKit.squircle(appearancePalette.chip, dp(12)));
+                TextView name = text(saved.name, appearancePalette.ink); name.setTextSize(14f); name.setGravity(Gravity.START); name.setTypeface(null, Typeface.BOLD);
                 row.addView(name, new LinearLayout.LayoutParams(-1, -2));
                 String summary = context.getString(R.string.kongye_clicker_press_summary, saved.pressDurationMs, saved.intervalMs,
                         saved.clickCount == 0 ? context.getString(R.string.kongye_clicker_unlimited) : Integer.toString(saved.clickCount),
                         saved.offsetRadiusPx) + " · " + context.getString(R.string.kongye_clicker_point_summary, saved.points.size());
-                TextView detail = text(summary, UiKit.TEXT_2); detail.setTextSize(11f); detail.setGravity(Gravity.START);
+                TextView detail = text(summary, appearancePalette.secondary); detail.setTextSize(11f); detail.setGravity(Gravity.START);
                 row.addView(detail, new LinearLayout.LayoutParams(-1, -2));
                 row.setContentDescription(context.getString(R.string.kongye_clicker_profile_row, saved.name));
                 UiKit.bindPressScale(row, 0.98f, () -> loadProfileFromSettings(saved), null);
@@ -1311,11 +1317,11 @@ final class ClickerOverlay {
             super(context);
             this.iconType = type; this.labelRes = labelRes; this.action = action;
             radius = dp(16);
-            iconColor = primary ? 0xFFFAF4EC : UiKit.INK;
+            iconColor = primary ? 0xFFFAF4EC : appearancePalette.ink;
             iconSize = dp(sizeDp * 24f / 48f);
             setClickable(true); setLongClickable(true); setFocusable(true);
             setContentDescription(context.getString(labelRes));
-            setBackground(UiKit.squircle(primary ? UiKit.ROSE : UiKit.CHIP, radius));
+            setBackground(UiKit.squircle(primary ? appearancePalette.accent : appearancePalette.chip, radius));
             pressTint = new View(context);
             pressTint.setBackground(UiKit.squircle(0x33FFFFFF, radius));
             pressTint.setAlpha(0f);
@@ -1457,6 +1463,7 @@ final class ClickerOverlay {
     private static final class BubbleView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         boolean busy;
+        int accentColor = 0xFFDF6E5B;
         BubbleView(Context context) { super(context); }
         @Override protected void onDraw(Canvas canvas) {
             int size = Math.min(getWidth(), getHeight());
@@ -1464,7 +1471,7 @@ final class ClickerOverlay {
             ClickerGeometry.Bounds capsule = ClickerDock.capsule(size);
             float radius = (capsule.right - capsule.left) / 2f;
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(busy ? 0xFF38845B : UiKit.ROSE);
+            paint.setColor(busy ? 0xFF38845B : accentColor);
             canvas.drawRoundRect(capsule.left, capsule.top, capsule.right, capsule.bottom, radius, radius, paint);
         }
     }
@@ -1473,6 +1480,7 @@ final class ClickerOverlay {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         int number;
         int oldNumber;
+        int accentColor = 0xFFDF6E5B;
         float numberMix = 1f;
         float selection;
         float selectedTarget;
@@ -1623,7 +1631,7 @@ final class ClickerOverlay {
             canvas.drawCircle(cx, cy, radius, paint);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(UiKit.dp(getContext(), 2.1f + 0.6f * sel));
-            paint.setColor(UiKit.ROSE);
+            paint.setColor(accentColor);
             paint.setAlpha(Math.round((200f + 55f * sel) * alpha));
             canvas.drawCircle(cx, cy, radius, paint);
 

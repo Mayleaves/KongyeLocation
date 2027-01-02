@@ -305,12 +305,44 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
         boolean reset = runProfile == null || !runProfile.identified("", "").equals(profile.identified("", "")) || scheduler.reason() == ClickerScheduler.Reason.COMPLETE;
         runProfile = profile; notice = null; scheduler.start(profile.intervalMs, profile.clickCount, reset);
     }
+    /** Fresh host-only task/process/user proof; the user-service supplies fresh window proof. */
+    private ClickerDisplayGeometry identityBeforeInput(ClickerTargetIdentity target, ClickerShellWindowSnapshot bound) {
+        try {
+            if (destroyed || !eligible() || !connected() || bound == null || !bound.valid() || session == null) return null;
+            PowerManager power = getSystemService(PowerManager.class);
+            KeyguardManager keyguard = getSystemService(KeyguardManager.class);
+            if (power == null || !power.isInteractive() || keyguard == null || keyguard.isKeyguardLocked()) return null;
+            ClickerDisplayGeometry display = ClickerDisplayGeometry.read(this);
+            if (display == null || initialDisplay == null || display.width != initialDisplay.width
+                    || display.height != initialDisplay.height || display.rotation != initialDisplay.rotation
+                    || profile == null || !profile.fitsDisplay(display.width, display.height, display.rotation)) return null;
+            ComponentName component = ComponentName.unflattenFromString(bound.component);
+            ClickerTargetIdentity.Binding binding = nativeQaTarget(session.packageName, session.userId) && component != null
+                    ? target.verify(component.getPackageName(), component.getPackageName(), component.getClassName())
+                    : target.verifyFocusedComponent(component, bound.ownerUid);
+            if (binding == null) { checkedFailure = target.failureReason(); return null; }
+            int id = bound.token.hashCode() & Integer.MAX_VALUE;
+            boolean matching = binding.activity == null ? session.matchesWindow(id, component.getPackageName())
+                    : session.matches(id, component.getPackageName(), binding.activity, binding.taskId, binding.pid);
+            return matching ? display : null;
+        } catch (RuntimeException unavailable) { return null; }
+    }
+
     private boolean dispatchOne(ClickerScheduler.Result result) {
         if (!current(activeToken) || identity == null || !placeable(lastFrame, profile) || inputPending) return false;
         final long token = activeToken;
         final ClickerTargetIdentity target = identity;
         final ClickerProfile point = profile;
-        final String boundToken = lastSnapshot == null ? "" : lastSnapshot.token;
+        final ClickerShellWindowSnapshot boundSnapshot = lastSnapshot;
+        final String boundToken = boundSnapshot == null ? "" : boundSnapshot.token;
+        final float[] pointCoordinates = new float[point.points.size() * 2];
+        final int[] radii = new int[point.points.size()];
+        for (int i = 0; i < point.points.size(); i++) {
+            ClickerPoint item = point.points.get(i);
+            pointCoordinates[2 * i] = item.x;
+            pointCoordinates[2 * i + 1] = item.y;
+            radii[i] = point.effectiveOffsetRadiusPx(item);
+        }
         final ClickerPoint member = point.pointForCompleted(scheduler.completedCount());
         final int pressDurationMs = point.effectivePressDurationMs(member);
         final int nextIntervalMs = point.effectiveIntervalMs(member);
@@ -323,16 +355,18 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
                 boolean completed = false;
                 Checked fresh = null;
                 try {
-                    fresh = readChecked(target);
-                    if (current(token) && fresh != null && !fresh.snapshot.keyboardVisible && fresh.snapshot.token.equals(boundToken)
-                            && fresh.snapshot.contains(x, y) && !fresh.snapshot.obstructed(x, y)
-                            && controls != null && fresh.frame.safe.covers(controls)
-                            && ClickerGeometry.allows(x, y, 0, fresh.frame.safe, java.util.Collections.singletonList(controls))) {
-                        completed = ClickerShizukuBridge.tap(fresh.snapshot, x, y, pressDurationMs, overlay.ownerPrefix());
-                        // The service's last metadata check can see a keyboard that appeared
-                        // after ours. Re-read metadata only; a failed tap is never retried.
-                        if (!completed && current(token)) fresh = readChecked(target);
+                    ClickerDisplayGeometry display = identityBeforeInput(target, boundSnapshot);
+                    if (current(token) && display != null && controls != null && display.safe.covers(controls)) {
+                        float[] safeAndControls = {display.safe.left, display.safe.top, display.safe.right, display.safe.bottom,
+                                controls.left, controls.top, controls.right, controls.bottom};
+                        // The host just proved task/process/virtual user. The user-service now
+                        // takes the only fresh window dump and validates every point and blocker,
+                        // plus the exact bound component/token/owner, before this one input.
+                        completed = ClickerShizukuBridge.tapProfile(boundSnapshot, x, y, pressDurationMs,
+                                overlay.ownerPrefix(), pointCoordinates, radii, safeAndControls);
                     }
+                    // Diagnostic refresh after failure only. Never submit the input a second time.
+                    if (!completed && current(token)) fresh = readChecked(target);
                 } catch (RuntimeException permissionOrWindowChanged) {
                     // Still release this result's in-flight lock on the host Looper below.
                 }

@@ -35,6 +35,15 @@ final class ClickerStore {
     boolean enabled() { return preferences.getBoolean("enabled", false); }
     boolean hidden() { return preferences.getBoolean("hidden", false); }
     ClickerBackend backend() { return ClickerBackend.from(preferences.getString("backend", null)); }
+    ClickerAppearance appearance() {
+        return ClickerAppearance.from(preferences.getString("appearance_surface", null),
+                preferences.getString("appearance_accent", null));
+    }
+    void appearance(ClickerAppearance appearance) {
+        if (appearance == null) throw new IllegalArgumentException("Missing clicker appearance");
+        requireSaved(preferences.edit().putString("appearance_surface", appearance.surface.key)
+                .putString("appearance_accent", appearance.accent.key).commit());
+    }
     void backend(ClickerBackend backend) {
         if (backend == null) throw new IllegalArgumentException("Missing clicker backend");
         requireSaved(preferences.edit().putString("backend", backend.key).commit());

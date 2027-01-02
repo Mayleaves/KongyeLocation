@@ -93,6 +93,15 @@ public final class ClickerProfile {
         return new ClickerProfile(id, name, pressDurationMs, intervalMs, clickCount, offsetRadiusPx, points);
     }
 
+    /** Explicit all-point edit: preserve geometry, replace defaults, and make every point inherit them. */
+    public ClickerProfile withParametersForAllPoints(int pressDurationMs, int intervalMs, int clickCount, int offsetRadiusPx) {
+        ArrayList<ClickerPoint> inherited = new ArrayList<>(points.size());
+        for (ClickerPoint point : points) {
+            inherited.add(new ClickerPoint(point.x, point.y, point.screenWidth, point.screenHeight, point.rotation));
+        }
+        return new ClickerProfile(id, name, pressDurationMs, intervalMs, clickCount, offsetRadiusPx, inherited);
+    }
+
     /** Update only the global finite click-count limit; point overrides and global defaults stay intact. */
     public ClickerProfile withClickCount(int clickCount) {
         return new ClickerProfile(id, name, pressDurationMs, intervalMs, clickCount, offsetRadiusPx, points);

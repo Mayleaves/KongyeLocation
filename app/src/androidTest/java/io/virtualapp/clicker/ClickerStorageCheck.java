@@ -67,6 +67,13 @@ public final class ClickerStorageCheck extends Instrumentation {
         check(!store.enabled(), "The module did not default to disabled");
         check(!store.hidden(), "Fresh controls were hidden before first opt-in");
         check(store.profiles().isEmpty(), "Fresh storage already contained plans");
+        equal(ClickerAppearance.defaults(), store.appearance());
+        ClickerProfile unchanged = store.current();
+        ClickerAppearance appearance = new ClickerAppearance(ClickerAppearance.Surface.DARK, ClickerAppearance.Accent.BLUE);
+        store.appearance(appearance);
+        equal(appearance, new ClickerStore(context, namespace).appearance());
+        equal(unchanged, store.current());
+        check(store.profiles().isEmpty(), "Appearance created a click profile");
         equal(ClickerProfile.MIN_PRESS_MS, store.current().pressDurationMs);
         equal(ClickerProfile.MIN_INTERVAL_MS, store.current().intervalMs);
         equal(0, store.current().offsetRadiusPx);

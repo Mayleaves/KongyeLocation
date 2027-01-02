@@ -82,7 +82,7 @@ def main():
     def resumed_activity():
         text = adb("shell", "dumpsys", "activity", "activities")
         for line in text.splitlines():
-            if "mResumedActivity:" in line:
+            if any(key in line for key in ("mResumedActivity:", "topResumedActivity=", "ResumedActivity:")):
                 return line.strip()
         return ""
 

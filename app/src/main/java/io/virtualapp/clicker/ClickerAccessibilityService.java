@@ -606,17 +606,7 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
     }
 
     private boolean dispatchOne(ClickerScheduler.Result result) {
-        Frame frame = verifiedFrame();
-        if (frame == null) {
-            suspend(getString(R.string.kongye_clicker_unsafe), true);
-            return false;
-        }
-        if (keyboardVisible) { notice = getString(R.string.kongye_clicker_keyboard_paused); scheduler.pause(ClickerScheduler.Reason.UNSAFE); return false; }
-        if (!overlay.visible() || !overlay.markerAligned(profile) || !canPlace(frame, profile)) {
-            notice = getString(R.string.kongye_clicker_position_invalid);
-            scheduler.pause(ClickerScheduler.Reason.UNSAFE);
-            return false;
-        }
+        if (profile == null || !profile.hasPosition()) return false;
         ClickerPoint member = profile.pointForCompleted(scheduler.completedCount());
         final int pressDurationMs = profile.effectivePressDurationMs(member);
         final int nextIntervalMs = profile.effectiveIntervalMs(member);
@@ -627,14 +617,15 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
                 .addStroke(new GestureDescription.StrokeDescription(path, 0L, pressDurationMs));
         if (Build.VERSION.SDK_INT >= 30) builder.setDisplayId(Display.DEFAULT_DISPLAY);
         GestureDescription gesture = builder.build();
-        // Check once more immediately before submitting: never use a cached active package.
+        // Build the in-memory stroke first, then take the one complete, fresh window/task/user
+        // proof immediately before submission. Do not pay for an identical earlier proof.
         Frame finalFrame = verifiedFrame();
         if (finalFrame == null) {
             suspend(getString(R.string.kongye_clicker_unsafe), true);
             return false;
         }
         if (keyboardVisible) { notice = getString(R.string.kongye_clicker_keyboard_paused); scheduler.pause(ClickerScheduler.Reason.UNSAFE); return false; }
-        if (!canPlace(finalFrame, profile)
+        if (!overlay.visible() || !overlay.markerAligned(profile) || !canPlace(finalFrame, profile)
                 || !ClickerGeometry.allows(point[0], point[1], 0, finalFrame.safe, finalFrame.excluded)) {
             notice = getString(R.string.kongye_clicker_position_invalid);
             scheduler.pause(ClickerScheduler.Reason.UNSAFE);

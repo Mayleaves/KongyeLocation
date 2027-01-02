@@ -12,6 +12,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.virtualapp.BuildConfig;
@@ -31,6 +33,9 @@ public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub 
     private static final int MAX_OUTPUT_BYTES = 256 * 1024;
     private final int hostUid;
     private final int qaProbeUid;
+    private final ShizukuDirectInput directInput;
+    private final ShizukuWindowDump windowDump;
+    private final ScheduledThreadPoolExecutor inputWatchdog = newInputWatchdog();
     private final AtomicBoolean operation = new AtomicBoolean();
     private final Object processLock = new Object();
     private volatile boolean destroyed;
@@ -43,6 +48,8 @@ public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub 
     public ShizukuClickerInputService(Context context) {
         hostUid = resolveHostUid(context);
         qaProbeUid = resolveQaProbeUid(context);
+        directInput = hostUid >= 10000 ? ShizukuDirectInput.discover() : null;
+        windowDump = hostUid >= 10000 ? ShizukuWindowDump.discover() : null;
     }
 
     private static int resolveHostUid(Context context) {
@@ -83,6 +90,14 @@ public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub 
         return !destroyed && hostUid >= 10000 && Binder.getCallingUid() == hostUid;
     }
 
+    @Override public int inputCapabilities() {
+        return authorized() && directInput != null ? directInput.capabilities() : ShizukuDirectInput.UNAVAILABLE;
+    }
+
+    @Override public boolean metadataDirect() {
+        return authorized() && windowDump != null && windowDump.available();
+    }
+
     @Override public String snapshot(String ownWindowPrefix) {
         if (!authorized() || !ClickerShellWindowSnapshot.validOwnWindowPrefix(ownWindowPrefix)
                 || !operation.compareAndSet(false, true)) return "";
@@ -100,6 +115,18 @@ public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub 
 
     @Override public boolean tap(String expectedComponent, String expectedToken, int x, int y, int pressMs,
                                   String ownWindowPrefix) {
+        return tapInternal(expectedComponent, expectedToken, x, y, pressMs, ownWindowPrefix, null, null, null);
+    }
+
+    @Override public boolean tapProfile(String expectedComponent, String expectedToken, int x, int y, int pressMs,
+                                       String ownWindowPrefix, float[] pointCoordinates, int[] radii, float[] safeAndControls) {
+        if (pointCoordinates == null || radii == null || safeAndControls == null) return false;
+        return tapInternal(expectedComponent, expectedToken, x, y, pressMs, ownWindowPrefix,
+                pointCoordinates, radii, safeAndControls);
+    }
+
+    private boolean tapInternal(String expectedComponent, String expectedToken, int x, int y, int pressMs,
+                                String ownWindowPrefix, float[] points, int[] radii, float[] safeAndControls) {
         if (!authorized() || expectedComponent == null || expectedComponent.length() > 512
                 || expectedToken == null || expectedToken.length() > 16 || x < 0 || y < 0
                 || pressMs < ClickerProfile.MIN_PRESS_MS || pressMs > ClickerProfile.MAX_PRESS_MS
@@ -110,6 +137,19 @@ public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub 
             ClickerShellWindowSnapshot fresh = readSnapshot(ownWindowPrefix);
             if (!fresh.valid() || !ownedTarget(fresh) || fresh.keyboardVisible || !expectedComponent.equals(fresh.component) || !expectedToken.equals(fresh.token)
                     || !fresh.contains(x, y) || fresh.obstructed(x, y) || destroyed) return false;
+            if (points != null) {
+                java.util.List<ClickerGeometry.Bounds> blocked = new java.util.ArrayList<>();
+                for (ClickerShellWindowSnapshot.Bounds b : fresh.blockers) {
+                    blocked.add(new ClickerGeometry.Bounds(b.left, b.top, b.right, b.bottom));
+                }
+                if (!ClickerInputPlacement.allows(points, radii, safeAndControls,
+                        new ClickerGeometry.Bounds(fresh.left, fresh.top, fresh.right, fresh.bottom), blocked, x, y)) return false;
+            }
+            if (directInput != null && directInput.capabilities() != ShizukuDirectInput.UNAVAILABLE) {
+                // Keep the same fresh owner/component/token/keyboard/bounds checks. Only the
+                // input transport changes: no Java input process is started for each tap.
+                return directTap(x, y, pressMs, fresh.ownerUid);
+            }
             // Fixed typed argv only. 1ms keeps the original tap command; longer presses use a
             // stationary swipe so the shell input command holds touch down for the typed duration.
             String[] argv = pressMs == ClickerProfile.MIN_PRESS_MS
@@ -130,13 +170,53 @@ public final class ShizukuClickerInputService extends IShizukuClickerInput.Stub 
         }
     }
 
+    private static ScheduledThreadPoolExecutor newInputWatchdog() {
+        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, task -> {
+            Thread thread = new Thread(task, "clicker-input-timeout");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.setRemoveOnCancelPolicy(true);
+        executor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+        return executor;
+    }
+
+    private boolean directTap(int x, int y, int pressMs, int targetUid) {
+        AtomicBoolean active = new AtomicBoolean(true);
+        // A system Binder can stall even when it does not wait for app handling. Keep the
+        // original operation deadline by terminating only this authorized user-service.
+        // Never create another input thread or retry a potentially accepted DOWN.
+        ScheduledFuture<?> timeout = inputWatchdog.schedule(() -> {
+            if (active.compareAndSet(true, false)) {
+                destroyed = true;
+                System.exit(0);
+            }
+        }, commandTimeoutMs(pressMs), TimeUnit.MILLISECONDS);
+        long identity = Binder.clearCallingIdentity();
+        try {
+            return directInput.tap(x, y, pressMs, targetUid) && !destroyed;
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+            active.set(false);
+            timeout.cancel(false);
+        }
+    }
+
     private ClickerShellWindowSnapshot readSnapshot(String ownWindowPrefix)
             throws IOException, InterruptedException {
-        // Recent Android separates focus from the windows-only section and omits frames
-        // unless verbose output is requested. One bounded full dump proves both together.
-        byte[] output = execute(new String[]{"/system/bin/dumpsys", "window", "-a"}, COMMAND_TIMEOUT_MS);
-        if (output == null || destroyed) return ClickerShellWindowSnapshot.invalid();
-        return ClickerShellWindowSnapshot.parse(new String(output, StandardCharsets.UTF_8), ownWindowPrefix, hostUid);
+        // Authorization was checked before entering this method. Platform calls must use
+        // this shell/root process's identity, not the incoming host application's identity.
+        long identity = Binder.clearCallingIdentity();
+        try {
+            // Recent Android needs a full verbose dump to prove focus and frame together.
+            byte[] output = windowDump != null && windowDump.available()
+                    ? windowDump.read(COMMAND_TIMEOUT_MS, () -> destroyed)
+                    : execute(new String[]{"/system/bin/dumpsys", "window", "-a"}, COMMAND_TIMEOUT_MS);
+            if (output == null || destroyed) return ClickerShellWindowSnapshot.invalid();
+            return ClickerShellWindowSnapshot.parse(new String(output, StandardCharsets.UTF_8), ownWindowPrefix, hostUid);
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
     }
 
     /** Bounded timeout covers the configured press duration while keeping a hard upper limit. */

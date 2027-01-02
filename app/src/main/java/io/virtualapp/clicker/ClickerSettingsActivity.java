@@ -1,14 +1,25 @@
 package io.virtualapp.clicker;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -22,7 +33,9 @@ import io.virtualapp.R;
 import io.virtualapp.ui.KIconView;
 import io.virtualapp.ui.KSheet;
 import io.virtualapp.ui.KSwitch;
+import io.virtualapp.ui.SelectionCard;
 import io.virtualapp.ui.UiInsets;
+import io.virtualapp.ui.UiTransitions;
 import io.virtualapp.ui.UiKit;
 
 /**
@@ -36,6 +49,17 @@ public final class ClickerSettingsActivity extends Activity {
     private TextView moduleStatus;
     private TextView permissionStatus;
     private boolean bindingSwitch;
+    private PageHost pageHost;
+    private View currentPage;
+    private View retiringPage;
+    private ScrollView currentScroll;
+    private ValueAnimator pageAnimator;
+    private View pendingPage;
+    private ViewTreeObserver.OnPreDrawListener pendingPageEnter;
+    private long pageGeneration;
+    private boolean pageResumed;
+    private boolean pageTransitioning;
+    private float pageTransitionProgress = 1f;
     private final rikka.shizuku.Shizuku.OnRequestPermissionResultListener shizukuPermissionResult = (requestCode, result) -> {
         if (requestCode == 7104 && !isFinishing() && !isDestroyed()) runOnUiThread(this::refreshStatus);
     };
@@ -51,31 +75,39 @@ public final class ClickerSettingsActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         rikka.shizuku.Shizuku.addRequestPermissionResultListener(shizukuPermissionResult);
-        buildSettings();
+        buildSettings(false);
     }
 
     @Override protected void onResume() {
         super.onResume();
+        pageResumed = true;
         ClickerController.onHostUiResumed(this);
-        buildSettings();
+        buildSettings(false);
         statusHandler.removeCallbacks(statusRefresh);
         statusHandler.postDelayed(statusRefresh, 500L);
     }
 
     @Override protected void onPause() {
+        pageResumed = false;
+        finishPageTransition();
         statusHandler.removeCallbacks(statusRefresh);
         dismissSheet();
         super.onPause();
     }
 
     @Override protected void onDestroy() {
+        pageResumed = false;
+        finishPageTransition();
         statusHandler.removeCallbacksAndMessages(null);
         rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shizukuPermissionResult);
         dismissSheet();
         super.onDestroy();
     }
 
-    private void buildSettings() {
+    private void buildSettings() { buildSettings(true); }
+
+    private void buildSettings(boolean animate) {
+        if (isFinishing() || isDestroyed()) return;
         UiKit.syncTheme(this);
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(UiKit.BG));
         LinearLayout root = new LinearLayout(this);
@@ -196,6 +228,13 @@ public final class ClickerSettingsActivity extends Activity {
             refreshStatus();
         });
 
+        section(body, R.string.kongye_clicker_appearance);
+        LinearLayout appearanceCard = card(body);
+        ClickerAppearance appearance = new ClickerStore(this).appearance();
+        appearanceCard.addView(text(getString(surfaceLabel(appearance.surface)) + " · "
+                + getString(accentLabel(appearance.accent)), 13f, UiKit.INK));
+        action(appearanceCard, R.string.kongye_clicker_appearance, this::editAppearance);
+
         section(body, R.string.kongye_clicker_current);
         LinearLayout current = card(body);
         try {
@@ -205,7 +244,16 @@ public final class ClickerSettingsActivity extends Activity {
                 name.setTypeface(null, Typeface.BOLD);
                 current.addView(name);
             }
+            current.addView(text(getString(R.string.kongye_clicker_global_defaults), 12f, UiKit.TEXT_2));
             current.addView(text(summary(profile), 13f, UiKit.INK));
+            int independent = 0;
+            for (ClickerPoint point : profile.points) if (point.hasOwnParameters()) independent++;
+            if (independent > 0) {
+                TextView overrideHint = text(getString(R.string.kongye_clicker_override_hint, independent), 12f, UiKit.warningText());
+                overrideHint.setPadding(0, dp(6), 0, dp(6));
+                current.addView(overrideHint);
+            }
+            current.addView(text(getString(R.string.kongye_clicker_effective_parameters), 12f, UiKit.TEXT_2));
             TextView position = text(position(profile), 12f, UiKit.TEXT_2);
             position.setPadding(0, dp(6), 0, dp(8));
             current.addView(position);
@@ -231,8 +279,91 @@ public final class ClickerSettingsActivity extends Activity {
             }
         } catch (RuntimeException damaged) { hint(body, R.string.kongye_clicker_store_error); }
         hint(body, R.string.kongye_clicker_no_shizuku);
-        setContentView(root);
+        installSettingsPage(root, scroll, animate);
         refreshStatus();
+    }
+
+    private void installSettingsPage(View page, ScrollView scroll, boolean animate) {
+        int scrollY = currentScroll == null ? 0 : currentScroll.getScrollY();
+        finishPageTransition();
+        if (pageHost == null) {
+            pageHost = new PageHost();
+            setContentView(pageHost);
+        }
+        pageHost.setBackgroundColor(UiKit.BG);
+        View previous = currentPage;
+        currentPage = page;
+        currentScroll = scroll;
+        pageHost.addView(page, new FrameLayout.LayoutParams(-1, -1));
+        scroll.post(() -> { if (currentScroll == scroll) scroll.scrollTo(0, scrollY); });
+        if (!animate || previous == null || !pageResumed || !pageHost.isLaidOut()
+                || !ValueAnimator.areAnimatorsEnabled()) {
+            if (previous != null) pageHost.removeView(previous);
+            page.setAlpha(1f);
+            page.setTranslationY(0f);
+            return;
+        }
+        retiringPage = previous;
+        pageTransitioning = true;
+        pageTransitionProgress = 0f;
+        page.setAlpha(0f);
+        page.setTranslationY(dp(6));
+        final long generation = ++pageGeneration;
+        pendingPage = page;
+        pendingPageEnter = () -> {
+            clearPageEnter();
+            if (generation != pageGeneration || currentPage != page || !pageResumed) return true;
+            pageAnimator = ValueAnimator.ofFloat(0f, 1f);
+            pageAnimator.setDuration(UiTransitions.STATE_DURATION_MS);
+            pageAnimator.setInterpolator(new DecelerateInterpolator());
+            pageAnimator.addUpdateListener(animation -> {
+                if (generation != pageGeneration || currentPage != page) return;
+                float value = (Float) animation.getAnimatedValue();
+                pageTransitionProgress = value;
+                page.setAlpha(value);
+                page.setTranslationY(dp(6) * (1f - value));
+                previous.setAlpha(1f - value);
+            });
+            pageAnimator.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    if (generation == pageGeneration) finishPageTransition();
+                }
+            });
+            pageAnimator.start();
+            return true;
+        };
+        page.getViewTreeObserver().addOnPreDrawListener(pendingPageEnter);
+    }
+
+    private void clearPageEnter() {
+        if (pendingPage != null && pendingPageEnter != null && pendingPage.getViewTreeObserver().isAlive()) {
+            pendingPage.getViewTreeObserver().removeOnPreDrawListener(pendingPageEnter);
+        }
+        pendingPage = null;
+        pendingPageEnter = null;
+    }
+
+    private void finishPageTransition() {
+        pageGeneration++;
+        clearPageEnter();
+        if (pageAnimator != null) {
+            pageAnimator.removeAllListeners();
+            pageAnimator.removeAllUpdateListeners();
+            pageAnimator.cancel();
+            pageAnimator = null;
+        }
+        if (retiringPage != null && pageHost != null) pageHost.removeView(retiringPage);
+        retiringPage = null;
+        if (currentPage != null) { currentPage.setAlpha(1f); currentPage.setTranslationY(0f); }
+        pageTransitioning = false;
+        pageTransitionProgress = 1f;
+    }
+
+    private final class PageHost extends FrameLayout {
+        PageHost() { super(ClickerSettingsActivity.this); }
+        @Override public boolean dispatchTouchEvent(MotionEvent event) {
+            return pageTransitioning || super.dispatchTouchEvent(event);
+        }
     }
 
     private void refreshStatus() {
@@ -257,13 +388,205 @@ public final class ClickerSettingsActivity extends Activity {
         }
     }
 
+    private static int surfaceLabel(ClickerAppearance.Surface surface) {
+        switch (surface) {
+            case LIGHT: return R.string.kongye_clicker_appearance_light;
+            case DARK: return R.string.kongye_clicker_appearance_dark;
+            default: return R.string.kongye_clicker_appearance_follow;
+        }
+    }
+
+    private static int accentLabel(ClickerAppearance.Accent accent) {
+        switch (accent) {
+            case BLUE: return R.string.kongye_clicker_appearance_blue;
+            case MINT: return R.string.kongye_clicker_appearance_mint;
+            case VIOLET: return R.string.kongye_clicker_appearance_violet;
+            default: return R.string.kongye_clicker_appearance_rose;
+        }
+    }
+
+    private void editAppearance() {
+        final ClickerAppearance[] draft = {new ClickerStore(this).appearance()};
+        KSheet sheet = newSheet(R.string.kongye_clicker_appearance, getString(R.string.kongye_clicker_appearance_hint));
+        LinearLayout body = sheet.getBody();
+        AppearancePreview preview = new AppearancePreview(draft[0]);
+        preview.setContentDescription(getString(R.string.kongye_clicker_appearance_preview));
+        body.addView(preview, new LinearLayout.LayoutParams(-1, dp(144)));
+        section(body, R.string.kongye_clicker_appearance_surface);
+        SelectionCard[] surfaces = new SelectionCard[ClickerAppearance.Surface.values().length];
+        for (ClickerAppearance.Surface surface : ClickerAppearance.Surface.values()) {
+            surfaces[surface.ordinal()] = appearanceChoice(body, getString(surfaceLabel(surface)), 0, () -> {
+                draft[0] = draft[0].withSurface(surface);
+                for (ClickerAppearance.Surface choice : ClickerAppearance.Surface.values()) {
+                    surfaces[choice.ordinal()].setSelected(choice == surface, true);
+                }
+                preview.setAppearance(draft[0], true);
+            });
+            surfaces[surface.ordinal()].setSelected(surface == draft[0].surface, false);
+        }
+        section(body, R.string.kongye_clicker_appearance_accent);
+        SelectionCard[] accents = new SelectionCard[ClickerAppearance.Accent.values().length];
+        for (ClickerAppearance.Accent accent : ClickerAppearance.Accent.values()) {
+            accents[accent.ordinal()] = appearanceChoice(body, getString(accentLabel(accent)), accent.color, () -> {
+                draft[0] = draft[0].withAccent(accent);
+                for (ClickerAppearance.Accent choice : ClickerAppearance.Accent.values()) {
+                    accents[choice.ordinal()].setSelected(choice == accent, true);
+                }
+                preview.setAppearance(draft[0], true);
+            });
+            accents[accent.ordinal()].setSelected(accent == draft[0].accent, false);
+        }
+        sheet.setOnDismissListener(() -> {
+            preview.finishAnimation();
+            for (SelectionCard card : surfaces) card.finish();
+            for (SelectionCard card : accents) card.finish();
+            if (activeSheet == sheet) activeSheet = null;
+        });
+        sheet.addPrimaryButton(getString(R.string.kongye_clicker_apply), () -> {
+            if (!pageResumed) return;
+            try {
+                new ClickerStore(this).appearance(draft[0]);
+                toast(R.string.kongye_clicker_appearance_saved);
+                buildSettings(true);
+            } catch (RuntimeException failed) { toast(R.string.kongye_clicker_store_error); }
+        });
+        sheet.show();
+    }
+
+    private SelectionCard appearanceChoice(LinearLayout parent, String title, int swatch, Runnable selected) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(8), dp(12), dp(8));
+        row.setContentDescription(title);
+        if (swatch != 0) {
+            View color = new View(this);
+            color.setBackground(UiKit.squircle(swatch, dp(9)));
+            LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(dp(18), dp(18));
+            layout.rightMargin = dp(10);
+            row.addView(color, layout);
+        }
+        TextView label = text(title, 14f, UiKit.INK);
+        row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+        KIconView checked = new KIconView(this, KIconView.Type.CHECK, UiKit.ROSE);
+        checked.setAlpha(0f);
+        row.addView(checked, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        SelectionCard selection = new SelectionCard(row, label, dp(12), checked::setAlpha);
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, dp(48));
+        layout.topMargin = dp(6);
+        parent.addView(row, layout);
+        UiKit.bindPressScale(row, 0.98f, selected, null);
+        return selection;
+    }
+
+    private final class AppearancePreview extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private int[] colors;
+        private int[] target;
+        private ValueAnimator animator;
+
+        AppearancePreview(ClickerAppearance appearance) {
+            super(ClickerSettingsActivity.this);
+            setAppearance(appearance, false);
+            setBackground(UiKit.squircle(UiKit.CARD_GRAY, dp(16)));
+        }
+
+        void setAppearance(ClickerAppearance appearance, boolean animate) {
+            ClickerAppearance.Palette palette = appearance.palette(UiKit.isDark());
+            target = new int[]{palette.surface, palette.chip, palette.ink, palette.accent, palette.marker};
+            cancelAnimator();
+            if (colors == null || !animate || !isAttachedToWindow() || !ValueAnimator.areAnimatorsEnabled()) {
+                colors = target.clone();
+                invalidate();
+                return;
+            }
+            int[] start = colors.clone();
+            int[] end = target.clone();
+            animator = ValueAnimator.ofFloat(0f, 1f);
+            animator.setDuration(UiTransitions.STATE_DURATION_MS);
+            animator.addUpdateListener(value -> {
+                float fraction = (Float) value.getAnimatedValue();
+                for (int i = 0; i < colors.length; i++) colors[i] = SelectionCard.blendColor(start[i], end[i], fraction);
+                invalidate();
+            });
+            animator.start();
+        }
+
+        private void cancelAnimator() {
+            if (animator != null) {
+                animator.removeAllListeners();
+                animator.removeAllUpdateListeners();
+                animator.cancel();
+                animator = null;
+            }
+        }
+
+        void finishAnimation() {
+            cancelAnimator();
+            if (target != null) colors = target.clone();
+            invalidate();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            finishAnimation();
+            super.onDetachedFromWindow();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            if (colors == null) return;
+            float left = dp(18), top = dp(10), width = dp(36), height = dp(124);
+            paint.setStyle(Paint.Style.FILL); paint.setColor(colors[0]);
+            canvas.drawRoundRect(left, top, left + width, top + height, dp(18), dp(18), paint);
+            for (int i = 0; i < 6; i++) {
+                float cx = left + width / 2f, cy = top + dp(12) + i * dp(20);
+                paint.setStyle(Paint.Style.FILL); paint.setColor(i == 0 ? colors[3] : colors[1]);
+                canvas.drawRoundRect(cx - dp(14), cy - dp(9), cx + dp(14), cy + dp(9), dp(6), dp(6), paint);
+                paint.setColor(i == 0 ? 0xFFFAF4EC : colors[2]);
+                paint.setStrokeWidth(dp(1.6f)); paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setStyle(Paint.Style.STROKE);
+                if (i == 0) {
+                    paint.setStyle(Paint.Style.FILL); path.reset();
+                    path.moveTo(cx - dp(3), cy - dp(4)); path.lineTo(cx + dp(4), cy); path.lineTo(cx - dp(3), cy + dp(4)); path.close();
+                    canvas.drawPath(path, paint);
+                } else if (i == 1) {
+                    canvas.drawLine(cx - dp(4), cy, cx + dp(4), cy, paint);
+                    canvas.drawLine(cx, cy - dp(4), cx, cy + dp(4), paint);
+                } else if (i == 2) {
+                    canvas.drawRect(cx - dp(3), cy - dp(3), cx + dp(3), cy + dp(4), paint);
+                    canvas.drawLine(cx - dp(4), cy - dp(5), cx + dp(4), cy - dp(5), paint);
+                } else if (i == 3) canvas.drawCircle(cx, cy, dp(4), paint);
+                else if (i == 4) {
+                    canvas.drawLine(cx - dp(2), cy - dp(4), cx + dp(2), cy, paint);
+                    canvas.drawLine(cx + dp(2), cy, cx - dp(2), cy + dp(4), paint);
+                } else {
+                    canvas.drawLine(cx - dp(3), cy - dp(3), cx + dp(3), cy + dp(3), paint);
+                    canvas.drawLine(cx + dp(3), cy - dp(3), cx - dp(3), cy + dp(3), paint);
+                }
+            }
+            float cx = getWidth() * 0.64f, cy = getHeight() * 0.55f;
+            paint.setStyle(Paint.Style.FILL); paint.setColor(0x44202430);
+            canvas.drawCircle(cx, cy, dp(12), paint);
+            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(dp(2)); paint.setColor(colors[4]);
+            canvas.drawCircle(cx, cy, dp(12), paint);
+            paint.setStyle(Paint.Style.FILL); paint.setColor(0xFFFAF4EC);
+            paint.setTypeface(Typeface.DEFAULT_BOLD); paint.setTextSize(dp(10)); paint.setTextAlign(Paint.Align.CENTER);
+            Paint.FontMetrics font = paint.getFontMetrics();
+            canvas.drawText("1", cx, cy - (font.ascent + font.descent) / 2f, paint);
+            paint.setColor(colors[3]);
+            canvas.drawRoundRect(getWidth() - dp(21), cy - dp(18), getWidth() - dp(3), cy + dp(18), dp(9), dp(9), paint);
+        }
+    }
+
     private void chooseBackend() {
         KSheet sheet = newSheet(R.string.kongye_clicker_backend, getString(R.string.kongye_clicker_backend_hint));
         for (ClickerBackend backend : ClickerBackend.values()) {
             sheet.addOption(null, getString(backend == ClickerBackend.SHIZUKU ? R.string.kongye_clicker_backend_shizuku : R.string.kongye_clicker_backend_accessibility),
                     backend == ClickerController.backend(this) ? "当前方式" : "切换后重新从宿主打开目标", false, () -> {
-                        ClickerController.setBackend(this, backend);
-                        buildSettings();
+                        if (!pageResumed || isFinishing() || isDestroyed()) return;
+                        if (backend != ClickerController.backend(this)) {
+                            ClickerController.setBackend(this, backend);
+                            buildSettings(true);
+                        }
                     });
         }
         sheet.show();
@@ -281,10 +604,20 @@ public final class ClickerSettingsActivity extends Activity {
                     Integer.toString(current.clickCount), true, 10);
             EditText radius = input(sheet.getBody(), R.string.kongye_clicker_radius,
                     Integer.toString(current.offsetRadiusPx), true, 5);
+            CheckBox applyAll = new CheckBox(this);
+            applyAll.setText(R.string.kongye_clicker_apply_all_points);
+            applyAll.setTextColor(UiKit.INK);
+            applyAll.setTextSize(13f);
+            applyAll.setChecked(false);
+            applyAll.setContentDescription(getString(R.string.kongye_clicker_apply_all_points));
+            sheet.getBody().addView(applyAll, new LinearLayout.LayoutParams(-1, -2));
+            hint(sheet.getBody(), R.string.kongye_clicker_apply_all_hint);
             sheet.addPrimaryButton(getString(R.string.kongye_clicker_apply), () -> {
                 try {
-                    ClickerProfile edited = ClickerController.getCurrentProfile(this)
-                            .withParameters(integer(press), integer(interval), integer(count), integer(radius));
+                    ClickerProfile existing = ClickerController.getCurrentProfile(this);
+                    ClickerProfile edited = applyAll.isChecked()
+                            ? existing.withParametersForAllPoints(integer(press), integer(interval), integer(count), integer(radius))
+                            : existing.withParameters(integer(press), integer(interval), integer(count), integer(radius));
                     ClickerController.setCurrentProfile(this, edited);
                     sheet.dismiss();
                     toast(R.string.kongye_clicker_saved);
@@ -380,7 +713,7 @@ public final class ClickerSettingsActivity extends Activity {
     private void dismissSheet() {
         KSheet sheet = activeSheet;
         activeSheet = null;
-        if (sheet != null) sheet.dismiss();
+        if (sheet != null) sheet.dismissImmediately();
     }
 
     private EditText input(LinearLayout body, int title, String value, boolean numeric, int length) {

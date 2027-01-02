@@ -59,6 +59,22 @@ public final class ClickerMultiPointCheck {
         check(inherited.withAddedPoint(100, 300, 320, 640, 0).effectivePressDurationMs(
                 inherited.withAddedPoint(100, 300, 320, 640, 0).points.get(2)) == 200,
               "New point did not inherit global defaults");
+        ClickerProfile unified = perPoint.withParametersForAllPoints(1, 1, 0, 0);
+        check(unified.pressDurationMs == 1 && unified.intervalMs == 1 && unified.clickCount == 0,
+              "Explicit all-point edit lost defaults");
+        for (int i = 0; i < unified.points.size(); i++) {
+            ClickerPoint point = unified.points.get(i);
+            check(!point.hasOwnParameters() && unified.effectivePressDurationMs(point) == 1
+                    && unified.effectiveIntervalMs(point) == 1 && unified.effectiveOffsetRadiusPx(point) == 0,
+                  "Explicit all-point edit left hidden overrides");
+            check(point.x == perPoint.points.get(i).x && point.y == perPoint.points.get(i).y
+                    && point.screenWidth == perPoint.points.get(i).screenWidth
+                    && point.screenHeight == perPoint.points.get(i).screenHeight
+                    && point.rotation == perPoint.points.get(i).rotation,
+                  "Explicit all-point edit changed point geometry");
+        }
+        check(perPoint.points.get(0).hasOwnParameters() && perPoint.effectivePressDurationMs(perPoint.points.get(0)) == 250,
+              "Explicit all-point edit mutated the original plan");
         check(!perPoint.equals(profile), "Point parameters were omitted from profile equality");
         try { perPoint.withPointParameters(0, 0, 120, 0); throw new AssertionError("Invalid point press accepted"); }
         catch (IllegalArgumentException expected) { assertions++; }

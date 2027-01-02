@@ -88,14 +88,15 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
                         .withPosition(64 * density, top + 164 * density, metrics.widthPixels, metrics.heightPixels, rotation)
                         .withAddedPoint(224 * density, top + 164 * density, metrics.widthPixels, metrics.heightPixels, rotation);
                 ClickerController.setCurrentProfile(context, profile);
-            } else if ("prepare-speed".equals(op) || "prepare-speed-baseline".equals(op)) {
+            } else if ("prepare-speed".equals(op) || "prepare-speed-baseline".equals(op)
+                    || "prepare-speed-unlimited".equals(op)) {
                 WindowManager manager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
                 android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
                 manager.getDefaultDisplay().getRealMetrics(metrics);
                 float density = metrics.density;
                 int status = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
                 int top = status == 0 ? Math.round(24 * density) : context.getResources().getDimensionPixelSize(status);
-                ClickerProfile profile = ClickerProfile.defaults().withClickCount(40)
+                ClickerProfile profile = ClickerProfile.defaults().withClickCount("prepare-speed-unlimited".equals(op) ? 0 : 40)
                         .withPosition(64 * density, top + 164 * density, metrics.widthPixels, metrics.heightPixels,
                                 manager.getDefaultDisplay().getRotation());
                 if ("prepare-speed-baseline".equals(op)) profile = profile.withParameters(1, 100, 40, 0);
@@ -106,11 +107,16 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
             result.put("backend", ClickerController.backend(context).name());
             result.put("shizukuRunning", ClickerShizukuBridge.running());
             result.put("shizukuGranted", ClickerShizukuBridge.granted());
+            result.put("inputCapabilities", ClickerShizukuBridge.inputCapabilities());
+            result.put("metadataDirect", ClickerShizukuBridge.metadataDirect());
             result.put("overlayGranted", android.provider.Settings.canDrawOverlays(context));
             result.put("granted", ClickerController.isBackendAuthorized(context));
             result.put("serviceLabel", ClickerController.serviceLabel(context));
             result.put("connected", ClickerController.isServiceConnected(context));
             result.put("status", ClickerController.statusText(context));
+            ClickerAppearance appearance = new ClickerStore(context).appearance();
+            result.put("appearanceSurface", appearance.surface.key).put("appearanceAccent", appearance.accent.key);
+            collectSettingsActivity(result);
             boolean shizuku = ClickerController.backend(context) == ClickerBackend.SHIZUKU;
             Class<?> runtimeClass = shizuku ? ClickerShizukuService.class : ClickerAccessibilityService.class;
             Field field = ClickerController.class.getDeclaredField(shizuku ? "shizukuConnected" : "connected"); field.setAccessible(true);
@@ -278,6 +284,48 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
         }
     }
 
+    /** Debug-only observation of this host's own settings Activity and sheet, never the target UI. */
+    private static void collectSettingsActivity(JSONObject result) {
+        try {
+            Class<?> threadClass = Class.forName("android.app.ActivityThread");
+            java.lang.reflect.Method current = threadClass.getDeclaredMethod("currentActivityThread");
+            current.setAccessible(true);
+            Object thread = current.invoke(null);
+            Field activitiesField = threadClass.getDeclaredField("mActivities");
+            activitiesField.setAccessible(true);
+            Object records = activitiesField.get(thread);
+            if (!(records instanceof java.util.Map)) return;
+            for (Object record : ((java.util.Map<?, ?>) records).values()) {
+                Field activityField = record.getClass().getDeclaredField("activity");
+                activityField.setAccessible(true);
+                Object activity = activityField.get(record);
+                if (!(activity instanceof ClickerSettingsActivity)) continue;
+                ClickerSettingsActivity settings = (ClickerSettingsActivity) activity;
+                if (settings.isFinishing() || settings.isDestroyed() || !settings.getWindow().getDecorView().isShown()) continue;
+                Field transition = ClickerSettingsActivity.class.getDeclaredField("pageTransitioning");
+                transition.setAccessible(true);
+                Field progress = ClickerSettingsActivity.class.getDeclaredField("pageTransitionProgress");
+                progress.setAccessible(true);
+                result.put("settingsActivityVisible", true).put("settingsPageTransitioning", transition.getBoolean(settings))
+                        .put("settingsPageTransitionProgress", progress.getFloat(settings));
+                JSONArray views = new JSONArray();
+                collectOwnViews(settings.getWindow().getDecorView(), views, true);
+                Field sheetField = ClickerSettingsActivity.class.getDeclaredField("activeSheet");
+                sheetField.setAccessible(true);
+                Object sheet = sheetField.get(settings);
+                if (sheet instanceof io.virtualapp.ui.KSheet) {
+                    View body = ((io.virtualapp.ui.KSheet) sheet).getBody();
+                    if (body != null) collectOwnViews(body.getRootView(), views, true);
+                }
+                result.put("settingsActivityViews", views);
+                return;
+            }
+        } catch (ReflectiveOperationException | RuntimeException | org.json.JSONException unavailable) {
+            try { result.put("settingsActivityProbeError", unavailable.getClass().getSimpleName()); }
+            catch (org.json.JSONException ignored) { }
+        }
+    }
+
     private static JSONObject pose(View view) throws org.json.JSONException {
         if (view == null || !view.isAttachedToWindow()) return null;
         return new JSONObject().put("alpha", view.getAlpha()).put("scale", view.getScaleX())
@@ -326,8 +374,15 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
     }
 
     private static void collectOwnViews(View view, JSONArray out) throws org.json.JSONException {
+        collectOwnViews(view, out, false);
+    }
+
+    private static void collectOwnViews(View view, JSONArray out, boolean includeText) throws org.json.JSONException {
         if (view == null || !view.isShown()) return;
         CharSequence description = view.getContentDescription();
+        if (includeText && (description == null || description.length() == 0) && view instanceof TextView) {
+            description = ((TextView) view).getText();
+        }
         if (description != null && description.length() > 0) {
             JSONObject item = new JSONObject().put("desc", description.toString())
                     .put("bounds", viewBounds(view)).put("enabled", view.isEnabled())
@@ -337,7 +392,7 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
         }
         if (view instanceof android.view.ViewGroup) {
             android.view.ViewGroup group = (android.view.ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) collectOwnViews(group.getChildAt(i), out);
+            for (int i = 0; i < group.getChildCount(); i++) collectOwnViews(group.getChildAt(i), out, includeText);
         }
     }
 

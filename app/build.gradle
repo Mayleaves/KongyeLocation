@@ -13,8 +13,8 @@ android {
         manifestPlaceholders.kongyeMeetingPip = 'true'
         minSdk 26
         targetSdk 33
-        versionCode 75
-        versionName '1.0.30'
+        versionCode 76
+        versionName '1.0.31'
         testInstrumentationRunner sheetExitTests ? 'io.virtualapp.ui.SheetExitFeatureCheck'
                 : sheetTests ? 'io.virtualapp.ui.BottomSheetFeatureCheck'
                 : uiControlsTests ? 'io.virtualapp.ui.UiControlsFeatureCheck'
@@ -129,6 +129,9 @@ dependencies {
         source 'src/main/java/io/virtualapp/clicker/ClickerGeometry.java'
         source 'src/main/java/io/virtualapp/clicker/ClickerSession.java'
         source 'src/main/java/io/virtualapp/clicker/ClickerScheduler.java'
+        source 'src/main/java/io/virtualapp/clicker/ClickerTapSequence.java'
+        source 'src/main/java/io/virtualapp/clicker/ClickerInputPlacement.java'
+        source 'src/main/java/io/virtualapp/clicker/ClickerAppearance.java'
         source 'src/main/java/io/virtualapp/clicker/ClickerLaunchRequests.java'
         source 'src/main/java/io/virtualapp/clicker/ClickerServiceAuthorization.java'
         source 'src/main/java/io/virtualapp/clicker/ClickerTargetAcquisition.java'
@@ -170,6 +173,12 @@ dependencies {
         classpath = files(clickerClasses)
         mainClass.set('io.virtualapp.clicker.ClickerMultiPointCheck')
     }
+    def checkAppearance = tasks.register("check${variant}ClickerAppearance", JavaExec) {
+        group = 'verification'
+        dependsOn compileClicker
+        classpath = files(clickerClasses)
+        mainClass.set('io.virtualapp.clicker.ClickerAppearanceCheck')
+    }
     def checkShellWindows = tasks.register("check${variant}ClickerShellWindows", JavaExec) {
         group = 'verification'
         dependsOn compileClicker
@@ -177,6 +186,6 @@ dependencies {
         mainClass.set('io.virtualapp.clicker.ClickerShellWindowSnapshotCheck')
     }
     tasks.withType(Test).matching { it.name == "test${variant}UnitTest" }.configureEach {
-        dependsOn checkNames, checkStartup, checkClicker, checkLifecycle, checkInteraction, checkPoints, checkShellWindows
+        dependsOn checkNames, checkStartup, checkClicker, checkLifecycle, checkInteraction, checkPoints, checkAppearance, checkShellWindows
     }
 }

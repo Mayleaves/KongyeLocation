@@ -121,6 +121,17 @@ public final class ClickerShizukuBridge {
         return live(binding) && running();
     }
 
+    /** Capability was probed on the metadata worker; this getter never calls Binder. */
+    public static int inputCapabilities() {
+        Binding binding = current;
+        return live(binding) ? Math.max(0, binding.inputCapabilities) : 0;
+    }
+
+    public static boolean metadataDirect() {
+        Binding binding = current;
+        return live(binding) && binding.metadataDirect;
+    }
+
     /** No overlay is exempted by this overload. Never call on the UI thread. */
     public static ClickerShellWindowSnapshot snapshot() { return snapshot(null); }
 
@@ -135,6 +146,10 @@ public final class ClickerShizukuBridge {
         try {
             IShizukuClickerInput remote = binding.remote;
             if (remote == null || !live(binding)) return ClickerShellWindowSnapshot.invalid();
+            if (binding.inputCapabilities < 0) {
+                binding.inputCapabilities = remote.inputCapabilities();
+                binding.metadataDirect = remote.metadataDirect();
+            }
             ClickerShellWindowSnapshot result = ClickerShellWindowSnapshot.decode(remote.snapshot(ownWindowPrefix));
             return live(binding) ? result : ClickerShellWindowSnapshot.invalid();
         } catch (RemoteException | RuntimeException | LinkageError unavailable) {
@@ -167,6 +182,31 @@ public final class ClickerShizukuBridge {
             if (remote == null || !live(binding)) return false;
             boolean result = remote.tap(snapshot.component, snapshot.token, x, y, pressMs, ownWindowPrefix);
             return result && live(binding);
+        } catch (RemoteException | RuntimeException | LinkageError unavailable) {
+            postDisconnected(binding);
+            return false;
+        } finally {
+            binding.operation.set(false);
+        }
+    }
+
+    /** One fresh user-service window proof validates the whole plan and this one input. */
+    public static boolean tapProfile(ClickerShellWindowSnapshot snapshot, int x, int y, int pressMs,
+                                     String ownWindowPrefix, float[] points, int[] radii, float[] safeAndControls) {
+        if (snapshot == null || !snapshot.valid() || snapshot.keyboardVisible || x < 0 || y < 0
+                || !snapshot.contains(x, y) || snapshot.obstructed(x, y)
+                || pressMs < ClickerProfile.MIN_PRESS_MS || pressMs > ClickerProfile.MAX_PRESS_MS
+                || !ClickerShellWindowSnapshot.validOwnWindowPrefix(ownWindowPrefix)
+                || points == null || radii == null || safeAndControls == null
+                || radii.length == 0 || radii.length > ClickerProfile.MAX_POINTS
+                || points.length != radii.length * 2 || safeAndControls.length != 8) return false;
+        Binding binding = workerBinding();
+        if (binding == null || !binding.operation.compareAndSet(false, true)) return false;
+        try {
+            IShizukuClickerInput remote = binding.remote;
+            if (remote == null || !live(binding)) return false;
+            return remote.tapProfile(snapshot.component, snapshot.token, x, y, pressMs,
+                    ownWindowPrefix, points, radii, safeAndControls) && live(binding);
         } catch (RemoteException | RuntimeException | LinkageError unavailable) {
             postDisconnected(binding);
             return false;
@@ -301,7 +341,7 @@ public final class ClickerShizukuBridge {
     private static final class Binding implements ServiceConnection {
         final Shizuku.UserServiceArgs args = new Shizuku.UserServiceArgs(
                 new ComponentName(BuildConfig.APPLICATION_ID, ShizukuClickerInputService.class.getName()))
-                .tag(SERVICE_TAG).version(6).processNameSuffix("clicker_input").daemon(false);
+                .tag(SERVICE_TAG).version(11).processNameSuffix("clicker_input").daemon(false);
         final AtomicBoolean operation = new AtomicBoolean();
         final Runnable timeout = () -> disconnectOnMain(this);
         final Shizuku.OnBinderDeadListener shizukuDeath = () -> postDisconnected(this);
@@ -311,6 +351,8 @@ public final class ClickerShizukuBridge {
         volatile boolean cancelled;
         volatile IShizukuClickerInput remote;
         volatile IBinder binder;
+        volatile int inputCapabilities = -1;
+        volatile boolean metadataDirect;
         boolean deadListenerRegistered;
         boolean bindRequested;
         boolean cleaned;
