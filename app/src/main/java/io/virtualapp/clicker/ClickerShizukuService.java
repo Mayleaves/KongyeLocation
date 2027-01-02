@@ -462,8 +462,7 @@ public final class ClickerShizukuService extends Service implements ClickerRunti
         if (overlay != null && scheduler != null) overlay.state(text, scheduler.isRunning(), scheduler.hasInFlight(),
                 session != null && session.authorized() && !acquisition.waiting() && !inputPending
                         && overlay.markerAligned(profile) && placeable(lastFrame, profile),
-                scheduler.completedCount() > 0 && scheduler.reason() != ClickerScheduler.Reason.COMPLETE,
-                scheduler.completedCount());
+                scheduler.completedCount() > 0 && scheduler.reason() != ClickerScheduler.Reason.COMPLETE);
     }
     @Override public void onDestroy() {
         destroyed = true; connected = false; ClickerController.detach(this);

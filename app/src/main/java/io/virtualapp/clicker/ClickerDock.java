@@ -1,11 +1,26 @@
 package io.virtualapp.clicker;
 
-/** Small pure-pixel rules for the visible half-bubble and long-press close target. */
+/** Small pure-pixel rules for the rounded capsule and long-press close target. */
 final class ClickerDock {
     private ClickerDock() { }
 
+    /** A full rounded capsule with uniform vertical padding inside the 48dp touch window. */
+    static ClickerGeometry.Bounds capsule(int touchSize) {
+        if (touchSize <= 0) throw new IllegalArgumentException("Invalid capsule touch size");
+        float width = touchSize * 0.375f;
+        float height = touchSize * 0.75f;
+        float left = (touchSize - width) / 2f;
+        float top = (touchSize - height) / 2f;
+        return new ClickerGeometry.Bounds(left, top, left + width, top + height);
+    }
+
+    /** Keep the whole pill visible; at 48dp, either docked side retains a 3dp outer margin. */
+    static float capsuleShift(boolean right, int touchSize) {
+        return (right ? 1f : -1f) * touchSize / 4f;
+    }
+
     static int edgeX(boolean right, int size, ClickerGeometry.Bounds safe) {
-        // Keep a full-size touch window inside the safe area; its glyph supplies the visual half.
+        // Keep the full touch window and the rounded capsule inside the safe area.
         return Math.round(right ? Math.max(safe.left, safe.right - size) : safe.left);
     }
 

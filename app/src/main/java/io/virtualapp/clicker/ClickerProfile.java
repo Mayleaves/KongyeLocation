@@ -81,7 +81,7 @@ public final class ClickerProfile {
     }
 
     public static ClickerProfile defaults() {
-        return new ClickerProfile("", "", MIN_PRESS_MS, 100, 0, 0, Collections.emptyList());
+        return new ClickerProfile("", "", MIN_PRESS_MS, MIN_INTERVAL_MS, 0, 0, Collections.emptyList());
     }
 
     /** Legacy three-argument edit keeps the existing press duration (1ms by default). */

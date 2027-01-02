@@ -27,7 +27,7 @@ public final class ClickerPolicyCheck {
     private static void profiles() {
         ClickerProfile defaults = ClickerProfile.defaults();
         equal(1, defaults.pressDurationMs);
-        equal(100, defaults.intervalMs);
+        equal(1, defaults.intervalMs);
         equal(0, defaults.clickCount);
         equal(0, defaults.offsetRadiusPx);
         check(!defaults.hasPosition(), "A fresh draft already contains a point");
@@ -100,11 +100,25 @@ public final class ClickerPolicyCheck {
         equal(2252, ClickerDock.keepY(3000, 48, safe));
         check(ClickerDock.rightSide(900, 48, safe), "Right-side release did not dock right");
         check(!ClickerDock.rightSide(100, 48, safe), "Left-side release did not dock left");
+        ClickerGeometry.Bounds capsule = ClickerDock.capsule(48);
+        equal(18f, capsule.right - capsule.left);
+        equal(36f, capsule.bottom - capsule.top);
+        equal(6f, capsule.top);
+        equal(42f, capsule.bottom);
+        rejected(() -> ClickerDock.capsule(0));
+        rejected(() -> ClickerDock.capsule(-1));
         for (boolean right : new boolean[]{false, true}) {
             int x = ClickerDock.edgeX(right, 48, safe);
-            ClickerGeometry.Bounds visible = ClickerDock.visible(x, 100, 24, 48, safe);
-            check(safe.covers(visible), "A docked half-bubble escaped the target's safe bounds");
-            equal(24f, visible.right - visible.left);
+            check(safe.covers(new ClickerGeometry.Bounds(x, 100, x + 48, 148)),
+                    "The full capsule touch window escaped the target's safe bounds");
+            float shift = ClickerDock.capsuleShift(right, 48);
+            equal(right ? 27f : 3f, capsule.left + shift);
+            equal(right ? 45f : 21f, capsule.right + shift);
+            for (int step = 0; step <= 10; step++) {
+                float current = shift * step / 10f;
+                check(capsule.left + current >= 3f && capsule.right + current <= 45f,
+                        "A docking frame clipped the capsule or lost its outer padding");
+            }
         }
         ClickerGeometry.Bounds target = new ClickerGeometry.Bounds(400, 2100, 600, 2200);
         check(ClickerDock.overClose(500, 2150, target), "Bottom close target did not accept a release");

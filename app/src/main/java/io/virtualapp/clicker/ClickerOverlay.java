@@ -9,10 +9,8 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -40,7 +38,7 @@ import io.virtualapp.R;
 import io.virtualapp.ui.KIconView;
 import io.virtualapp.ui.UiKit;
 
-/** Persistent click markers, a compact vertical icon bar, a half-docked entry and floating settings. */
+/** Persistent click markers, an icon-only vertical bar, a rounded edge capsule and floating settings. */
 final class ClickerOverlay {
     interface Listener {
         void start();
@@ -78,7 +76,6 @@ final class ClickerOverlay {
     private ControlButton settingsButton;
     private ControlButton foldButton;
     private ControlButton closeButton;
-    private TextView countView;
     private final List<MarkerState> markers = new ArrayList<>();
     private final List<MarkerState> retiringMarkers = new ArrayList<>();
     private int selectedPoint;
@@ -103,7 +100,6 @@ final class ClickerOverlay {
     private boolean inFlight;
     private boolean mayStart;
     private boolean mayResume;
-    private long completedCount;
     private String stateText = "";
     private ValueAnimator dockAnimation;
     private ValueAnimator entryAnimation;
@@ -122,7 +118,7 @@ final class ClickerOverlay {
     private TextView settingsProfileInfo;
     private TextView settingsError;
     private final TextView[] settingsValueViews = new TextView[SETTINGS_FIELDS];
-    private final String[] settingsValues = new String[]{"1", "100", "0", "0"};
+    private final String[] settingsValues = new String[]{"1", "1", "0", "0"};
     private int settingsActiveField;
     private boolean settingsShowingProfiles;
 
@@ -167,13 +163,12 @@ final class ClickerOverlay {
         } catch (RuntimeException unavailable) { hide(); return false; }
     }
 
-    void state(String message, boolean running, boolean inFlight, boolean mayStart, boolean mayResume, long completedCount) {
+    void state(String message, boolean running, boolean inFlight, boolean mayStart, boolean mayResume) {
         this.stateText = message;
         this.running = running;
         this.inFlight = inFlight;
         this.mayStart = mayStart;
         this.mayResume = mayResume;
-        this.completedCount = completedCount;
         boolean nextThrough = running || inFlight;
         if (clickThrough != nextThrough) {
             clickThrough = nextThrough;
@@ -198,10 +193,6 @@ final class ClickerOverlay {
 
     private void applyState() {
         boolean panelUsable = expanded && !transitioning && !settingsOpen && !dragging && !pointDragging;
-        if (countView != null) {
-            countView.setText(Long.toString(completedCount));
-            countView.setContentDescription(context.getString(R.string.kongye_clicker_completed_count, completedCount));
-        }
         if (start != null) {
             start.setIcon(running ? KIconView.Type.PAUSE : KIconView.Type.PLAY_FILLED, true);
             start.setLabel(running ? R.string.kongye_clicker_pause
@@ -319,9 +310,7 @@ final class ClickerOverlay {
 
     private void setBubbleDocked(boolean docked) {
         if (bubbleGlyph == null) return;
-        bubbleGlyph.half = docked;
-        bubbleGlyph.right = rightEdge;
-        bubbleGlyph.setTranslationX(docked ? (rightEdge ? 1f : -1f) * dp(24) : 0f);
+        bubbleGlyph.setTranslationX(docked ? ClickerDock.capsuleShift(rightEdge, dp(48)) : 0f);
         bubbleGlyph.invalidate();
     }
 
@@ -459,7 +448,7 @@ final class ClickerOverlay {
 
     private int panelButtonDpFor(int availablePx) {
         float density = context.getResources().getDisplayMetrics().density;
-        int chromeDp = 4 * 2 + 20 + 1 + 18 + 2 * 5;
+        int chromeDp = 4 * 2 + 20 + 2 * 5;
         return Math.min(PANEL_BUTTON_DP, Math.max(36, (int) Math.floor(availablePx / density - chromeDp) / 6));
     }
 
@@ -498,22 +487,6 @@ final class ClickerOverlay {
         handle.addView(grip, new FrameLayout.LayoutParams(dp(18), dp(3), Gravity.CENTER));
         bindDrag(handle, false);
         content.addView(handle, new LinearLayout.LayoutParams(-1, dp(20)));
-
-        countView = new TextView(context);
-        countView.setText("0");
-        countView.setTextColor(UiKit.INK);
-        countView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        countView.setTypeface(null, Typeface.BOLD);
-        countView.setGravity(Gravity.CENTER);
-        countView.setIncludeFontPadding(false);
-        countView.setSingleLine(true);
-        countView.setPadding(dp(2), 0, dp(2), 0);
-        countView.setBackground(UiKit.squircle(UiKit.CHIP, dp(9)));
-        countView.setContentDescription(context.getString(R.string.kongye_clicker_completed_count, completedCount));
-        if (Build.VERSION.SDK_INT >= 26) countView.setAutoSizeTextTypeUniformWithConfiguration(7, 11, 1, TypedValue.COMPLEX_UNIT_SP);
-        LinearLayout.LayoutParams countLayout = new LinearLayout.LayoutParams(-1, dp(18));
-        countLayout.topMargin = dp(1);
-        content.addView(countView, countLayout);
 
         start = new ControlButton(KIconView.Type.PLAY_FILLED, R.string.kongye_clicker_start, true, buttonDp, this::onStartPause);
         content.addView(start, buttonLayout(buttonDp, 0));
@@ -616,8 +589,6 @@ final class ClickerOverlay {
         rightEdge = ClickerDock.rightSide(bubbleParams.x, size, frame.safe);
         int from = bubbleParams.x;
         int to = ClickerDock.edgeX(rightEdge, size, frame.safe);
-        int direction = rightEdge ? 1 : -1;
-        bubbleGlyph.half = true; bubbleGlyph.right = rightEdge;
         panelAnchorX = null;
         if (!ValueAnimator.areAnimatorsEnabled()) { finishDock(); return; }
         dockAnimation = ValueAnimator.ofFloat(0f, 1f); dockAnimation.setDuration(220L);
@@ -625,7 +596,7 @@ final class ClickerOverlay {
             if (bubble == null || bubbleParams == null) return;
             float value = (Float) animation.getAnimatedValue();
             bubbleParams.x = Math.round(from + (to - from) * value);
-            bubbleGlyph.setTranslationX(direction * size / 2f * value);
+            bubbleGlyph.setTranslationX(ClickerDock.capsuleShift(rightEdge, size) * value);
             try { manager.updateViewLayout(bubble, bubbleParams); }
             catch (RuntimeException unavailable) { listener.close(); }
         });
@@ -792,6 +763,7 @@ final class ClickerOverlay {
         marker.root.setOnTouchListener(new View.OnTouchListener() {
             float downX, downY; int oldX, oldY; boolean moved;
             @Override public boolean onTouch(View view, MotionEvent event) {
+                if (clickThrough && event.getActionMasked() == MotionEvent.ACTION_DOWN) marker.interceptedInputs++;
                 if (!markers.contains(marker) || frame == null || clickThrough || transitioning) return true;
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
@@ -837,6 +809,7 @@ final class ClickerOverlay {
         final PointView glyph;
         final WindowManager.LayoutParams layout;
         boolean inputReady;
+        int interceptedInputs; // Own-window QA signal; never target view content or a visible counter.
         long inputGeneration;
         MarkerState(int index, ClickerPoint point, OwnedFrame root, PointView glyph, WindowManager.LayoutParams layout) {
             this.index = index; this.point = point; this.root = root; this.glyph = glyph; this.layout = layout;
@@ -1292,7 +1265,7 @@ final class ClickerOverlay {
         panelAnchorX = null; savedPanelX = null; markerWindowTransitions = 0;
     }
     void destroy() { hide(); retiredWindowIds.clear(); retiredTokens.clear(); ui.removeCallbacksAndMessages(null); }
-    private void removePanel() { removeOwned(panel); panel = null; panelParams = null; start = null; addPoint = null; removePoint = null; settingsButton = null; foldButton = null; closeButton = null; countView = null; panelButtonDp = PANEL_BUTTON_DP; }
+    private void removePanel() { removeOwned(panel); panel = null; panelParams = null; start = null; addPoint = null; removePoint = null; settingsButton = null; foldButton = null; closeButton = null; panelButtonDp = PANEL_BUTTON_DP; }
     private void removeBubble() { removeOwned(bubble); bubble = null; bubbleGlyph = null; bubbleParams = null; }
     private void removeMarker() {
         for (MarkerState marker : markers) { marker.glyph.cancelAnimations(); removeOwned(marker.root); }
@@ -1330,6 +1303,8 @@ final class ClickerOverlay {
         private final int radius;
         private boolean pressed;
         private boolean longPressed;
+        private boolean actionOnDown;
+        private Runnable touchAction;
         private Runnable hintTask;
 
         ControlButton(KIconView.Type type, int labelRes, boolean primary, int sizeDp, Runnable action) {
@@ -1359,8 +1334,19 @@ final class ClickerOverlay {
                 int actionMask = event.getActionMasked();
                 if (actionMask == MotionEvent.ACTION_DOWN) {
                     if (!isEnabled()) return true;
+                    boolean startPause = this == ClickerOverlay.this.start;
+                    boolean wasRunning = running;
+                    touchAction = startPause ? (wasRunning ? listener::pause : listener::start) : action;
+                    actionOnDown = startPause && wasRunning;
                     pressed = true; longPressed = false; animateVisual(true);
                     cancelHint();
+                    // Pause before another injected tap can cancel the user's held touch.
+                    // Preserve the down-time intent: release must never turn Pause into Start.
+                    if (actionOnDown) {
+                        performClick(touchAction);
+                        touchAction = null;
+                        return true;
+                    }
                     hintTask = () -> {
                         hintTask = null;
                         if (pressed && isEnabled()) { longPressed = true; performLongClick(); }
@@ -1372,7 +1358,7 @@ final class ClickerOverlay {
                     if (pressed) {
                         boolean inside = event.getX() >= 0 && event.getY() >= 0
                                 && event.getX() < getWidth() && event.getY() < getHeight();
-                        if (!inside) { cancelHint(); pressed = false; animateVisual(false); }
+                        if (!inside) { cancelHint(); pressed = false; touchAction = null; animateVisual(false); }
                     }
                     return true;
                 }
@@ -1380,10 +1366,13 @@ final class ClickerOverlay {
                     cancelHint();
                     boolean inside = event.getX() >= 0 && event.getY() >= 0
                             && event.getX() < getWidth() && event.getY() < getHeight();
-                    boolean click = actionMask == MotionEvent.ACTION_UP && pressed && !longPressed && inside && isEnabled();
+                    Runnable requestedAction = touchAction;
+                    touchAction = null;
+                    boolean click = actionMask == MotionEvent.ACTION_UP && pressed && !longPressed
+                            && !actionOnDown && requestedAction != null && inside && isEnabled();
                     pressed = false;
                     animateVisual(false);
-                    if (click) performClick();
+                    if (click) performClick(requestedAction);
                     return true;
                 }
                 return true;
@@ -1391,7 +1380,7 @@ final class ClickerOverlay {
             addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
                 @Override public void onViewAttachedToWindow(View v) { }
                 @Override public void onViewDetachedFromWindow(View v) {
-                    cancelHint(); animate().cancel(); pressTint.animate().cancel();
+                    cancelHint(); pressed = false; touchAction = null; animate().cancel(); pressTint.animate().cancel();
                     if (icon != null) { icon.animate().cancel(); }
                 }
             });
@@ -1405,7 +1394,7 @@ final class ClickerOverlay {
 
         void setControlEnabled(boolean enabled) {
             if (isEnabled() == enabled) return;
-            if (!enabled) { cancelHint(); pressed = false; }
+            if (!enabled) { cancelHint(); pressed = false; touchAction = null; }
             setEnabled(enabled);
             animateVisual(false);
         }
@@ -1448,10 +1437,14 @@ final class ClickerOverlay {
             icon = next; iconType = type;
         }
 
-        @Override public boolean performClick() {
+        private boolean performClick(Runnable requestedAction) {
             super.performClick();
-            if (isEnabled()) action.run();
+            if (isEnabled()) requestedAction.run();
             return true;
+        }
+
+        @Override public boolean performClick() {
+            return performClick(action);
         }
     }
 
@@ -1463,27 +1456,16 @@ final class ClickerOverlay {
 
     private static final class BubbleView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        boolean busy, half, right;
+        boolean busy;
         BubbleView(Context context) { super(context); }
         @Override protected void onDraw(Canvas canvas) {
-            float x = getWidth() / 2f, y = getHeight() / 2f;
-            float outer = Math.min(x, y) - UiKit.dp(getContext(), 4);
+            int size = Math.min(getWidth(), getHeight());
+            if (size <= 0) return;
+            ClickerGeometry.Bounds capsule = ClickerDock.capsule(size);
+            float radius = (capsule.right - capsule.left) / 2f;
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(busy ? 0xFF38845B : UiKit.ROSE);
-            canvas.drawCircle(x, y, outer, paint);
-            // Subtle inner rim gives the half-docked entry a controlled padding without a heavy border.
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(UiKit.dp(getContext(), 1.2f));
-            paint.setColor(0x33FFFFFF);
-            canvas.drawCircle(x, y, outer - UiKit.dp(getContext(), 2.2f), paint);
-            // The inward chevron sits inside the visible half, never on the target click points.
-            float cx = half ? (right ? x / 2f : x * 1.5f) : x;
-            float d = UiKit.dp(getContext(), 3.8f), h = UiKit.dp(getContext(), 5.2f);
-            float direction = half && right ? -1f : 1f;
-            paint.setColor(Color.WHITE); paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(UiKit.dp(getContext(), 2.2f)); paint.setStrokeCap(Paint.Cap.ROUND);
-            canvas.drawLine(cx - direction * d, y - h, cx + direction * d, y, paint);
-            canvas.drawLine(cx + direction * d, y, cx - direction * d, y + h, paint);
+            canvas.drawRoundRect(capsule.left, capsule.top, capsule.right, capsule.bottom, radius, radius, paint);
         }
     }
 

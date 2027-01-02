@@ -286,7 +286,7 @@ def main():
             state = wait(lambda s: s.get("connected"), "Explicit Shizuku runtime did not connect")
             pid = state["pid"]
         state = wait(lambda s: s.get("visible") and not s.get("expanded"),
-                     "Already-foreground target never received the default half-docked entry")
+                     "Already-foreground target never received the default capsule entry")
         check(abs(state["bounds"][2] - state["bounds"][0] - 48 * density) <= 2
               and abs(state["bounds"][3] - state["bounds"][1] - 48 * density) <= 2,
               "Default entry did not retain the full 48dp touch window")
@@ -580,7 +580,9 @@ def main():
         check(counter()["count"] == sample["count"], "Finite run continued clicking after completion")
         state = wait(lambda s: not s.get("running") and s.get("completed") == 4,
                      "Run did not finish with four completed clicks")
-        check(state.get("countText") == "4", f"Panel numeric count was not 4: {state.get('countText')}")
+        check(isinstance(state.get("panelViews"), list)
+              and not any(v.get("text", "").strip() for v in state["panelViews"]),
+              "Icon toolbar displayed a click count or other text")
         check(state.get("visible") and state.get("expanded") and len(state.get("markers") or []) == 2,
               "Points/panel disappeared after finite run")
         check_markers(state, state["points"], "Markers after finite run")

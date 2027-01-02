@@ -931,8 +931,7 @@ public final class ClickerAccessibilityService extends AccessibilityService impl
         if (!scheduler.isRunning() && !scheduler.hasInFlight() && overlay.visible() && overlay.isExpanded() && !placement
                 && notice == null) text = getString(R.string.kongye_clicker_position_invalid);
         overlay.state(text, scheduler.isRunning(), scheduler.hasInFlight(), placement,
-                scheduler.completedCount() > 0 && scheduler.reason() != ClickerScheduler.Reason.COMPLETE,
-                scheduler.completedCount());
+                scheduler.completedCount() > 0 && scheduler.reason() != ClickerScheduler.Reason.COMPLETE);
         publishedStatus = text;
     }
 

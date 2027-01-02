@@ -67,6 +67,8 @@ public final class ClickerStorageCheck extends Instrumentation {
         check(!store.enabled(), "The module did not default to disabled");
         check(!store.hidden(), "Fresh controls were hidden before first opt-in");
         check(store.profiles().isEmpty(), "Fresh storage already contained plans");
+        equal(ClickerProfile.MIN_PRESS_MS, store.current().pressDurationMs);
+        equal(ClickerProfile.MIN_INTERVAL_MS, store.current().intervalMs);
         equal(0, store.current().offsetRadiusPx);
         ClickerProfile first = ClickerProfile.defaults().withParameters(1, 1, 7, 0)
                 .withPosition(420.5f, 900.25f, 1080, 2400, 0);
@@ -132,6 +134,8 @@ public final class ClickerStorageCheck extends Instrumentation {
         equal(1, old.points.size());
         equal(old.x, old.points.get(0).x);
         equal(1, old.pressDurationMs);
+        equal(120, old.intervalMs);
+        equal(24, old.offsetRadiusPx);
         equal(plans.length(), store.profiles().size());
         ClickerProfile multiple = old.withAddedPoint(800, 1800, 1080, 2400, 0);
         store.current(multiple);

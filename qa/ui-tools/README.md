@@ -1,6 +1,38 @@
 # 界面细节与可选工具回归
 
-## 本轮：选中点独立按压／间隔／偏移
+## 本轮：圆角胶囊、无计数图标栏与最短默认
+
+- 靠边入口改为完整 `18×36dp` 圆角胶囊，不绘制箭头或内圈，不裁切半个图标；完整 `48dp` 触摸窗保留，左右停靠外边距 `3dp`、上下 `6dp`。图标栏去掉计数行并同步缩短高度；键盘适配仍使用原窗口。
+- 新配置默认按压 `1ms`、完成后间隔 `1ms`。旧当前配置、命名方案和点独立参数不强制提速，仍可按毫秒设置；`1000ms` 等于 `1s`。串行完成后调度、初次开始的窗口就绪等待、身份核验和不重试规则保留。
+- 快速暂停补测实际复现：Shizuku 最短间隔下，`200ms` 的暂停按压后，调度从 `2` 继续跑到有限上限 `40`，探针收到 `39`；不能把有限结束误报成暂停成功。日志 `build/qa/clicker-capsule-fast-pause-test-3.log`。修复为按下时保存操作意图，运行时按下立即暂停、松手不再次执行；开始仍在有效松手时执行。单独补测三轮已确认 Shizuku 提前停止、松手不恢复，日志 `build/qa/clicker-capsule-fast-pause-test-fixed.log`。
+
+### 最终源码检查与实际交互
+
+- Debug／Release 纯 Java 检查分别通过：策略 `689`、启动状态 `81`、交互 `33`、多点 `40`、窗口解析 `341` 条断言；Debug／Release 编译与最终 Lab 打包成功。日志 `build/qa/clicker-capsule-lab-build-final.log`。
+- 独立持久化／迁移检查通过 `124` 条断言且 `INSTRUMENTATION_CODE: -1`，日志 `build/qa/clicker-capsule-storage-test-final.log`。检查使用唯一测试偏好文件，验证新默认值并保留旧方案间隔、偏移和独立参数，不清空 Lab 或正式版数据。
+- 实际验证的最终 Lab 包已从模拟器保留为 `build/qa/KongyeLocation-clicker-capsule-speed-lab-verified.apk`，仅在 Android 9、`320×640`、density `1` 的独立模拟器 `emulator-5580` 运行。所有设备命令指定此模拟器；保存的无障碍与 Shizuku 授权保持，Shizuku 重启只使用管理器官方 native starter，没有写 Secure、appops 或重新授予权限。
+- 最终通过：无障碍速度与三轮 `200ms` 暂停 `122` 条（`build/qa/clicker-capsule-speed-accessibility-test-final.log`）；Shizuku 速度与三轮暂停 `121` 条（`build/qa/clicker-capsule-speed-shizuku-test-diagnostic.log`）；多点／独立参数无障碍 `217` 条（`build/qa/clicker-capsule-multipoint-accessibility-test-retry-2.log`）、Shizuku `220` 条（`build/qa/clicker-capsule-multipoint-shizuku-test-final.log`）；悬浮／关闭恢复／键盘无障碍 `130` 条、Shizuku `132` 条（`build/qa/clicker-capsule-overlay-{accessibility,shizuku}-test-final.log`）。对应证据目录使用相同前缀。
+- 失败记录保留，不计作通过：无障碍首次展开录屏只有 `1` 帧；Shizuku 两次速度检查曾出现调度完成 `40` 次但探针收到 `39` 次。后续补测没有降低 `40` 次真实输入断言、没有加入失败重试或放宽输入核验。最终 Shizuku 四轮都准确收到 `40` 次，三轮暂停均提前停止且松手不恢复；自身标记的意外输入诊断计数四轮均为 `0`，没有据此宣称已定位先前漏点根因。Instrumentation 后系统服务连接丢失，仅重启独立模拟器恢复保存的授权；补测不使用 shell 授权。最初暂停补测还因模拟器达到运行时限退出而未执行，日志 `build/qa/clicker-capsule-fast-pause-test.log` 保留。
+- 速度只统计探针的真实点击时间：每轮 `40` 次、相邻 `39` 个间隔，频率为 `39×1000/(末次时间−首次时间)`。最终无障碍 `100ms` 两轮为 `8.34／8.96` 次每秒；`1ms` 两轮为 `58.12／8.25`，中位间隔为 `17／19ms`，第二轮有明显系统停顿（P95 `621ms`），不隐去慢的一轮。最终 Shizuku `100ms` 两轮为 `4.29／4.28` 次每秒，`1ms` 为 `8.73／8.65`，中位间隔 `111／115ms`。最短设置不是固定频率或每秒 `1000` 次的保证，系统卡顿和目标应用处理速度会改变实际结果。
+- 普通 Debug APK 为 `build/qa/KongyeLocation-clicker-capsule-speed-debug.apk`，SHA-256 `fa2575dc065a56ec094b8f7afeb2821cf42608557be0f0be2d37c8d70c0ffe41`，同目录有 `.sha256`；独立包名 `com.kongye.sandbox.debug`、版本 `1.0.29／74`、包含 `arm64-v8a` 与 `x86_64`，V2 签名与包信息验证通过，日志 `build/qa/clicker-capsule-final-debug-verify.txt`。最终普通 Debug 构建及 Debug／Release 命名 `60`、启动与更新 `47` 和上述连点纯 Java检查通过，日志 `build/qa/clicker-capsule-final-debug-build.log`；不覆盖正式版或其分身数据。
+- 本轮未重测真实虚拟分身启动，不修改虚拟化引擎；下方既有 x86_64 guest 崩溃限制仍保留，原生计数页通过不代表所有分身或厂商设备都兼容。
+
+### 可重复执行的实际检查
+
+```sh
+python3 -I qa/ui-tools/check_clicker_speed.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --backend accessibility --output build/qa/clicker-capsule-speed-accessibility-evidence-final
+python3 -I qa/ui-tools/check_clicker_speed.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --backend shizuku --output build/qa/clicker-capsule-speed-shizuku-evidence-diagnostic
+python3 -I qa/ui-tools/check_clicker_multipoint.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --backend accessibility --output build/qa/clicker-capsule-multipoint-accessibility-evidence-retry-2
+python3 -I qa/ui-tools/check_clicker_overlay.py --adb "$ANDROID_HOME/platform-tools/adb" \
+  --serial emulator-5580 --backend shizuku --keyboard --output build/qa/clicker-capsule-overlay-shizuku-evidence-final
+```
+
+---
+
+## `8d1fc2d`：选中点独立按压／间隔／偏移（上一轮）
 
 ### 最终实际执行结果
 

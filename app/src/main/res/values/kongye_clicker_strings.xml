@@ -22,7 +22,6 @@
     <string name="kongye_clicker_timeout">手势回调超时，已暂停；确认结束前不会再点击。若一直没有回调，请手动在系统设置关闭并重新开启本服务。</string>
     <string name="kongye_clicker_complete">已完成 %1$d 次点击</string>
     <string name="kongye_clicker_progress">运行中 · 已完成 %1$d 次</string>
-    <string name="kongye_clicker_completed_count">已完成点击次数：%1$d</string>
     <string name="kongye_clicker_start">开始</string>
     <string name="kongye_clicker_resume">继续</string>
     <string name="kongye_clicker_pause">暂停</string>
@@ -44,7 +43,7 @@
     <string name="kongye_clicker_profile_limit">最多保存 32 份方案，请先删除不用的方案</string>
     <string name="kongye_clicker_privacy">默认关闭，显示控制后仍需手动开始。默认无障碍方式由你在系统中授权，不需要普通悬浮窗权限；可选 Shizuku 方式由你在 Shizuku 授权，并单独允许普通悬浮窗。两种方式都不读取页面文本或账号、不联网、不注册开机启动，也不恢复运行状态。Shizuku 方式只在本次主动打开目标时启动可见的运行通知，关闭控制后结束。系统授权是用户与系统保存的选择，本应用不会写入或替你确认授权。</string>
     <string name="kongye_clicker_scope">只在从本应用主动打开且前台身份可确认的目标中显示。无法确认分身用户编号、共享 stub、窗口身份或遮挡情况时宁可暂停；不提供全局任意应用点击。</string>
-    <string name="kongye_clicker_speed_note">每次点按的按压时长可设为 1–2000ms，默认 1ms。间隔是上一次手势完成回调后再等待的毫秒数，最小整数为 1ms。每次点按必须串行等待系统回调；实际速度受系统调度、屏幕采样、窗口验证、触摸探索与放大功能限制，不代表 1kHz。失败或取消后暂停，不重试、不补点。已提交的短手势没有公开撤回接口。</string>
+    <string name="kongye_clicker_speed_note">新配置默认按压 1ms、完成后间隔 1ms，使用最短设置。可增大毫秒数自行调慢，1000ms 等于 1 秒；已保存方案保持原设置。实际速度受系统和目标应用限制，设置 1ms 不代表每秒点击 1000 次。每次点击完成后才进行下一次；失败或取消后暂停，不重试、不补点。</string>
     <string name="kongye_clicker_current">当前配置</string>
     <string name="kongye_clicker_profiles">已保存方案</string>
     <string name="kongye_clicker_edit">修改按压、间隔、次数与偏移</string>
@@ -101,7 +100,7 @@
     <string name="kongye_clicker_release_close">松手关闭</string>
     <string name="kongye_clicker_permission_help">通常只需开启一次：在系统无障碍页找到「%1$s」，点击并开启。若系统未直达，请进入「已安装的应用」「下载的服务」或「更多服务」后选择此名称。已授权但连接中时不用重复开关。</string>
     <string name="kongye_clicker_permission_once">授权是系统保存的，不应每次打开分身都重新申请。若系统自行关闭了服务，请检查本页状态和系统后台限制；不需要卸载软件。</string>
-    <string name="kongye_clicker_bubble_help">靠边的半隐藏箭头是连点器入口，点击展开；透明圆环与编号是点击位置，不是添加按钮。展开后用“添加点击点”新增，暂停时拖动定位、点按选择，再用“删除选中点”移除；按编号依次点击，中心不画实心圆或加号。悬浮入口可直接拖动，长按后拖到底部关闭；重新从空叶定位打开目标即可恢复。面板不再闲置自动收起，可手动点击“收起”。</string>
+    <string name="kongye_clicker_bubble_help">靠边的圆角胶囊是连点器入口，点击展开；透明圆环与编号是点击位置，不是添加按钮。展开后用“添加点击点”新增，暂停时拖动定位、点按选择，再用“删除选中点”移除；按编号依次点击，中心不画实心圆或加号。悬浮入口可直接拖动，长按后拖到底部关闭；重新从空叶定位打开目标即可恢复。面板不再闲置自动收起，可手动点击“收起”。</string>
     <string name="kongye_clicker_no_shizuku">Shizuku 是可选执行方式，不是“永久无障碍”。选择后无需开启本应用无障碍，但需要你已启动 Shizuku、授权本应用，并允许普通悬浮窗。非 Root 设备重启后通常还需重新启动 Shizuku；系统或厂商限制仍可能导致不兼容。不会绕过系统的确认与倒计时。</string>
     <string name="kongye_clicker_window_wait">已暂停，正在等待窗口信息恢复；可以操作悬浮入口</string>
     <string name="kongye_clicker_backend">执行方式</string>

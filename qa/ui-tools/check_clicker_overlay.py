@@ -181,7 +181,7 @@ def main():
             state = wait(lambda s: s.get("connected"), "Explicit Shizuku runtime did not connect")
             pid = state["pid"]
         state = wait(lambda s: s.get("visible") and not s.get("expanded"),
-                     "Already-foreground target never received the default half-docked entry")
+                     "Already-foreground target never received the default capsule entry")
         check(abs(state["bounds"][2] - state["bounds"][0] - 48 * density) <= 2
               and abs(state["bounds"][3] - state["bounds"][1] - 48 * density) <= 2,
               "Default entry did not retain the full touch window")
@@ -224,7 +224,9 @@ def main():
         time.sleep(0.4)
         check(counter()["count"] == 3, "Finite run continued clicking")
         state = command("state")
-        check(state.get("countText") == "3", "Compact numeric click count did not update to 3")
+        check(isinstance(state.get("panelViews"), list)
+              and not any(v.get("text", "").strip() for v in state["panelViews"]),
+              "Icon toolbar displayed a click count or other text")
         tap(*point(state["closeBounds"]))
         wait(lambda s: not s.get("visible"), "Visible Close button did not end this session")
         for i in range(6):

@@ -88,6 +88,18 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
                         .withPosition(64 * density, top + 164 * density, metrics.widthPixels, metrics.heightPixels, rotation)
                         .withAddedPoint(224 * density, top + 164 * density, metrics.widthPixels, metrics.heightPixels, rotation);
                 ClickerController.setCurrentProfile(context, profile);
+            } else if ("prepare-speed".equals(op) || "prepare-speed-baseline".equals(op)) {
+                WindowManager manager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+                android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
+                manager.getDefaultDisplay().getRealMetrics(metrics);
+                float density = metrics.density;
+                int status = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
+                int top = status == 0 ? Math.round(24 * density) : context.getResources().getDimensionPixelSize(status);
+                ClickerProfile profile = ClickerProfile.defaults().withClickCount(40)
+                        .withPosition(64 * density, top + 164 * density, metrics.widthPixels, metrics.heightPixels,
+                                manager.getDefaultDisplay().getRotation());
+                if ("prepare-speed-baseline".equals(op)) profile = profile.withParameters(1, 100, 40, 0);
+                ClickerController.setCurrentProfile(context, profile);
             } else if (!"state".equals(op)) throw new IllegalArgumentException("Unknown fixed probe operation");
             result.put("pid", android.os.Process.myPid());
             result.put("enabled", ClickerController.isEnabled(context));
@@ -171,10 +183,9 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
                 result.put("addBounds", ownButtonBounds(panel, context.getString(io.virtualapp.R.string.kongye_clicker_add_point)));
                 result.put("removeBounds", ownButtonBounds(panel, context.getString(io.virtualapp.R.string.kongye_clicker_remove_point)));
                 result.put("settingsBounds", ownButtonBounds(panel, context.getString(io.virtualapp.R.string.kongye_clicker_configure)));
-                field = ClickerOverlay.class.getDeclaredField("countView"); field.setAccessible(true);
-                TextView countView = (TextView) field.get(overlay);
-                result.put("countText", countView == null ? null : countView.getText().toString());
-                result.put("countBounds", viewBounds(countView));
+                JSONArray panelViews = new JSONArray();
+                collectOwnViews(panel, panelViews);
+                result.put("panelViews", panelViews);
                 field = ClickerOverlay.class.getDeclaredField("addPoint"); field.setAccessible(true);
                 View addPoint = (View) field.get(overlay);
                 result.put("addEnabled", addPoint != null && addPoint.isEnabled());
@@ -185,6 +196,14 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
                 field = ClickerOverlay.class.getDeclaredField("bubble"); field.setAccessible(true);
                 View bubble = (View) field.get(overlay);
                 result.put("bubblePose", pose(bubble));
+                field = ClickerOverlay.class.getDeclaredField("bubbleGlyph"); field.setAccessible(true);
+                View capsuleGlyph = (View) field.get(overlay);
+                if (capsuleGlyph != null && capsuleGlyph.isAttachedToWindow() && capsuleGlyph.getWidth() > 0) {
+                    int[] position = new int[2]; capsuleGlyph.getLocationOnScreen(position);
+                    ClickerGeometry.Bounds capsule = ClickerDock.capsule(capsuleGlyph.getWidth());
+                    result.put("capsuleBounds", new JSONArray(new double[]{position[0] + capsule.left,
+                            position[1] + capsule.top, position[0] + capsule.right, position[1] + capsule.bottom}));
+                }
                 field = ClickerOverlay.class.getDeclaredField("markers"); field.setAccessible(true);
                 List<?> markerList = (List<?>) field.get(overlay);
                 JSONArray markersJson = new JSONArray();
@@ -194,6 +213,7 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
                     Field rootField = marker.getClass().getDeclaredField("root"); rootField.setAccessible(true);
                     View markerRoot = (View) rootField.get(marker);
                     markersJson.put(viewBounds(markerRoot));
+                    Field interceptedField = marker.getClass().getDeclaredField("interceptedInputs"); interceptedField.setAccessible(true);
                     Field glyphField = marker.getClass().getDeclaredField("glyph"); glyphField.setAccessible(true);
                     Object glyph = glyphField.get(marker);
                     Field selectionField = glyph.getClass().getDeclaredField("selection"); selectionField.setAccessible(true);
@@ -204,6 +224,7 @@ public final class ClickerQaReceiver extends BroadcastReceiver {
                     boolean markerAnimating = (Boolean) animating.invoke(glyph);
                     anyMarkerAnimating |= markerAnimating;
                     markerStatesJson.put(new JSONObject().put("bounds", viewBounds(markerRoot))
+                            .put("interceptedInputs", interceptedField.getInt(marker))
                             .put("selection", selectionField.getFloat(glyph)).put("appear", appearField.getFloat(glyph))
                             .put("exit", exitField.getFloat(glyph)).put("number", numberField.getInt(glyph))
                             .put("animating", markerAnimating));
