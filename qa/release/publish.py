@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 # Import this repository-owned helper explicitly, also when Python runs in isolated mode.
 _spec = importlib.util.spec_from_file_location("kongye_release", Path(__file__).with_name("release.py"))
@@ -17,6 +18,8 @@ _release = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_release)
 sha256 = _release.sha256
 validate_bundle = _release.validate_bundle
+
+CREATED_RELEASE_RETRY_DELAYS = (2, 4, 8, 16, 30)
 
 
 def gh(*arguments, missing_ok=False):
@@ -75,6 +78,22 @@ def find_release(repository, tag):
     raise ValueError("Release lookup exceeded its page limit")
 
 
+def wait_for_created_release(repository, tag):
+    """Retry only an absent new draft; API errors and invalid records still fail closed."""
+    attempts = len(CREATED_RELEASE_RETRY_DELAYS) + 1
+    for attempt in range(attempts):
+        release = find_release(repository, tag)
+        if release is not None:
+            return release
+        if attempt < len(CREATED_RELEASE_RETRY_DELAYS):
+            delay = CREATED_RELEASE_RETRY_DELAYS[attempt]
+            print(f"Created release draft is not visible yet; waiting {delay}s "
+                  f"before check {attempt + 2}/{attempts}", file=sys.stderr, flush=True)
+            time.sleep(delay)
+    raise ValueError(f"Created release draft did not become visible after {attempts} checks; "
+                     "resume this release using its verified build")
+
+
 def publish(directory, tag, repository):
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise ValueError("Invalid GitHub repository")
@@ -87,9 +106,7 @@ def publish(directory, tag, repository):
     if release is None:
         gh("release", "create", tag, "--repo", repository, "--verify-tag", "--draft",
            "--title", f"空叶定位 {tag}", "--notes-file", str(directory / "release-notes.md"))
-        release = find_release(repository, tag)
-    if release is None:
-        raise ValueError("Created release draft is not visible yet; retry this release")
+        release = wait_for_created_release(repository, tag)
     if not release["draft"]:
         raise ValueError("Release is already public; refusing to modify it")
     existing = {asset["name"] for asset in release["assets"]}

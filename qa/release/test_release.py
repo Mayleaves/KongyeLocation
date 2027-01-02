@@ -130,6 +130,73 @@ class ReleaseChecks(unittest.TestCase):
 
 
 class PublishChecks(unittest.TestCase):
+    def test_created_draft_waits_for_visibility_without_duplicate_creation(self):
+        with tempfile.TemporaryDirectory(prefix="kongye-draft-delay-") as temporary:
+            directory = Path(temporary)
+            apk = directory / "KongyeLocation-1.0.29.apk"
+            apk.write_bytes(b"verified release fixture")
+            checksum = directory / "SHA256SUMS-1.0.29.txt"
+            checksum.write_text(f"{release.sha256(apk)}  {apk.name}\n")
+            (directory / "release-notes.md").write_text("Release fixture notes\n")
+            metadata = {"commit": "a" * 40, "apk": apk.name}
+            draft = {"draft": True, "assets": []}
+            uploaded = {"draft": True, "assets": [
+                {"name": path.name, "size": path.stat().st_size, "state": "uploaded",
+                 "digest": "sha256:" + release.sha256(path)} for path in (apk, checksum)]}
+            published = {"draft": False, "prerelease": False, "html_url": "https://example.invalid/release"}
+            with patch.object(publisher, "validate_bundle", return_value=metadata), \
+                    patch.object(publisher, "tag_commit", return_value="a" * 40), \
+                    patch.object(publisher, "find_release", side_effect=[None, None, None, draft, uploaded, published]), \
+                    patch.object(publisher, "gh", return_value="") as github, patch("time.sleep") as sleep:
+                publisher.publish(directory, "v1.0.29", "owner/repository")
+            commands = [call.args[:2] for call in github.call_args_list]
+            self.assertEqual(1, commands.count(("release", "create")))
+            self.assertEqual(2, commands.count(("release", "upload")))
+            self.assertEqual(1, commands.count(("release", "edit")))
+            self.assertEqual([2, 4], [call.args[0] for call in sleep.call_args_list])
+
+    def test_created_draft_visibility_wait_is_bounded(self):
+        with patch.object(publisher, "find_release", return_value=None) as lookup, patch("time.sleep") as sleep:
+            with self.assertRaisesRegex(ValueError, "after 6 checks"):
+                publisher.wait_for_created_release("owner/repository", "v1.0.29")
+        self.assertEqual(6, lookup.call_count)
+        self.assertEqual([2, 4, 8, 16, 30], [call.args[0] for call in sleep.call_args_list])
+        self.assertEqual(60, sum(call.args[0] for call in sleep.call_args_list))
+
+    def test_created_draft_lookup_errors_are_not_retried(self):
+        for error in ("HTTP 403", "Malformed release response", "Ambiguous release drafts"):
+            with self.subTest(error=error), \
+                    patch.object(publisher, "find_release", side_effect=ValueError(error)) as lookup, \
+                    patch("time.sleep") as sleep:
+                with self.assertRaisesRegex(ValueError, error):
+                    publisher.wait_for_created_release("owner/repository", "v1.0.29")
+                self.assertEqual(1, lookup.call_count)
+                sleep.assert_not_called()
+
+    def test_public_release_found_after_creation_is_not_modified(self):
+        metadata = {"commit": "a" * 40, "apk": "KongyeLocation-1.0.29.apk"}
+        with patch.object(publisher, "validate_bundle", return_value=metadata), \
+                patch.object(publisher, "tag_commit", return_value="a" * 40), \
+                patch.object(publisher, "find_release", side_effect=[None, None, {"draft": False}]), \
+                patch.object(publisher, "gh", return_value="") as github, patch("time.sleep") as sleep:
+            with self.assertRaisesRegex(ValueError, "already public"):
+                publisher.publish(Path("unused"), "v1.0.29", "owner/repository")
+        self.assertEqual([("release", "create")], [call.args[:2] for call in github.call_args_list])
+        sleep.assert_called_once_with(2)
+
+    def test_unrelated_draft_assets_do_not_trigger_retries_or_uploads(self):
+        metadata = {"commit": "a" * 40, "apk": "KongyeLocation-1.0.29.apk"}
+        draft = {"draft": True, "assets": [{"name": "unrelated.txt"}]}
+        with patch.object(publisher, "validate_bundle", return_value=metadata), \
+                patch.object(publisher, "tag_commit", return_value="a" * 40), \
+                patch.object(publisher, "find_release", side_effect=[None, draft]) as lookup, \
+                patch.object(publisher, "gh", return_value="") as github, patch("time.sleep") as sleep:
+            with self.assertRaisesRegex(ValueError, "unrelated assets"):
+                publisher.publish(Path("unused"), "v1.0.29", "owner/repository")
+        self.assertEqual(2, lookup.call_count)
+        self.assertEqual([("release", "create")], [call.args[:2] for call in github.call_args_list])
+        sleep.assert_not_called()
+
     def test_missing_release_is_not_confused_with_permission_failure(self):
         with patch.object(publisher.subprocess, "run", return_value=SimpleNamespace(returncode=1, stdout="", stderr="HTTP 404")):
             self.assertIsNone(publisher.gh("api", "release", missing_ok=True))
